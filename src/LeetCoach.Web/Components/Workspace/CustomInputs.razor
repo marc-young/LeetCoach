@@ -1,0 +1,92 @@
+@using System.Text.Json
+@* Custom inputs for Run: one JSON value per parameter. *@
+
+<div class="custom-inputs">
+    @for (var i = 0; i < _inputs.Count; i++)
+    {
+        var index = i;
+        var input = _inputs[index];
+        <MudPaper Outlined="true" Class="pa-3 mb-2">
+            <div class="custom-input-header">
+                <MudText Typo="Typo.subtitle2">Custom @(index + 1)</MudText>
+                <MudSpacer />
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => Remove(index)" aria-label="Remove this input" />
+            </div>
+            @for (var p = 0; p < Signature.Parameters.Count; p++)
+            {
+                var parameterIndex = p;
+                var parameter = Signature.Parameters[parameterIndex];
+                <MudTextField T="string"
+                              Value="input[parameterIndex]"
+                              ValueChanged="value => Set(index, parameterIndex, value)"
+                              Label="@($"{parameter.Name} ({parameter.Type})")"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Class="code-field mb-1"
+                              Error="@(Problem(input[parameterIndex]) is not null)"
+                              ErrorText="@Problem(input[parameterIndex])" />
+            }
+        </MudPaper>
+    }
+
+    <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text" Size="Size.Small" OnClick="Add" Disabled="_inputs.Count >= MaxInputs">
+        Add custom input
+    </MudButton>
+    <MudText Typo="Typo.caption" Class="muted d-block mt-1">
+        Values are JSON: <code>[1,2,3]</code>, <code>"text"</code>, <code>true</code>. Linked lists and trees are arrays in LeetCode's order, with <code>null</code> for gaps.
+    </MudText>
+</div>
+
+@code {
+    private const int MaxInputs = 5;
+    private readonly List<string[]> _inputs = [];
+
+    [Parameter, EditorRequired]
+    public ProblemSignature Signature { get; set; } = default!;
+
+    /// <summary>Values to start a new custom input with (usually the first example's).</summary>
+    [Parameter]
+    public IReadOnlyList<string> Template { get; set; } = [];
+
+    /// <summary>Every custom input as a JSON argument array, or null if any value isn't valid JSON yet.</summary>
+    public IReadOnlyList<string>? Arguments
+    {
+        get
+        {
+            if (_inputs.Any(input => input.Any(value => Problem(value) is not null)))
+            {
+                return null;
+            }
+
+            return _inputs.Select(input => "[" + string.Join(",", input) + "]").ToList();
+        }
+    }
+
+    public int Count => _inputs.Count;
+
+    private void Add() =>
+        _inputs.Add(Template.Count == Signature.Parameters.Count ? Template.ToArray() : new string[Signature.Parameters.Count]);
+
+    private void Remove(int index) => _inputs.RemoveAt(index);
+
+    private void Set(int index, int parameter, string value) => _inputs[index][parameter] = value;
+
+    private static string? Problem(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "Enter a value.";
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(value);
+            return null;
+        }
+        catch (JsonException)
+        {
+            return "Not valid JSON.";
+        }
+    }
+}

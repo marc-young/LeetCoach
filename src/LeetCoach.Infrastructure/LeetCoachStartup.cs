@@ -1,0 +1,80 @@
+using LeetCoach.Core.Workspace;
+using LeetCoach.Infrastructure.Catalogue;
+using LeetCoach.Infrastructure.Judging;
+using LeetCoach.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace LeetCoach.Infrastructure;
+
+/// <summary>What startup found, for the UI to show (e.g. a Catalogue entry that was skipped).</summary>
+public sealed class StartupStatus
+{
+    public CatalogueImportReport? Catalogue { get; set; }
+}
+
+public static partial class LeetCoachStartup
+{
+    /// <summary>Prepares the database, loads the Catalogue and tidies up after a previous run.</summary>
+    public static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("LeetCoach.Startup");
+        var contexts = services.GetRequiredService<IDbContextFactory<LeetCoachDbContext>>();
+        await using (var db = await contexts.CreateDbContextAsync(cancellationToken))
+        {
+            await db.Database.MigrateAsync(cancellationToken);
+
+            // Write-ahead logging lets the background sweep and the UI use the database at the same time.
+            await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
+        }
+
+        var configuration = services.GetRequiredService<IConfiguration>();
+        var cataloguePath = configuration["Catalogue:Path"] ?? Path.Combine(AppContext.BaseDirectory, "data", "catalogue.json");
+        var report = await services.GetRequiredService<CatalogueImporter>().ImportAsync(cataloguePath, cancellationToken);
+        services.GetRequiredService<StartupStatus>().Catalogue = report;
+        LogCatalogue(logger, report.PatternsAdded, report.ProblemsAdded, report.Errors.Count);
+
+        var runner = services.GetRequiredService<IOptions<RunnerOptions>>().Value;
+        RunDirectory.DeleteStale(runner, TimeSpan.FromHours(1), logger);
+    }
+
+    public static string DefaultDatabasePath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LeetCoach", "leetcoach.db");
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Catalogue loaded: {Patterns} new Pattern(s), {Problems} new Problem(s), {Errors} skipped")]
+    private static partial void LogCatalogue(ILogger logger, int patterns, int problems, int errors);
+}
+
+public static class ServiceCollectionExtensions
+{
+    public static IServiceCollection AddLeetCoach(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("LeetCoach");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            var path = LeetCoachStartup.DefaultDatabasePath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        }
+
+        services.AddDbContextFactory<LeetCoachDbContext>(options => options.UseSqlite(connectionString));
+        services.AddSingleton<Core.Common.IClock, Core.Common.SystemClock>();
+        services.AddSingleton<IProblemStore, EfProblemStore>();
+        services.AddSingleton<IAttemptStore, EfAttemptStore>();
+        services.AddSingleton<CatalogueImporter>();
+        services.AddSingleton<StartupStatus>();
+
+        services.Configure<RunnerOptions>(configuration.GetSection(RunnerOptions.Section));
+        services.AddSingleton<SolutionCompiler>();
+        services.AddSingleton<Core.Judging.ICodeRunner, ChildProcessCodeRunner>();
+
+        services.AddScoped<WorkspaceService>();
+        services.AddHostedService<AbandonedAttemptSweeper>();
+        services.AddHostedService<JudgeWarmup>();
+        return services;
+    }
+}

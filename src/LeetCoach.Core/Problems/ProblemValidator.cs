@@ -1,0 +1,95 @@
+using System.Text.Json;
+
+namespace LeetCoach.Core.Problems;
+
+/// <summary>Checks a Problem's data is complete and consistent before it is stored or run.</summary>
+public static class ProblemValidator
+{
+    public const int MaxHints = 3;
+
+    /// <summary>Returns what is wrong with the Problem, or an empty list when it is valid.</summary>
+    public static IReadOnlyList<string> Validate(Problem problem)
+    {
+        var errors = new List<string>();
+        Require(errors, !string.IsNullOrWhiteSpace(problem.Slug), "The slug is missing.");
+        Require(errors, !string.IsNullOrWhiteSpace(problem.Title), "The title is missing.");
+        Require(errors, !string.IsNullOrWhiteSpace(problem.StatementMarkdown), "The statement is missing.");
+        Require(errors, !string.IsNullOrWhiteSpace(problem.ReferenceSolution), "The Reference Solution is missing.");
+        Require(errors, problem.TimeLimitMs is >= 100 and <= 60_000, "The Time Limit must be between 100 ms and 60 s.");
+        Require(errors, problem.Patterns.Count > 0, "The problem must be linked to at least one Pattern.");
+        Require(errors, problem.Hints.Count <= MaxHints, $"A problem has at most {MaxHints} Hints.");
+        Require(errors, problem.TestCases.Any(t => !t.IsHidden), "The problem needs at least one visible Test Case.");
+        Require(errors, problem.TestCases.Any(t => t.IsHidden), "The problem needs at least one hidden Test Case.");
+        Require(
+            errors,
+            problem.Comparison != ComparisonMode.Checker || !string.IsNullOrWhiteSpace(problem.CheckerCode),
+            "Checker comparison needs CheckerCode.");
+
+        errors.AddRange(problem.Signature.Validate());
+
+        foreach (var testCase in problem.TestCases.OrderBy(t => t.Order))
+        {
+            var label = $"Test Case {testCase.Order}";
+            var hasInput = testCase.InputJson is not null;
+            var hasGenerator = !string.IsNullOrWhiteSpace(testCase.GeneratorCode);
+            if (hasInput == hasGenerator)
+            {
+                errors.Add($"{label} must have exactly one of an input or a generator.");
+            }
+
+            if (hasGenerator && !testCase.IsHidden)
+            {
+                errors.Add($"{label} is generated, so it must be hidden.");
+            }
+
+            if (hasInput)
+            {
+                ValidateInput(errors, label, testCase.InputJson!, problem.Signature.Parameters.Count);
+            }
+
+            if (!IsJson(testCase.ExpectedJson))
+            {
+                errors.Add($"{label}'s expected output isn't valid JSON.");
+            }
+        }
+
+        return errors;
+    }
+
+    private static void ValidateInput(List<string> errors, string label, string inputJson, int parameterCount)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(inputJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() != parameterCount)
+            {
+                errors.Add($"{label}'s input must be a JSON array of {parameterCount} argument(s).");
+            }
+        }
+        catch (JsonException)
+        {
+            errors.Add($"{label}'s input isn't valid JSON.");
+        }
+    }
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static void Require(List<string> errors, bool condition, string message)
+    {
+        if (!condition)
+        {
+            errors.Add(message);
+        }
+    }
+}

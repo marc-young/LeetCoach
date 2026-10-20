@@ -1,0 +1,90 @@
+﻿@inherits LayoutComponentBase
+@inject ThemeState ThemeState
+@inject IJSRuntime JS
+
+<MudThemeProvider @ref="_themeProvider" IsDarkMode="ThemeState.IsDark" Theme="_theme" />
+<MudPopoverProvider />
+<MudDialogProvider CloseOnEscapeKey="true" />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0" Dense="true">
+        <MudLink Href="/" Color="Color.Inherit" Underline="Underline.None" Typo="Typo.h6" Class="mr-6 brand">LeetCoach</MudLink>
+        <MudButton Href="/" Color="Color.Inherit" Variant="Variant.Text">Problems</MudButton>
+        <MudButton Href="/attempts" Color="Color.Inherit" Variant="Variant.Text">History</MudButton>
+        <MudSpacer />
+        <MudTooltip Text="@(ThemeState.IsDark ? "Switch to light mode" : "Switch to dark mode")">
+            <MudIconButton Icon="@(ThemeState.IsDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                           Color="Color.Inherit" OnClick="ToggleThemeAsync" aria-label="Toggle dark mode" />
+        </MudTooltip>
+    </MudAppBar>
+    <MudMainContent Class="main-content">
+        <ErrorBoundary @ref="_errorBoundary">
+            <ChildContent>
+                @Body
+            </ChildContent>
+            <ErrorContent>
+                <MudContainer MaxWidth="MaxWidth.Medium" Class="mt-8">
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                        <MudText Typo="Typo.h6">Something went wrong on this page.</MudText>
+                        <MudText Class="mb-3">Your code is saved as you type, so nothing should be lost. The details are in the app's log.</MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Recover">Reload this page</MudButton>
+                    </MudAlert>
+                </MudContainer>
+            </ErrorContent>
+        </ErrorBoundary>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight { Primary = "#3559c7", AppbarBackground = "#1f2a44" },
+        PaletteDark = new PaletteDark { Primary = "#7c9cff", AppbarBackground = "#141a2b" },
+    };
+
+    private MudThemeProvider? _themeProvider;
+    private ErrorBoundary? _errorBoundary;
+
+    protected override void OnParametersSet()
+    {
+        // Navigating away from a page that failed should show the new page, not the old error.
+        _errorBoundary?.Recover();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _themeProvider is not null)
+        {
+            try
+            {
+                var saved = await JS.InvokeAsync<string?>("leetcoach.getPreference", "theme");
+                await ThemeState.SetAsync(saved is null ? await _themeProvider.GetSystemDarkModeAsync() : saved == "dark");
+                StateHasChanged();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The browser went away before the first render finished.
+            }
+            catch (JSException)
+            {
+                // The page's scripts aren't available; keep the default theme.
+            }
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        await ThemeState.SetAsync(!ThemeState.IsDark);
+        try
+        {
+            await JS.InvokeVoidAsync("leetcoach.setPreference", "theme", ThemeState.IsDark ? "dark" : "light");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
+        {
+            // The choice still applies to this page; it just won't be remembered.
+        }
+    }
+
+    private void Recover() => _errorBoundary?.Recover();
+}

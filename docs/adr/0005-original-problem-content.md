@@ -1,0 +1,3 @@
+# Original problem content, not LeetCode's
+
+LeetCode's problem statements and test data are copyrighted, and LeetCoach is meant to become a hosted website, so it cannot load or copy them. Every Problem is original: the LLM drafts the statement, signature, Test Cases, Hints and a Reference Solution for a Pattern; the draft is accepted only if the Reference Solution passes every Test Case; then it is reviewed by hand. A Problem may link to a similar LeetCode problem for reference, but never reproduces its text. The same pipeline produces both the seeded Catalogue and Problems generated on demand.

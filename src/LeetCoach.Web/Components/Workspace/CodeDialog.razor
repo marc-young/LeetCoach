@@ -1,0 +1,25 @@
+@* Shows code read-only: the Reference Solution, or a past Attempt's code. *@
+
+<MudDialog>
+    <DialogContent>
+        @if (!string.IsNullOrWhiteSpace(Caption))
+        {
+            <MudText Typo="Typo.body2" Class="mb-2 muted">@Caption</MudText>
+        }
+        <pre class="code-view">@Code</pre>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="() => Dialog.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public string Code { get; set; } = "";
+
+    [Parameter]
+    public string? Caption { get; set; }
+}

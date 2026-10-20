@@ -1,0 +1,56 @@
+@* The details of one Test Case result: input, expected, actual, console output and any error. *@
+
+<div class="case-details">
+    @if (Case.InputDisplay is { } input)
+    {
+        <div class="field">
+            <div class="label">Input</div>
+            <pre>@input</pre>
+        </div>
+    }
+
+    @if (Case.Error is { } error)
+    {
+        <div class="field">
+            <div class="label">Error</div>
+            <pre class="error">@error.Type: @error.Message@(error.Line is { } line ? $"\n    at line {line}" : "")</pre>
+        </div>
+    }
+
+    @if (Case.Message is { } message)
+    {
+        <div class="field">
+            <div class="label">@(Case.Verdict == CaseVerdict.InvalidInput ? "Problem with this input" : "Note")</div>
+            <pre class="@(Case.IsFailure ? "error" : "")">@message</pre>
+        </div>
+    }
+
+    @if (Case.ActualDisplay is { } actual)
+    {
+        <div class="field">
+            <div class="label">Your output</div>
+            <pre class="@(Case.Verdict == CaseVerdict.WrongAnswer ? "error" : "")">@actual</pre>
+        </div>
+    }
+
+    @if (Case.ExpectedDisplay is { } expected && !Case.IsCustom)
+    {
+        <div class="field">
+            <div class="label">Expected</div>
+            <pre>@expected</pre>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(Case.Console))
+    {
+        <div class="field">
+            <div class="label">Console output@(Case.ConsoleTruncated ? " (truncated)" : "")</div>
+            <pre class="console">@Case.Console</pre>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public CaseResult Case { get; set; } = default!;
+}

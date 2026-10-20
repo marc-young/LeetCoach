@@ -1,0 +1,260 @@
+:root {
+    --lc-mono: ui-monospace, "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+    --lc-appbar: 48px;
+    --lc-gap: 12px;
+}
+
+html, body {
+    margin: 0;
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif;
+}
+
+.main-content {
+    padding-top: var(--lc-appbar);
+}
+
+/* FocusOnNavigate moves focus to the page heading for screen readers; it shouldn't draw a box. */
+h1:focus {
+    outline: none;
+}
+
+.status-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.brand {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+code, pre {
+    font-family: var(--lc-mono);
+}
+
+/* The workspace: statement on the left, editor and results on the right. */
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
+    gap: var(--lc-gap);
+    padding: var(--lc-gap);
+    height: calc(100vh - var(--lc-appbar));
+    box-sizing: border-box;
+}
+
+.statement-pane, .code-pane {
+    min-height: 0;
+    min-width: 0;
+}
+
+.pane {
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.statement-pane .pane {
+    overflow-y: auto;
+}
+
+.statement {
+    line-height: 1.6;
+}
+
+.statement ul, .statement ol {
+    padding-left: 1.5em;
+}
+
+.example {
+    margin-top: 12px;
+}
+
+.statement p {
+    margin: 0 0 0.75em;
+}
+
+.muted {
+    opacity: 0.72;
+}
+
+.statement code, .hint-text code {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--mud-palette-action-default-hover);
+    font-size: 0.92em;
+}
+
+.hint-text p {
+    display: inline;
+    margin: 0;
+}
+
+.example pre, .case-details pre, .code-view {
+    margin: 4px 0 12px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--mud-palette-background-gray);
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 13px;
+}
+
+.code-paper {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+}
+
+.editor-host {
+    flex: 1 1 55%;
+    min-height: 240px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.solution-editor {
+    height: 100%;
+}
+
+.bottom-panel {
+    flex: 1 1 45%;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.bottom-tabs {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.bottom-panel-body {
+    overflow-y: auto;
+    flex: 1;
+}
+
+.case-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.case-title .elapsed, .elapsed-time {
+    font-family: var(--lc-mono);
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+.case-details .label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.7;
+}
+
+.case-details pre.error {
+    color: var(--mud-palette-error);
+}
+
+.case-details pre.console {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.diagnostics {
+    font-family: var(--lc-mono);
+    font-size: 13px;
+}
+
+.diagnostic {
+    display: flex;
+    gap: 10px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.diagnostic .where {
+    white-space: nowrap;
+    color: var(--mud-palette-error);
+}
+
+.diagnostic .id {
+    opacity: 0.6;
+}
+
+.code-field input {
+    font-family: var(--lc-mono);
+}
+
+.custom-input-header {
+    display: flex;
+    align-items: center;
+}
+
+.outcome-option {
+    margin-bottom: 4px;
+}
+
+.code-view {
+    max-height: 60vh;
+    overflow: auto;
+}
+
+.clickable {
+    cursor: pointer;
+}
+
+.notes {
+    display: inline-block;
+    max-width: 280px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Narrow screens: stack the panes and let the page scroll. */
+@media (max-width: 960px) {
+    .workspace {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+
+    .statement-pane .pane {
+        max-height: none;
+    }
+
+    .code-paper {
+        height: auto;
+    }
+
+    .editor-host {
+        height: 55vh;
+        flex: none;
+    }
+
+    .bottom-panel {
+        flex: none;
+        min-height: 260px;
+    }
+
+    .toolbar {
+        flex-wrap: wrap;
+    }
+
+    .status-text {
+        white-space: normal;
+    }
+}

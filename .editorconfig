@@ -1,0 +1,14 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+
+[*.{json,csproj,props,slnx,xml}]
+indent_size = 2
+
+# EF Core migrations are generated; analyzers shouldn't police them.
+[**/Migrations/*.cs]
+generated_code = true

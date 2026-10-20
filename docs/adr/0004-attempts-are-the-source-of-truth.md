@@ -1,0 +1,3 @@
+# Attempts are the source of truth; schedules are derived
+
+Only Attempts are stored as authoritative data. Each Pattern's scheduling state (FSRS stability, difficulty, next due date) is derived by replaying its Attempts through the scheduler, which is a pure function in `LeetCoach.Core`. Storing scheduling state directly would be simpler, but it would make merging Patterns, fitting FSRS parameters to personal history, or fixing a scheduler bug require data migrations. With derivation, each of those is just a replay. Any cached scheduling state must be rebuildable from Attempts and never edited directly.

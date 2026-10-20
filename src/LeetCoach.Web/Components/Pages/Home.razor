@@ -1,0 +1,109 @@
+﻿@page "/"
+@inject WorkspaceService Workspace
+@inject LeetCoach.Infrastructure.StartupStatus Startup
+@inject ILogger<Home> Logger
+
+<PageTitle>Problems · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Problems</MudText>
+
+    @if (Startup.Catalogue is { Errors.Count: > 0 } report)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
+            <MudText Typo="Typo.body2"><b>Some Catalogue entries were skipped:</b></MudText>
+            @foreach (var error in report.Errors.Take(5))
+            {
+                <MudText Typo="Typo.body2">@error</MudText>
+            }
+        </MudAlert>
+    }
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">
+            @_error
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="LoadAsync" Class="ml-2">Try again</MudButton>
+        </MudAlert>
+    }
+    else if (_rows is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No problems yet. Check that <code>data/catalogue.json</code> is next to the app.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_rows" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="false">
+            <HeaderContent>
+                <MudTh>Problem</MudTh>
+                <MudTh>Difficulty</MudTh>
+                <MudTh>Patterns</MudTh>
+                <MudTh>Status</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Problem">
+                    <MudLink Href="@($"/problems/{context.Problem.Slug}")" Typo="Typo.subtitle1">@context.Problem.Title</MudLink>
+                </MudTd>
+                <MudTd DataLabel="Difficulty">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(context.Problem.Difficulty)">@context.Problem.Difficulty</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Patterns">
+                    @foreach (var pattern in context.Problem.PatternNames)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@pattern</MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Status">
+                    @if (context.Latest is null)
+                    {
+                        <MudText Typo="Typo.body2" Class="muted">Not started</MudText>
+                    }
+                    else if (context.Latest.IsOpen)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">In progress</MudChip>
+                    }
+                    else if (context.Latest.IsAwaitingOutcome)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Passed · choose how it went</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Display.OutcomeColor(context.Latest.Outcome)" Variant="Variant.Text">
+                            @context.Latest.Outcome · @Display.LocalTime(context.Latest.EndedAt ?? context.Latest.StartedAt)
+                        </MudChip>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private sealed record Row(ProblemSummary Problem, Attempt? Latest);
+
+    private List<Row>? _rows;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            var problems = await Workspace.ListProblemsAsync(CancellationToken.None);
+            var latest = (await Workspace.ListAttemptsAsync(CancellationToken.None))
+                .GroupBy(a => a.ProblemId)
+                .ToDictionary(g => g.Key, g => g.First());
+            _rows = problems.Select(p => new Row(p, latest.GetValueOrDefault(p.Id))).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load the problem list");
+            _error = "Couldn't load the problems.";
+        }
+    }
+}

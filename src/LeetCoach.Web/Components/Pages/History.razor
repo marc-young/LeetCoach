@@ -1,0 +1,97 @@
+@page "/attempts"
+@inject WorkspaceService Workspace
+@inject IDialogService Dialogs
+@inject ILogger<History> Logger
+
+<PageTitle>History · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">History</MudText>
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    else if (_rows is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No attempts yet. Pick a problem and start typing.</MudAlert>
+    }
+    else
+    {
+        <MudTable Items="_rows" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" OnRowClick="@((TableRowClickEventArgs<Row> e) => ShowAsync(e.Item))" RowClass="clickable">
+            <HeaderContent>
+                <MudTh>Problem</MudTh>
+                <MudTh>Started</MudTh>
+                <MudTh>Time</MudTh>
+                <MudTh>Outcome</MudTh>
+                <MudTh>Runs / submits</MudTh>
+                <MudTh>Hints</MudTh>
+                <MudTh>Notes</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Problem">@context.Title</MudTd>
+                <MudTd DataLabel="Started">@Display.LocalTime(context.Attempt.StartedAt)</MudTd>
+                <MudTd DataLabel="Time">@Display.Duration(context.Attempt.TimeSpent)</MudTd>
+                <MudTd DataLabel="Outcome">
+                    @if (context.Attempt.IsOpen)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">In progress</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Display.OutcomeColor(context.Attempt.Outcome)" Variant="Variant.Text">
+                            @(context.Attempt.Outcome?.ToString() ?? "Outcome not chosen") · @Display.EndReason(context.Attempt.EndReason)
+                        </MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Runs / submits">@context.Attempt.RunCount / @context.Attempt.SubmitCount</MudTd>
+                <MudTd DataLabel="Hints">@context.Attempt.HintsRevealed</MudTd>
+                <MudTd DataLabel="Notes"><span class="notes">@context.Attempt.Notes</span></MudTd>
+            </RowTemplate>
+        </MudTable>
+        <MudText Typo="Typo.caption" Class="muted d-block mt-2">Click an attempt to see its code.</MudText>
+    }
+</MudContainer>
+
+@code {
+    private sealed record Row(Attempt Attempt, string Title);
+
+    private List<Row>? _rows;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var titles = (await Workspace.ListProblemsAsync(CancellationToken.None)).ToDictionary(p => p.Id, p => p.Title);
+            _rows = (await Workspace.ListAttemptsAsync(CancellationToken.None))
+                .Select(a => new Row(a, titles.GetValueOrDefault(a.ProblemId, "(removed problem)")))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load the attempt history");
+            _error = "Couldn't load your history.";
+        }
+    }
+
+    private async Task ShowAsync(Row? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        var code = row.Attempt.FinalCode ?? row.Attempt.CurrentCode;
+        var parameters = new DialogParameters<CodeDialog>
+        {
+            { d => d.Code, string.IsNullOrWhiteSpace(code) ? "(no code)" : code },
+            { d => d.Caption, row.Attempt.Notes },
+        };
+        await Dialogs.ShowAsync<CodeDialog>(row.Title, parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+    }
+}

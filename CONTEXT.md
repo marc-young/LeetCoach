@@ -1,0 +1,75 @@
+# LeetCoach
+
+A practice planner and workspace for coding-interview preparation: it decides what to study next, schedules spaced-repetition practice, tracks which patterns are weak, and is where solutions are written and tested.
+
+## Language
+
+**Pattern**:
+A reusable problem-solving technique (e.g. sliding window, two pointers, topological sort). Patterns are what LeetCoach schedules and measures mastery of.
+_Avoid_: Topic, tag, category (LeetCode's "topics" are data structures, not techniques)
+
+**Problem**:
+An original coding challenge with a statement, a function signature, Test Cases and a Reference Solution, linked to one or more Patterns. It may cite a similar LeetCode problem, but never copies its text. Problems are the evidence for a Pattern's mastery, not the unit of scheduling.
+_Avoid_: Question, exercise, challenge
+
+**Test Case**:
+One input to a Problem's function together with its expected output. **Visible** Test Cases appear in the statement and are used by Run; **hidden** ones are used only by Submit.
+_Avoid_: Example, check, assertion
+
+**Hint**:
+One of a Problem's two or three pre-written nudges, each more specific than the last. Revealing any Hint makes the Attempt's Outcome at best Hinted.
+_Avoid_: Tip, clue
+
+**Run**:
+Checking the current code against the visible Test Cases and any custom input. Does not end the Attempt.
+_Avoid_: Test, execute
+
+**Submit**:
+Checking the current code against all Test Cases. A passing Submit ends the Attempt.
+_Avoid_: Run all, judge
+
+**Reference Solution**:
+A known-correct solution stored with a Problem, used to verify that the Problem's Test Cases are correct. Revealing it during an Attempt ends that Attempt as Failed.
+_Avoid_: Answer, model solution
+
+**Draft Problem**:
+A generated Problem whose Reference Solution has passed all its Test Cases but that hasn't been accepted by hand yet. Never offered for a Review.
+_Avoid_: Pending problem, candidate
+
+**Time Limit**:
+The per-Problem maximum run time for a Test Case, derived from the Reference Solution's run time with a generous margin. Exceeding it fails the Test Case.
+_Avoid_: Timeout
+
+**Catalogue**:
+The curated set of Problems, drafted by the LLM, verified against their Reference Solutions and reviewed by hand, from which LeetCoach suggests unseen Problems.
+_Avoid_: Problem bank, question list
+
+**Target Pattern**:
+The Pattern a Problem was chosen to practise. An Attempt counts as a full Review only for its Target Pattern, and as weaker evidence for the Problem's other Patterns.
+_Avoid_: Primary pattern, main pattern
+
+**Attempt**:
+One effort at a Problem in the workspace, from the first action on it (an edit, a Run or a Hint; merely opening a Problem doesn't count) until a passing Submit, giving up, revealing the Reference Solution, or 24 hours without activity (the last three end as Failed). Records its Outcome, time spent and optional notes. Every Attempt updates its Patterns' schedules, whether or not a Review was due.
+_Avoid_: Submission, solve, session
+
+**Outcome**:
+How an Attempt went: **Failed** (couldn't solve it, or read the solution), **Hinted** (solved with hints), **Struggled** (solved unaided but slowly or with false starts), or **Clean** (recognised the Pattern quickly and solved it). Failing tests decide Failed; if they pass, the user picks among the rest.
+_Avoid_: Grade, rating, score
+
+**Review**:
+A scheduled occasion to practise a Pattern again, satisfied by an Attempt at a Problem linked to that Pattern.
+_Avoid_: Card, repetition, reminder
+
+## Planning
+
+**Daily Plan**:
+The day's set number of Problems: due Reviews first, with any remaining slots introducing a new Pattern in the Catalogue's teaching order.
+_Avoid_: Queue, session, agenda
+
+**Unstarted Pattern**:
+A Pattern with no Attempts yet. Never counted as weak.
+_Avoid_: New card, locked pattern
+
+**Weak Pattern**:
+A started Pattern ranked low on how long it is likely to be remembered, or flagged because its most recent Attempt was Failed or Hinted.
+_Avoid_: Struggling topic, problem area

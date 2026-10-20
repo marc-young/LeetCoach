@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The judge harness: the child process that runs a solution. It stays dependency-free (framework
+    assemblies only), and every compiled solution references it for ListNode and TreeNode.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+
+</Project>

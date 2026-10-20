@@ -1,0 +1,50 @@
+@* After a passing Submit: the user says how it went (spec §6.6). *@
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-2" Style="vertical-align: middle" />Accepted. How did it go?</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (HintUsed)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">You revealed a hint, so this attempt counts as <b>Hinted</b>.</MudAlert>
+        }
+        else
+        {
+            <MudRadioGroup T="Outcome?" @bind-Value="_choice">
+                @foreach (var outcome in new[] { Outcome.Clean, Outcome.Struggled, Outcome.Hinted })
+                {
+                    <div class="outcome-option">
+                        <MudRadio T="Outcome?" Value="@outcome" Color="Display.OutcomeColor(outcome)">
+                            <b>@Display.Outcome(outcome)</b>: @Display.OutcomeDescription(outcome)
+                        </MudRadio>
+                    </div>
+                }
+            </MudRadioGroup>
+        }
+
+        <MudTextField T="string" @bind-Value="_notes" Label="Notes (optional)" Placeholder="What would you do differently next time?"
+                      Variant="Variant.Outlined" Lines="3" Class="mt-3" MaxLength="2000" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Later">Decide later</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!HintUsed && _choice is null)" OnClick="Save">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public sealed record Choice(Outcome? Outcome, string? Notes);
+
+    private Outcome? _choice;
+    private string? _notes;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public bool HintUsed { get; set; }
+
+    private void Save() => Dialog.Close(DialogResult.Ok(new Choice(HintUsed ? null : _choice, _notes)));
+
+    private void Later() => Dialog.Cancel();
+}

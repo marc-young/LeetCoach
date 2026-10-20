@@ -1,0 +1,112 @@
+{
+  "patterns": [
+    {
+      "slug": "sliding-window",
+      "name": "Sliding window",
+      "description": "Maintain a contiguous range over a sequence, growing one end and shrinking the other, so each element enters and leaves the range once.",
+      "teachingOrder": 2
+    }
+  ],
+  "problems": [
+    {
+      "slug": "quiet-stretch",
+      "title": "Quiet Stretch",
+      "difficulty": "Medium",
+      "patterns": [ "sliding-window" ],
+      "statement": [
+        "A sound sensor records one noise reading per minute. You're given the readings as an array `noise`, and a noise budget `limit`.",
+        "",
+        "Return the length of the longest run of **consecutive** minutes whose total noise is at most `limit`. If no single minute fits within the budget, return `0`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= noise.length <= 200000`",
+        "- `0 <= noise[i] <= 10000`",
+        "- `0 <= limit <= 1000000000`"
+      ],
+      "signature": {
+        "methodName": "LongestQuietStretch",
+        "returnType": "int",
+        "parameters": [
+          { "name": "noise", "type": "int[]" },
+          { "name": "limit", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public int LongestQuietStretch(int[] noise, int limit)",
+        "    {",
+        "        long total = 0;",
+        "        int best = 0, left = 0;",
+        "        for (int right = 0; right < noise.Length; right++)",
+        "        {",
+        "            total += noise[right];",
+        "            while (total > limit)",
+        "            {",
+        "                total -= noise[left++];",
+        "            }",
+        "",
+        "            best = Math.Max(best, right - left + 1);",
+        "        }",
+        "",
+        "        return best;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "If a run of minutes fits within the budget, does every shorter run inside it also fit? What does that tell you about growing and shrinking a range?",
+        "Keep two indices that mark a window, plus the window's running total. Extend the right edge one minute at a time.",
+        "Whenever the total goes over `limit`, move the left edge forward (subtracting as you go) until it fits again. The answer is the widest window you ever see. Each index enters and leaves the window at most once, so this is O(n)."
+      ],
+      "testCases": [
+        { "input": [ [ 3, 1, 2, 1, 4 ], 4 ], "expected": 3 },
+        { "input": [ [ 5, 6, 7 ], 4 ], "expected": 0 },
+        { "input": [ [ 0, 0, 0 ], 0 ], "expected": 3 },
+        { "input": [ [], 10 ], "expected": 0, "hidden": true },
+        { "input": [ [ 4 ], 4 ], "expected": 1, "hidden": true },
+        { "input": [ [ 4 ], 3 ], "expected": 0, "hidden": true },
+        { "input": [ [ 1, 1, 1, 1, 1 ], 100 ], "expected": 5, "hidden": true },
+        { "input": [ [ 2, 2, 2, 2 ], 5 ], "expected": 2, "hidden": true },
+        { "input": [ [ 9, 1, 1, 1, 9, 1, 1, 1, 1, 9 ], 4 ], "expected": 4, "hidden": true },
+        { "input": [ [ 1, 2, 3, 4, 5 ], 9 ], "expected": 3, "hidden": true },
+        { "input": [ [ 10000, 0, 0, 10000, 0 ], 10000 ], "expected": 4, "hidden": true },
+        { "input": [ [ 0, 5, 0, 0, 5, 0 ], 0 ], "expected": 2, "hidden": true },
+        { "input": [ [ 7, 3, 0, 0, 2, 8, 1 ], 5 ], "expected": 4, "hidden": true },
+        { "input": [ [ 10000, 10000, 10000, 10000, 10000, 10000 ], 59999 ], "expected": 5, "hidden": true },
+        {
+          "generator": [
+            "var noise = new int[200_000];",
+            "for (var i = 0; i < noise.Length; i++) noise[i] = (i * 7 + 3) % 11;",
+            "return [noise, 500_000];"
+          ],
+          "expected": 100000,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var noise = new int[200_000];",
+            "for (var i = 0; i < noise.Length; i++) noise[i] = (int)((long)i * 2654435761L % 10001);",
+            "return [noise, 300_000_000];"
+          ],
+          "expected": 60002,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var noise = new int[200_000];",
+            "for (var i = 0; i < noise.Length; i++) noise[i] = i % 1000 == 999 ? 1 : 0;",
+            "return [noise, 0];"
+          ],
+          "expected": 999,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    }
+  ]
+}

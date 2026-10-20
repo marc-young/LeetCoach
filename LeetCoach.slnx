@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LeetCoach.Core/LeetCoach.Core.csproj" />
+    <Project Path="src/LeetCoach.Harness/LeetCoach.Harness.csproj" />
+    <Project Path="src/LeetCoach.Infrastructure/LeetCoach.Infrastructure.csproj" />
+    <Project Path="src/LeetCoach.Web/LeetCoach.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LeetCoach.Core.Tests/LeetCoach.Core.Tests.csproj" />
+    <Project Path="tests/LeetCoach.Infrastructure.Tests/LeetCoach.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

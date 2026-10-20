@@ -1,0 +1,94 @@
+@* Test feedback for a Run or a Submit (spec §6.5). *@
+
+@if (Busy)
+{
+    <div class="results-busy">
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        <MudText Typo="Typo.body2" Class="mt-2">@(Mode == RunMode.Submit ? "Judging against every test case…" : "Running the examples…")</MudText>
+    </div>
+}
+else if (Result is null)
+{
+    <MudText Typo="Typo.body2" Class="muted">
+        <b>Run</b> (Ctrl+') checks the examples and your custom inputs. <b>Submit</b> (Ctrl+Enter) checks every test case, including hidden ones.
+    </MudText>
+}
+else if (Result.Status == RunStatus.InternalError)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true">
+        <MudText Typo="Typo.subtitle2">The judge couldn't finish</MudText>
+        <MudText Typo="Typo.body2">@Result.InternalError</MudText>
+    </MudAlert>
+}
+else if (Result.Status == RunStatus.CompileError)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
+        <MudText Typo="Typo.subtitle2">Compile error</MudText>
+    </MudAlert>
+    <div class="diagnostics">
+        @foreach (var diagnostic in Result.Diagnostics)
+        {
+            <div class="diagnostic">
+                <span class="where">Line @diagnostic.Line, col @diagnostic.Column</span>
+                <span class="id">@diagnostic.Id</span>
+                <span>@diagnostic.Message</span>
+            </div>
+        }
+    </div>
+}
+else if (Mode == RunMode.Submit)
+{
+    @if (Result.AllPassed)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true">
+            <MudText Typo="Typo.subtitle2">Accepted</MudText>
+            <MudText Typo="Typo.body2">All @Result.TotalCases test cases passed. Slowest case: @Display.Milliseconds(Result.Cases.Max(c => c.ElapsedMs)).</MudText>
+        </MudAlert>
+    }
+    else if (Result.FirstFailure is { } failure)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
+            <MudText Typo="Typo.subtitle2">@Display.Verdict(failure.Verdict)</MudText>
+            <MudText Typo="Typo.body2">@Result.PassedCount / @Result.TotalCases test cases passed. The first failure is shown below@(failure.IsHidden ? " (it's a hidden test case)" : "").</MudText>
+        </MudAlert>
+        <CaseDetails Case="failure" />
+    }
+}
+else
+{
+    var examples = Result.Cases.Where(c => !c.IsCustom).ToList();
+    <MudText Typo="Typo.subtitle2" Class="mb-2" Color="@(examples.Any(c => c.IsFailure) ? Color.Error : Color.Success)">
+        @examples.Count(c => !c.IsFailure) / @examples.Count examples passed
+    </MudText>
+    <MudExpansionPanels MultiExpansion="true" Elevation="0" Dense="true">
+        @foreach (var testCase in Result.Cases)
+        {
+            <MudExpansionPanel Expanded="@(testCase.IsFailure || testCase.IsCustom || Result.Cases.Count == 1)">
+                <TitleContent>
+                    <div class="case-title">
+                        <MudIcon Icon="@(testCase.IsFailure ? Icons.Material.Filled.Cancel : Icons.Material.Filled.CheckCircle)"
+                                 Color="Display.VerdictColor(testCase.Verdict)" Size="Size.Small" />
+                        <span>@testCase.Label</span>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.VerdictColor(testCase.Verdict)">@Display.Verdict(testCase.Verdict)</MudChip>
+                        <MudSpacer />
+                        <span class="elapsed">@Display.Milliseconds(testCase.ElapsedMs)</span>
+                    </div>
+                </TitleContent>
+                <ChildContent>
+                    <CaseDetails Case="testCase" />
+                </ChildContent>
+            </MudExpansionPanel>
+        }
+    </MudExpansionPanels>
+}
+
+@code {
+    [Parameter]
+    public RunResult? Result { get; set; }
+
+    [Parameter]
+    public RunMode Mode { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+}

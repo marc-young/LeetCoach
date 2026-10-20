@@ -1,0 +1,156 @@
+using System.Text.Json;
+using LeetCoach.Core.Common;
+using LeetCoach.Core.Problems;
+using LeetCoach.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace LeetCoach.Infrastructure.Catalogue;
+
+public sealed record CatalogueImportReport(int PatternsAdded, int ProblemsAdded, IReadOnlyList<string> Errors)
+{
+    public static CatalogueImportReport Failed(string error) => new(0, 0, [error]);
+}
+
+/// <summary>
+/// Loads the seed Catalogue on startup (spec §8.4). The import is idempotent: it inserts Patterns and Problems
+/// whose slugs are missing and never touches existing ones, so the user's own edits survive. Invalid entries
+/// are skipped and reported rather than stopping the app.
+/// </summary>
+public sealed partial class CatalogueImporter(
+    IDbContextFactory<LeetCoachDbContext> contexts,
+    IClock clock,
+    ILogger<CatalogueImporter> logger)
+{
+    public async Task<CatalogueImportReport> ImportAsync(string path, CancellationToken cancellationToken)
+    {
+        CatalogueFile? file;
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            file = await JsonSerializer.DeserializeAsync<CatalogueFile>(stream, CatalogueFile.JsonOptions, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            LogUnreadable(ex, path);
+            return CatalogueImportReport.Failed($"Couldn't read the Catalogue at {path}: {ex.Message}");
+        }
+
+        return file is null
+            ? CatalogueImportReport.Failed($"The Catalogue at {path} is empty.")
+            : await ImportAsync(file, cancellationToken);
+    }
+
+    internal async Task<CatalogueImportReport> ImportAsync(CatalogueFile file, CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+
+        var patterns = await db.Patterns.ToDictionaryAsync(p => p.Slug, StringComparer.Ordinal, cancellationToken);
+        var patternsAdded = 0;
+        foreach (var entry in file.Patterns)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Slug) || string.IsNullOrWhiteSpace(entry.Name))
+            {
+                errors.Add("A Pattern is missing its slug or name.");
+                continue;
+            }
+
+            if (patterns.ContainsKey(entry.Slug))
+            {
+                continue;
+            }
+
+            var pattern = new Pattern { Slug = entry.Slug, Name = entry.Name, Description = entry.Description, TeachingOrder = entry.TeachingOrder };
+            db.Patterns.Add(pattern);
+            patterns[entry.Slug] = pattern;
+            patternsAdded++;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        var existing = (await db.Problems.Select(p => p.Slug).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var problemsAdded = 0;
+        foreach (var entry in file.Problems)
+        {
+            if (existing.Contains(entry.Slug))
+            {
+                continue;
+            }
+
+            var (problem, problemErrors) = ToProblem(entry, patterns);
+            if (problem is null)
+            {
+                errors.AddRange(problemErrors.Select(e => $"Problem '{entry.Slug}': {e}"));
+                continue;
+            }
+
+            db.Problems.Add(problem);
+            existing.Add(entry.Slug);
+            problemsAdded++;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        foreach (var error in errors)
+        {
+            LogInvalidEntry(error);
+        }
+
+        return new CatalogueImportReport(patternsAdded, problemsAdded, errors);
+    }
+
+    private (Problem? Problem, IReadOnlyList<string> Errors) ToProblem(CatalogueProblem entry, Dictionary<string, Pattern> patterns)
+    {
+        if (entry.Signature is null)
+        {
+            return (null, ["The signature is missing."]);
+        }
+
+        var unknown = entry.Patterns.Where(slug => !patterns.ContainsKey(slug)).ToList();
+        if (unknown.Count > 0)
+        {
+            return (null, [$"Unknown Pattern(s): {string.Join(", ", unknown)}."]);
+        }
+
+        var problem = new Problem
+        {
+            Slug = entry.Slug,
+            Title = entry.Title,
+            Difficulty = entry.Difficulty,
+            StatementMarkdown = entry.Statement.Value,
+            Signature = entry.Signature,
+            Comparison = entry.Comparison,
+            CheckerCode = entry.CheckerCode?.Value,
+            ReferenceSolution = entry.ReferenceSolution.Value,
+            TimeLimitMs = entry.TimeLimitMs,
+            SimilarLeetCodeUrl = entry.SimilarLeetCodeUrl,
+            Status = ProblemStatus.Accepted,
+            Source = ProblemSource.Seed,
+            CreatedAt = clock.UtcNow,
+            Patterns = entry.Patterns.Select((slug, i) => new ProblemPattern { Pattern = patterns[slug], Position = i }).ToList(),
+            Hints = entry.Hints.Select((text, i) => new Hint { Order = i + 1, Text = text }).ToList(),
+            TestCases = entry.TestCases.Select((t, i) => new TestCase
+            {
+                Order = i + 1,
+                InputJson = t.Input is { ValueKind: not JsonValueKind.Undefined and not JsonValueKind.Null } input ? Compact(input) : null,
+                ExpectedJson = t.Expected.ValueKind == JsonValueKind.Undefined ? "" : Compact(t.Expected),
+                IsHidden = t.Hidden,
+                IsLarge = t.Large,
+                GeneratorCode = t.Generator?.Value,
+            }).ToList(),
+        };
+
+        var errors = ProblemValidator.Validate(problem);
+        return errors.Count == 0 ? (problem, []) : (null, errors);
+    }
+
+    /// <summary>The Catalogue file is formatted for people; stored JSON is compact, as it's shown in the UI.</summary>
+    private static string Compact(JsonElement element) => JsonSerializer.Serialize(element);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Couldn't read the Catalogue at {Path}")]
+    private partial void LogUnreadable(Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Skipped a Catalogue entry: {Error}")]
+    private partial void LogInvalidEntry(string error);
+}

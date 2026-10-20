@@ -1,0 +1,348 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+namespace LeetCoach.Harness;
+
+/// <summary>
+/// The judge's half that runs inside the child process. <see cref="Run"/> reads a <see cref="HarnessJob"/>
+/// from stdin, runs each case on a thread with a large stack and a time limit, and reports results on a
+/// private channel.
+/// </summary>
+public static class HarnessHost
+{
+    public const string SolutionTypeName = "Solution";
+    public const string GeneratorsTypeName = "LeetCoach.Generated.Generators";
+    public const string CheckerTypeName = "LeetCoach.ProblemChecker.Checker";
+    public const string SolutionFileName = "Solution.cs";
+
+    private const int ConsoleLimitChars = 16 * 1024;
+    private const int DisplayLimitChars = 2_000;
+    private const int MaxOutputBytes = 8 * 1024 * 1024;
+    private const int SolutionStackBytes = 256 * 1024 * 1024;
+
+    private static readonly Lock Gate = new();
+    private static StreamWriter? _channel;
+    private static string _nonce = "";
+    private static int _currentCase = -1;
+
+    public static int Run(Assembly assembly)
+    {
+        _channel = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 1 << 16) { NewLine = "\n" };
+
+        HarnessJob job;
+        try
+        {
+            job = JsonSerializer.Deserialize<HarnessJob>(Console.In.ReadToEnd(), HarnessJson.Options)
+                ?? throw new InvalidDataException("The job was empty.");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            Console.Error.WriteLine($"LeetCoach harness: couldn't read the job: {ex.Message}");
+            return HarnessExitCodes.Fatal;
+        }
+
+        _nonce = job.Nonce;
+        var capture = new BoundedTextWriter(ConsoleLimitChars);
+        Console.SetOut(capture);
+        Console.SetError(capture);
+        Console.SetIn(TextReader.Null);
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+
+        try
+        {
+            var solutionType = assembly.GetType(SolutionTypeName);
+            var method = solutionType?
+                .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .FirstOrDefault(m => m.Name == job.MethodName && m.GetParameters().Length == job.ParameterCount);
+            if (solutionType is null || method is null)
+            {
+                return Fatal($"Couldn't find a public method {job.MethodName} on class Solution.");
+            }
+
+            MethodInfo? checker = null;
+            if (job.UseChecker)
+            {
+                checker = assembly.GetType(CheckerTypeName)?.GetMethod("Check", BindingFlags.Public | BindingFlags.Static);
+                if (checker is null)
+                {
+                    return Fatal("This problem's checker is missing.");
+                }
+            }
+
+            var generators = assembly.GetType(GeneratorsTypeName);
+            foreach (var testCase in job.Cases)
+            {
+                Volatile.Write(ref _currentCase, testCase.Index);
+                Emit(new HarnessMessage { Kind = MessageKinds.Start, Index = testCase.Index });
+                Emit(RunCase(job, testCase, solutionType, method, generators, checker, capture));
+            }
+
+            Volatile.Write(ref _currentCase, -1);
+            return HarnessExitCodes.Success;
+        }
+        catch (Exception ex)
+        {
+            return Fatal($"The judge failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static HarnessMessage RunCase(
+        HarnessJob job,
+        HarnessCase testCase,
+        Type solutionType,
+        MethodInfo method,
+        Type? generators,
+        MethodInfo? checker,
+        BoundedTextWriter capture)
+    {
+        var parameters = method.GetParameters();
+        object?[] arguments;
+        string? inputDisplay = null;
+        string? originalInputJson = testCase.InputJson;
+        try
+        {
+            if (testCase.GeneratorName is { } generatorName)
+            {
+                arguments = Generate(generators, generatorName, testCase.Index, parameters);
+                originalInputJson = job.UseChecker ? ValueConverter.ToJson(arguments, MaxOutputBytes) : null;
+                inputDisplay = Describe(job, parameters, arguments);
+            }
+            else
+            {
+                arguments = ValueConverter.ArgumentsFromJson(testCase.InputJson ?? "[]", parameters);
+            }
+        }
+        catch (Exception ex) when (ex is HarnessInputException or HarnessOutputException)
+        {
+            return Result(testCase, CaseStatuses.InvalidInput, errorMessage: ex.Message);
+        }
+
+        capture.Take();
+        object? returned = null;
+        Exception? error = null;
+        var elapsed = 0.0;
+        var thread = new Thread(
+            () =>
+            {
+                var stopwatch = Stopwatch.StartNew();
+                try
+                {
+                    var instance = method.IsStatic ? null : Activator.CreateInstance(solutionType);
+                    returned = method.Invoke(instance, BindingFlags.DoNotWrapExceptions, null, arguments, CultureInfo.InvariantCulture);
+                }
+                catch (Exception ex)
+                {
+                    error = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+                }
+                finally
+                {
+                    elapsed = stopwatch.Elapsed.TotalMilliseconds;
+                }
+            },
+            SolutionStackBytes)
+        {
+            IsBackground = true,
+            Name = "Solution",
+        };
+
+        thread.Start();
+        if (!thread.Join(testCase.TimeLimitMs))
+        {
+            var (partialConsole, partialTruncated) = capture.Take();
+            var timeout = Result(testCase, CaseStatuses.TimeLimitExceeded, elapsedMs: testCase.TimeLimitMs, inputDisplay: inputDisplay);
+            timeout.Console = partialConsole;
+            timeout.ConsoleTruncated = partialTruncated;
+            Emit(timeout);
+
+            // The solution's thread can't be stopped, so the process ends; the runner restarts it for any later cases.
+            Environment.Exit(HarnessExitCodes.TimeLimitExceeded);
+        }
+
+        var (console, truncated) = capture.Take();
+        HarnessMessage message;
+        if (error is not null)
+        {
+            message = error is OutOfMemoryException
+                ? Result(testCase, CaseStatuses.MemoryLimitExceeded, elapsed, errorType: error.GetType().Name, errorMessage: error.Message)
+                : Result(testCase, CaseStatuses.Exception, elapsed, errorType: error.GetType().Name, errorMessage: error.Message, errorLine: SolutionLine(error));
+        }
+        else
+        {
+            message = Output(job, testCase, method, arguments, returned, elapsed, checker, originalInputJson);
+        }
+
+        message.InputDisplay = inputDisplay;
+        message.Console = console;
+        message.ConsoleTruncated = truncated;
+        return message;
+    }
+
+    private static HarnessMessage Output(
+        HarnessJob job,
+        HarnessCase testCase,
+        MethodInfo method,
+        object?[] arguments,
+        object? returned,
+        double elapsed,
+        MethodInfo? checker,
+        string? inputJson)
+    {
+        var (output, outputType) = method.ReturnType == typeof(void) && job.OutputParameterIndex is { } index
+            ? (arguments[index], method.GetParameters()[index].ParameterType)
+            : (returned, method.ReturnType);
+
+        // LeetCode writes an empty linked list or tree as [], not null.
+        if (output is null && (outputType == typeof(ListNode) || outputType == typeof(TreeNode)))
+        {
+            output = Array.Empty<int>();
+        }
+
+        string actualJson;
+        try
+        {
+            actualJson = ValueConverter.ToJson(output, MaxOutputBytes);
+        }
+        catch (HarnessOutputException ex)
+        {
+            return Result(testCase, CaseStatuses.Exception, elapsed, errorType: "InvalidOutput", errorMessage: ex.Message);
+        }
+        catch (Exception ex)
+        {
+            // The solution returned a lazy sequence that threw while being read.
+            return Result(testCase, CaseStatuses.Exception, elapsed, errorType: ex.GetType().Name, errorMessage: ex.Message, errorLine: SolutionLine(ex));
+        }
+
+        var message = Result(testCase, CaseStatuses.Ok, elapsed);
+        message.ActualJson = actualJson;
+        if (checker is not null)
+        {
+            using var input = JsonDocument.Parse(inputJson ?? "[]");
+            using var expected = JsonDocument.Parse(testCase.ExpectedJson ?? "null");
+            using var actual = JsonDocument.Parse(actualJson);
+            message.CheckerPassed = (bool)checker.Invoke(null, [input.RootElement, expected.RootElement, actual.RootElement])!;
+        }
+
+        return message;
+    }
+
+    private static object?[] Generate(Type? generators, string name, int index, ParameterInfo[] parameters)
+    {
+        var generate = generators?.GetMethod(name, BindingFlags.Public | BindingFlags.Static)
+            ?? throw new HarnessInputException($"The test data generator {name} is missing.");
+
+        object?[] arguments;
+        try
+        {
+            arguments = (object?[])generate.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [new Random(17 + index)], CultureInfo.InvariantCulture)!;
+        }
+        catch (Exception ex)
+        {
+            throw new HarnessInputException($"The test data generator failed: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        if (arguments is null || arguments.Length != parameters.Length)
+        {
+            throw new HarnessInputException($"The test data generator must return {parameters.Length} argument(s).");
+        }
+
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var type = parameters[i].ParameterType;
+            if (arguments[i] is { } argument ? !type.IsInstanceOfType(argument) : type.IsValueType)
+            {
+                throw new HarnessInputException($"The test data generator's argument {i} doesn't match parameter '{parameters[i].Name}'.");
+            }
+        }
+
+        return arguments;
+    }
+
+    /// <summary>The line in the solution's own file where the exception was thrown, if known.</summary>
+    private static int? SolutionLine(Exception exception)
+    {
+        var frames = new StackTrace(exception, fNeedFileInfo: true).GetFrames();
+        foreach (var frame in frames)
+        {
+            var file = frame.GetFileName();
+            if (file is not null && Path.GetFileName(file) == SolutionFileName && frame.GetFileLineNumber() > 0)
+            {
+                return frame.GetFileLineNumber();
+            }
+        }
+
+        return null;
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        // An exception on a thread the solution started: the process is about to end, so report it first.
+        var index = Volatile.Read(ref _currentCase);
+        var exception = e.ExceptionObject as Exception;
+        if (index < 0)
+        {
+            return;
+        }
+
+        Emit(new HarnessMessage
+        {
+            Kind = MessageKinds.Result,
+            Index = index,
+            Status = exception is OutOfMemoryException ? CaseStatuses.MemoryLimitExceeded : CaseStatuses.Exception,
+            ErrorType = exception?.GetType().Name ?? "Exception",
+            ErrorMessage = exception?.Message ?? "An exception was thrown on another thread.",
+            ErrorLine = exception is null ? null : SolutionLine(exception),
+        });
+    }
+
+    private static HarnessMessage Result(
+        HarnessCase testCase,
+        string status,
+        double elapsedMs = 0,
+        string? errorType = null,
+        string? errorMessage = null,
+        int? errorLine = null,
+        string? inputDisplay = null) => new()
+        {
+            Kind = MessageKinds.Result,
+            Index = testCase.Index,
+            Status = status,
+            ElapsedMs = elapsedMs,
+            ErrorType = errorType,
+            ErrorMessage = errorMessage,
+            ErrorLine = errorLine,
+            InputDisplay = inputDisplay,
+        };
+
+    private static int Fatal(string message)
+    {
+        Emit(new HarnessMessage { Kind = MessageKinds.Fatal, ErrorMessage = message });
+        return HarnessExitCodes.Fatal;
+    }
+
+    private static void Emit(HarnessMessage message)
+    {
+        lock (Gate)
+        {
+            if (_channel is null)
+            {
+                return;
+            }
+
+            _channel.Write(_nonce);
+            _channel.Write(' ');
+            _channel.Write(JsonSerializer.Serialize(message, HarnessJson.Options));
+            _channel.Write('\n');
+            _channel.Flush();
+        }
+    }
+
+    private static string Describe(HarnessJob job, ParameterInfo[] parameters, object?[] arguments) =>
+        string.Join("\n", arguments.Select((argument, i) =>
+            $"{(i < job.ParameterNames.Count ? job.ParameterNames[i] : parameters[i].Name)} = {Truncate(ValueConverter.Summarize(argument))}"));
+
+    private static string Truncate(string text) =>
+        text.Length <= DisplayLimitChars ? text : string.Concat(text.AsSpan(0, DisplayLimitChars), "…");
+}
