@@ -161,6 +161,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("ExpectedMinutes")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ReferenceSolution")
                         .IsRequired()
                         .HasColumnType("TEXT");

@@ -118,6 +118,7 @@ public sealed partial class CatalogueImporter(
             Slug = entry.Slug,
             Title = entry.Title,
             Difficulty = entry.Difficulty,
+            ExpectedMinutes = entry.ExpectedMinutes ?? Problem.DefaultExpectedMinutes(entry.Difficulty),
             StatementMarkdown = entry.Statement.Value,
             Signature = entry.Signature,
             Comparison = entry.Comparison,

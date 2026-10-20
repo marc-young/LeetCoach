@@ -3,7 +3,7 @@ using LeetCoach.Core.Problems;
 
 namespace LeetCoach.Core.Workspace;
 
-public sealed record ProblemSummary(int Id, string Slug, string Title, Difficulty Difficulty, IReadOnlyList<string> PatternNames);
+public sealed record ProblemSummary(int Id, string Slug, string Title, Difficulty Difficulty, int ExpectedMinutes, IReadOnlyList<string> PatternNames);
 
 public interface IProblemStore
 {

@@ -40,6 +40,7 @@
             <HeaderContent>
                 <MudTh>Problem</MudTh>
                 <MudTh>Difficulty</MudTh>
+                <MudTh>Expected time</MudTh>
                 <MudTh>Patterns</MudTh>
                 <MudTh>Status</MudTh>
             </HeaderContent>
@@ -49,6 +50,9 @@
                 </MudTd>
                 <MudTd DataLabel="Difficulty">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(context.Problem.Difficulty)">@context.Problem.Difficulty</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Expected time">
+                    <MudText Typo="Typo.body2">@Display.ExpectedTime(context.Problem.ExpectedMinutes)</MudText>
                 </MudTd>
                 <MudTd DataLabel="Patterns">
                     @foreach (var pattern in context.Problem.PatternNames)

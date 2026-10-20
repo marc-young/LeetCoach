@@ -37,6 +37,9 @@ else
                 <MudText Typo="Typo.h5" HtmlTag="h1">@problem.Title</MudText>
                 <div class="chips mb-3">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(problem.Difficulty)">@problem.Difficulty</MudChip>
+                    <MudTooltip Text="Expected time to solve">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Timer">@Display.ExpectedTime(problem.ExpectedMinutes)</MudChip>
+                    </MudTooltip>
                     @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
                     {
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@link.Pattern?.Name</MudChip>

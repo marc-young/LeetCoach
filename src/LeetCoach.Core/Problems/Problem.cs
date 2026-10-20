@@ -11,6 +11,9 @@ public sealed class Problem
 
     public Difficulty Difficulty { get; set; }
 
+    /// <summary>The Expected Time: roughly how long the Problem should take to solve, in minutes. Shown as a guide only.</summary>
+    public int ExpectedMinutes { get; set; }
+
     public required string StatementMarkdown { get; set; }
 
     public required ProblemSignature Signature { get; set; }
@@ -40,6 +43,14 @@ public sealed class Problem
     public List<TestCase> TestCases { get; set; } = [];
 
     public List<Hint> Hints { get; set; } = [];
+
+    /// <summary>The Expected Time for a Problem that doesn't set its own, about what an interview would allow.</summary>
+    public static int DefaultExpectedMinutes(Difficulty difficulty) => difficulty switch
+    {
+        Difficulty.Easy => 15,
+        Difficulty.Medium => 25,
+        _ => 40,
+    };
 
     /// <summary>The Pattern an Attempt targets when the Problem is opened outside the Daily Plan.</summary>
     public int? DefaultTargetPatternId =>

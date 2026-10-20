@@ -80,6 +80,26 @@ public sealed class ProblemTests
         Assert.Contains(errors, e => e.Contains("Pattern", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(ProblemValidator.MaxExpectedMinutes + 1)]
+    public void The_expected_time_must_be_sensible(int minutes)
+    {
+        var problem = ValidProblem();
+        problem.ExpectedMinutes = minutes;
+
+        Assert.Contains(ProblemValidator.Validate(problem), e => e.Contains("Expected Time", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Difficulty.Easy, 15)]
+    [InlineData(Difficulty.Medium, 25)]
+    [InlineData(Difficulty.Hard, 40)]
+    public void The_default_expected_time_follows_difficulty(Difficulty difficulty, int minutes)
+    {
+        Assert.Equal(minutes, Problem.DefaultExpectedMinutes(difficulty));
+    }
+
     [Fact]
     public void A_test_case_needs_exactly_one_of_input_or_generator_and_generated_ones_are_hidden()
     {
@@ -118,6 +138,7 @@ public sealed class ProblemTests
         Title = "Double It",
         StatementMarkdown = "Return twice `x`.",
         ReferenceSolution = "public class Solution { public int Solve(int x) => x * 2; }",
+        ExpectedMinutes = 20,
         TimeLimitMs = 1000,
         Signature = Signature("int", null, ("x", "int")),
         Patterns = [new ProblemPattern { PatternId = 7, Position = 0 }],

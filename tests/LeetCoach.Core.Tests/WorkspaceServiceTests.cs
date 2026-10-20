@@ -151,7 +151,7 @@ public sealed class WorkspaceServiceTests
     private sealed class SingleProblemStore(Problem problem) : IProblemStore
     {
         public Task<IReadOnlyList<ProblemSummary>> ListAcceptedAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ProblemSummary>>([new ProblemSummary(problem.Id, problem.Slug, problem.Title, problem.Difficulty, [])]);
+            Task.FromResult<IReadOnlyList<ProblemSummary>>([new ProblemSummary(problem.Id, problem.Slug, problem.Title, problem.Difficulty, problem.ExpectedMinutes, [])]);
 
         public Task<Problem?> GetBySlugAsync(string slug, CancellationToken cancellationToken) =>
             Task.FromResult(slug == problem.Slug ? problem : null);

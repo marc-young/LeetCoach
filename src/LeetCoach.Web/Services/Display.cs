@@ -66,6 +66,9 @@ public static class Display
         _ => Color.Error,
     };
 
+    /// <summary>A Problem's Expected Time, e.g. "~25 min".</summary>
+    public static string ExpectedTime(int minutes) => $"~{minutes} min";
+
     public static string Duration(TimeSpan? span)
     {
         if (span is not { } value)

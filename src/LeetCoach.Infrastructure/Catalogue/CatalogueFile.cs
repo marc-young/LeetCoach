@@ -39,6 +39,9 @@ internal sealed class CatalogueProblem
 
     public Difficulty Difficulty { get; set; }
 
+    /// <summary>The Expected Time in minutes; defaults from <see cref="Difficulty"/> when omitted.</summary>
+    public int? ExpectedMinutes { get; set; }
+
     /// <summary>Pattern slugs; the first is the Problem's default Target Pattern.</summary>
     public List<string> Patterns { get; set; } = [];
 

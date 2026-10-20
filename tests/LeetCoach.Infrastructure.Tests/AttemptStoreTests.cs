@@ -67,6 +67,7 @@ public sealed class AttemptStoreTests
             Title = "T",
             StatementMarkdown = "x",
             ReferenceSolution = "x",
+            ExpectedMinutes = 20,
             TimeLimitMs = 1000,
             Signature = new ProblemSignature { MethodName = "Solve", ReturnType = "int", Parameters = [] },
             Patterns = [new ProblemPattern { Pattern = pattern }],

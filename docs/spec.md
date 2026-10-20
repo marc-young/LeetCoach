@@ -69,7 +69,7 @@ Persisted entities. Scheduling state is **not** among them (see §5.5).
 **Pattern**: `Id`, `Name`, `Description`, `TeachingOrder`, `MergedIntoId?`.
 
 **Problem**:
-- Identity and display: `Id`, `Slug` (stable, unique), `Title`, `Difficulty` (Easy/Medium/Hard), `StatementMarkdown`.
+- Identity and display: `Id`, `Slug` (stable, unique), `Title`, `Difficulty` (Easy/Medium/Hard), `ExpectedMinutes` (§6.1), `StatementMarkdown`.
 - Solving: `Signature` (§6.1), `Comparison` (§6.3), `CheckerCode?`, `ReferenceSolution`, `TimeLimitMs`.
 - Provenance and review: `SimilarLeetCodeUrl?`, `Status` (Draft / Accepted / Rejected), `RejectionReason?`, `Source` (Seed / Generated), `CreatedAt`.
 
@@ -145,6 +145,8 @@ The Daily Plan is computed on demand for the current local date and never stored
 ## 6. Workspace
 
 ### 6.1 Problem format
+
+**Expected Time**: each Problem stores `ExpectedMinutes`, roughly how long it should take to solve, about what an interview would allow. When a Catalogue entry leaves it out, it defaults from Difficulty: Easy 15, Medium 25, Hard 40. The problem list and the workspace show it ("~25 min"). It is a guide only: it does not affect the Outcome or the schedule.
 
 A Problem asks the user to implement one public method on `public class Solution`. `Signature` holds:
 - the method name;
@@ -255,7 +257,7 @@ Ways to call it:
 ### 8.2 Pipeline
 
 1. **Draft**: Claude returns a structured draft (JSON matching a schema):
-   - title, slug, statement in Markdown, signature, comparison mode and `CheckerCode` if any;
+   - title, slug, statement in Markdown, Expected Time, signature, comparison mode and `CheckerCode` if any;
    - 2–3 visible and 6–12 hidden small Test Cases with expected outputs;
    - 1–2 large-case **generator snippets**, each a deterministic C# expression built from a seed;
    - 2–3 Hints, getting more specific;
@@ -274,7 +276,7 @@ Small Test Cases are written independently by the model, so a Reference Solution
 
 The view lists Draft Problems and shows the full statement, Test Cases, Hints and Reference Solution. For each draft the user can:
 - **Accept**: the Problem joins the Catalogue.
-- **Edit and accept**: any edit to a Test Case or the Reference Solution re-runs verification.
+- **Edit and accept**: any edit to a Test Case or the Reference Solution re-runs verification. The Expected Time can be adjusted here too.
 - **Reject**: requires a reason. Recent reasons for the same Pattern are passed to later generation requests.
 
 ### 8.4 Catalogue seed

@@ -40,6 +40,10 @@ _Avoid_: Pending problem, candidate
 The per-Problem maximum run time for a Test Case, derived from the Reference Solution's run time with a generous margin. Exceeding it fails the Test Case.
 _Avoid_: Timeout
 
+**Expected Time**:
+Roughly how long a Problem should take to solve, about what an interview would allow. Shown as a guide only: it never changes an Attempt's Outcome or the schedule.
+_Avoid_: Time Limit (that's per Test Case run time), target time, par
+
 **Catalogue**:
 The curated set of Problems, drafted by the LLM, verified against their Reference Solutions and reviewed by hand, from which LeetCoach suggests unseen Problems.
 _Avoid_: Problem bank, question list

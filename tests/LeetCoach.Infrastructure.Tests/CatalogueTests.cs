@@ -32,6 +32,14 @@ public sealed class CatalogueTests
     }
 
     [Fact]
+    public async Task A_problem_without_its_own_expected_time_gets_its_difficultys_default()
+    {
+        // Quiet Stretch leaves expectedMinutes out of the Catalogue file.
+        var quietStretch = (await LoadProblemsAsync()).Single(p => p.Slug == "quiet-stretch");
+        Assert.Equal(Problem.DefaultExpectedMinutes(quietStretch.Difficulty), quietStretch.ExpectedMinutes);
+    }
+
+    [Fact]
     public async Task Every_reference_solution_passes_every_test_case_with_headroom()
     {
         using var runner = Runner.Create();

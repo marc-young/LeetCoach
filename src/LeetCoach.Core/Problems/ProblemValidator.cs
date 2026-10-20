@@ -7,6 +7,8 @@ public static class ProblemValidator
 {
     public const int MaxHints = 3;
 
+    public const int MaxExpectedMinutes = 180;
+
     /// <summary>Returns what is wrong with the Problem, or an empty list when it is valid.</summary>
     public static IReadOnlyList<string> Validate(Problem problem)
     {
@@ -15,6 +17,7 @@ public static class ProblemValidator
         Require(errors, !string.IsNullOrWhiteSpace(problem.Title), "The title is missing.");
         Require(errors, !string.IsNullOrWhiteSpace(problem.StatementMarkdown), "The statement is missing.");
         Require(errors, !string.IsNullOrWhiteSpace(problem.ReferenceSolution), "The Reference Solution is missing.");
+        Require(errors, problem.ExpectedMinutes is >= 1 and <= MaxExpectedMinutes, $"The Expected Time must be between 1 and {MaxExpectedMinutes} minutes.");
         Require(errors, problem.TimeLimitMs is >= 100 and <= 60_000, "The Time Limit must be between 100 ms and 60 s.");
         Require(errors, problem.Patterns.Count > 0, "The problem must be linked to at least one Pattern.");
         Require(errors, problem.Hints.Count <= MaxHints, $"A problem has at most {MaxHints} Hints.");
