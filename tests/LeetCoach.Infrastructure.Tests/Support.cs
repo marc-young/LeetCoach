@@ -68,6 +68,8 @@ internal sealed class TestDatabase : IAsyncDisposable
 internal sealed class FixedClock(DateTime now) : Core.Common.IClock
 {
     public DateTime UtcNow { get; set; } = now;
+
+    public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
 }
 
 internal static class Runner

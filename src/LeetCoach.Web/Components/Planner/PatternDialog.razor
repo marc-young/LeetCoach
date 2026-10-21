@@ -1,0 +1,47 @@
+@* Adds a Pattern, or edits one's name and description (spec §5.1). *@
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Required="true" AutoFocus="true"
+                      MaxLength="PlannerService.MaxNameLength" Counter="PlannerService.MaxNameLength" Immediate="true" Class="mb-3" />
+        <MudTextField T="string" @bind-Value="_description" Label="Description" Variant="Variant.Outlined" Lines="4"
+                      MaxLength="PlannerService.MaxDescriptionLength" HelperText="What the technique is, and how to recognise a problem that needs it." />
+        @if (Error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@Error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@string.IsNullOrWhiteSpace(_name)" OnClick="Save">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public sealed record Details(string Name, string Description);
+
+    private string _name = "";
+    private string _description = "";
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public string? Name { get; set; }
+
+    [Parameter]
+    public string? Description { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _name = Name ?? "";
+        _description = Description ?? "";
+    }
+
+    private void Save() => Dialog.Close(DialogResult.Ok(new Details(_name, _description)));
+
+    private void Cancel() => Dialog.Cancel();
+}

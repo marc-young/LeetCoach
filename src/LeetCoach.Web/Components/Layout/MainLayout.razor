@@ -9,10 +9,26 @@
 
 <MudLayout>
     <MudAppBar Elevation="0" Dense="true">
+        @* Narrow screens get a menu instead of the links, which don't fit beside the brand. *@
+        <div class="nav-menu">
+            <MudMenu Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" AriaLabel="Open navigation">
+                @foreach (var (href, label) in NavLinks)
+                {
+                    <MudMenuItem Href="@href">@label</MudMenuItem>
+                }
+            </MudMenu>
+        </div>
         <MudLink Href="/" Color="Color.Inherit" Underline="Underline.None" Typo="Typo.h6" Class="mr-6 brand">LeetCoach</MudLink>
-        <MudButton Href="/" Color="Color.Inherit" Variant="Variant.Text">Problems</MudButton>
-        <MudButton Href="/attempts" Color="Color.Inherit" Variant="Variant.Text">History</MudButton>
+        <nav class="nav-links" aria-label="Main">
+            @foreach (var (href, label) in NavLinks)
+            {
+                <MudButton Href="@href" Color="Color.Inherit" Variant="Variant.Text">@label</MudButton>
+            }
+        </nav>
         <MudSpacer />
+        <MudTooltip Text="Settings">
+            <MudIconButton Icon="@Icons.Material.Filled.Settings" Href="/settings" Color="Color.Inherit" aria-label="Settings" />
+        </MudTooltip>
         <MudTooltip Text="@(ThemeState.IsDark ? "Switch to light mode" : "Switch to dark mode")">
             <MudIconButton Icon="@(ThemeState.IsDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
                            Color="Color.Inherit" OnClick="ToggleThemeAsync" aria-label="Toggle dark mode" />
@@ -42,6 +58,14 @@
         PaletteLight = new PaletteLight { Primary = "#3559c7", AppbarBackground = "#1f2a44" },
         PaletteDark = new PaletteDark { Primary = "#7c9cff", AppbarBackground = "#141a2b" },
     };
+
+    private static readonly (string Href, string Label)[] NavLinks =
+    [
+        ("/", "Today"),
+        ("/problems", "Problems"),
+        ("/patterns", "Patterns"),
+        ("/attempts", "History"),
+    ];
 
     private MudThemeProvider? _themeProvider;
     private ErrorBoundary? _errorBoundary;

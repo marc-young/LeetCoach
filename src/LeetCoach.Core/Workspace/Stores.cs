@@ -3,7 +3,15 @@ using LeetCoach.Core.Problems;
 
 namespace LeetCoach.Core.Workspace;
 
-public sealed record ProblemSummary(int Id, string Slug, string Title, Difficulty Difficulty, int ExpectedMinutes, IReadOnlyList<string> PatternNames);
+/// <summary>A Problem without its content. <see cref="PatternIds"/> and <see cref="PatternNames"/> are in link order: the first is the default Target Pattern.</summary>
+public sealed record ProblemSummary(
+    int Id,
+    string Slug,
+    string Title,
+    Difficulty Difficulty,
+    int ExpectedMinutes,
+    IReadOnlyList<string> PatternNames,
+    IReadOnlyList<int> PatternIds);
 
 public interface IProblemStore
 {

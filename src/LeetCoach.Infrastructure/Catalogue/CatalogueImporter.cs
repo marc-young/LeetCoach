@@ -61,6 +61,13 @@ public sealed partial class CatalogueImporter(
                 continue;
             }
 
+            // The user may have added this Pattern by hand under another slug; use theirs rather than a duplicate.
+            if (patterns.Values.FirstOrDefault(p => p.MergedIntoId is null && string.Equals(p.Name.Trim(), entry.Name.Trim(), StringComparison.OrdinalIgnoreCase)) is { } sameName)
+            {
+                patterns[entry.Slug] = sameName;
+                continue;
+            }
+
             var pattern = new Pattern { Slug = entry.Slug, Name = entry.Name, Description = entry.Description, TeachingOrder = entry.TeachingOrder };
             db.Patterns.Add(pattern);
             patterns[entry.Slug] = pattern;
@@ -68,6 +75,7 @@ public sealed partial class CatalogueImporter(
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        patterns = ResolveMerged(patterns);
 
         var existing = (await db.Problems.Select(p => p.Slug).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
         var problemsAdded = 0;
@@ -129,7 +137,11 @@ public sealed partial class CatalogueImporter(
             Status = ProblemStatus.Accepted,
             Source = ProblemSource.Seed,
             CreatedAt = clock.UtcNow,
-            Patterns = entry.Patterns.Select((slug, i) => new ProblemPattern { Pattern = patterns[slug], Position = i }).ToList(),
+            Patterns = entry.Patterns
+                .Select(slug => patterns[slug])
+                .DistinctBy(p => p.Id)
+                .Select((pattern, i) => new ProblemPattern { Pattern = pattern, Position = i })
+                .ToList(),
             Hints = entry.Hints.Select((text, i) => new Hint { Order = i + 1, Text = text }).ToList(),
             TestCases = entry.TestCases.Select((t, i) => new TestCase
             {
@@ -144,6 +156,28 @@ public sealed partial class CatalogueImporter(
 
         var errors = ProblemValidator.Validate(problem);
         return errors.Count == 0 ? (problem, []) : (null, errors);
+    }
+
+    /// <summary>
+    /// Maps each slug to the Pattern it stands for now: a Pattern the user merged away is replaced by the one it was
+    /// merged into, so the Catalogue's Problems link to live Patterns.
+    /// </summary>
+    private static Dictionary<string, Pattern> ResolveMerged(Dictionary<string, Pattern> bySlug)
+    {
+        var byId = bySlug.Values.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
+        return bySlug.ToDictionary(
+            entry => entry.Key,
+            entry =>
+            {
+                var pattern = entry.Value;
+                for (var hops = 0; hops <= byId.Count && pattern.MergedIntoId is { } next && byId.TryGetValue(next, out var into); hops++)
+                {
+                    pattern = into;
+                }
+
+                return pattern;
+            },
+            StringComparer.Ordinal);
     }
 
     /// <summary>The Catalogue file is formatted for people; stored JSON is compact, as it's shown in the UI.</summary>

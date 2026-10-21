@@ -114,10 +114,33 @@ else
                         </MudChip>
                     }
 
+                    @if (problem.Patterns.Count > 1 && !IsReadOnly)
+                    {
+                        @if (_attempt is null || _attempt.CanChangeTarget)
+                        {
+                            <MudSelect T="int" Value="_targetPatternId ?? 0" ValueChanged="ChangeTargetAsync" Dense="true" Margin="Margin.Dense"
+                                       Label="Practising" Variant="Variant.Outlined" Disabled="_busy" Class="target-picker">
+                                @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
+                                {
+                                    <MudSelectItem T="int" Value="@link.PatternId">@(link.Pattern?.Name ?? "pattern")</MudSelectItem>
+                                }
+                            </MudSelect>
+                            @* Beside the picker, not around it: a tooltip around a select covers its open list. *@
+                            <MudTooltip Text="Which pattern this attempt counts for in your schedule. It can change until your first Run.">
+                                <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Size="Size.Small" Class="muted" />
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Class="muted">Practising: @PatternName(_attempt.TargetPatternId)</MudText>
+                        }
+                    }
+
                     <MudSpacer />
 
                     @if (IsReadOnly)
                     {
+                        <MudButton Href="/" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Today">Today</MudButton>
                         <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ShowSolutionAsync">Solution</MudButton>
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Replay" OnClick="PractiseAgainAsync">Practise again</MudButton>
                     }
@@ -197,6 +220,10 @@ else
 
     private readonly CancellationTokenSource _lifetime = new();
     private string? _loadedSlug;
+    private int? _loadedTarget;
+
+    // The Pattern a new Attempt will practise: the plan's choice (?pattern=), else the Problem's first Pattern.
+    private int? _targetPatternId;
     private bool _loading = true;
     private string? _loadError;
     private Problem? _problem;
@@ -242,10 +269,18 @@ else
     {
         if (Slug == _loadedSlug)
         {
+            // Same Problem, opened for another Pattern: that only matters before the Attempt starts.
+            if (TargetPatternId != _loadedTarget && _problem is not null && _attempt is null)
+            {
+                _loadedTarget = TargetPatternId;
+                _targetPatternId = ValidTarget(_problem, TargetPatternId);
+            }
+
             return;
         }
 
         _loadedSlug = Slug;
+        _loadedTarget = TargetPatternId;
         _loading = true;
         _loadError = null;
         _result = null;
@@ -259,6 +294,7 @@ else
                 return;
             }
 
+            _targetPatternId = ValidTarget(_problem, TargetPatternId);
             _examples = _problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).ToList();
             _template = Display.ArgumentValues(_examples.FirstOrDefault()?.InputJson, _problem.Signature.Parameters.Count);
 
@@ -266,6 +302,7 @@ else
             if (latest is { IsOpen: true } or { IsAwaitingOutcome: true })
             {
                 _attempt = latest;
+                _targetPatternId = latest.TargetPatternId;
                 _initialCode = latest.IsOpen ? latest.CurrentCode : latest.FinalCode ?? latest.CurrentCode;
             }
             else
@@ -459,7 +496,7 @@ else
 
     private async Task<Attempt?> StartAttemptAsync(Problem problem, string code)
     {
-        var started = await Workspace.StartAttemptAsync(problem, TargetPatternId, code, _lifetime.Token);
+        var started = await Workspace.StartAttemptAsync(problem, _targetPatternId, code, _lifetime.Token);
         if (!started.Succeeded)
         {
             Snackbar.Add(started.Error!, Severity.Error);
@@ -467,8 +504,44 @@ else
         }
 
         _attempt = started.Value;
+        _targetPatternId = _attempt.TargetPatternId;
         StateHasChanged();
         return _attempt;
+    }
+
+    /// <summary>A Pattern id from the URL, if it is one of the Problem's; otherwise the Problem's default.</summary>
+    private static int? ValidTarget(Problem problem, int? requested) =>
+        requested is { } id && problem.Patterns.Any(p => p.PatternId == id) ? id : problem.DefaultTargetPatternId;
+
+    private string PatternName(int patternId) =>
+        _problem?.Patterns.FirstOrDefault(p => p.PatternId == patternId)?.Pattern?.Name ?? "another pattern";
+
+    private async Task ChangeTargetAsync(int patternId)
+    {
+        if (_problem is null || patternId == _targetPatternId)
+        {
+            return;
+        }
+
+        if (_attempt is not { IsOpen: true } attempt)
+        {
+            _targetPatternId = patternId;
+            return;
+        }
+
+        await SafelyAsync(async () =>
+        {
+            var changed = await Workspace.ChangeTargetPatternAsync(_problem, attempt.Id, patternId, _lifetime.Token);
+            if (changed.Succeeded)
+            {
+                _attempt = changed.Value;
+                _targetPatternId = patternId;
+            }
+            else
+            {
+                await ReloadAfterConflictAsync(changed.Error!);
+            }
+        });
     }
 
     private async Task RunAsync()

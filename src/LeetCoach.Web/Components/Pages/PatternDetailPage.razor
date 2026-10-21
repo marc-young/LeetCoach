@@ -1,0 +1,205 @@
+@page "/patterns/{Slug}"
+@inject PlannerService Planner
+@inject ILogger<PatternDetailPage> Logger
+
+<PageTitle>@(_detail?.Status.Pattern.Name ?? "Pattern") · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    else if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_detail is null)
+    {
+        <MudText Typo="Typo.h5" HtmlTag="h1" GutterBottom="true">No such pattern</MudText>
+        <MudText Class="mb-4">There's no pattern called “@Slug”.</MudText>
+        <MudButton Href="/patterns" Variant="Variant.Filled" Color="Color.Primary">Back to the patterns</MudButton>
+    }
+    else
+    {
+        var status = _detail.Status;
+        var schedule = status.Schedule;
+        var today = _detail.Snapshot.Today;
+
+        <MudBreadcrumbs Items="_breadcrumbs" Class="px-0 pt-0" />
+
+        @if (!string.Equals(status.Pattern.Slug, Slug, StringComparison.OrdinalIgnoreCase))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">“@Slug” was merged into this pattern.</MudAlert>
+        }
+
+        <div class="page-heading">
+            <div>
+                <MudText Typo="Typo.h4" HtmlTag="h1">
+                    @status.Pattern.Name
+                    @if (status.IsFlaggedWeak)
+                    {
+                        <MudTooltip Text="@($"Weak: your latest attempt was {schedule.LatestOutcome}")">
+                            <MudIcon Icon="@Icons.Material.Filled.Flag" Color="Color.Error" Class="flag" />
+                        </MudTooltip>
+                    }
+                </MudText>
+                @if (!string.IsNullOrWhiteSpace(status.Pattern.Description))
+                {
+                    <MudText Class="muted description">@status.Pattern.Description</MudText>
+                }
+            </div>
+        </div>
+
+        <div class="stat-row">
+            <MudPaper Class="stat pa-3" Elevation="1">
+                <MudText Typo="Typo.caption" Class="muted">Next review</MudText>
+                <MudText Typo="Typo.h6" Color="Display.DueColor(schedule.Due, today)">@Display.Due(schedule.Due, today)</MudText>
+            </MudPaper>
+            <MudPaper Class="stat pa-3" Elevation="1">
+                <MudText Typo="Typo.caption" Class="muted">Recall today</MudText>
+                <MudText Typo="Typo.h6" Color="Display.RecallColor(status.Retrievability)">@Display.Recall(status.Retrievability)</MudText>
+            </MudPaper>
+            <MudPaper Class="stat pa-3" Elevation="1">
+                <MudTooltip Text="FSRS stability: the days until recall drops to 90%">
+                    <MudText Typo="Typo.caption" Class="muted">Remembered for</MudText>
+                </MudTooltip>
+                <MudText Typo="Typo.h6">@Display.Stability(schedule.State?.Stability)</MudText>
+            </MudPaper>
+            <MudPaper Class="stat pa-3" Elevation="1">
+                <MudTooltip Text="FSRS difficulty, from 1 (easy for you) to 10 (hard for you)">
+                    <MudText Typo="Typo.caption" Class="muted">Difficulty</MudText>
+                </MudTooltip>
+                <MudText Typo="Typo.h6">@(schedule.State is { } state ? state.Difficulty.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + " / 10" : "—")</MudText>
+            </MudPaper>
+            <MudPaper Class="stat pa-3" Elevation="1">
+                <MudText Typo="Typo.caption" Class="muted">Weakness rank</MudText>
+                <MudText Typo="Typo.h6">@(status.WeakRank is { } rank ? $"{rank} of {_detail.Snapshot.WeakPatterns.Count}" : "—")</MudText>
+            </MudPaper>
+        </div>
+
+        <MudPaper Class="pa-4 mb-4" Elevation="1">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Recall over time</MudText>
+            <RecallCurve Schedule="schedule" DesiredRetention="_detail.Snapshot.Fsrs.DesiredRetention" Today="today" />
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Reviews</MudText>
+        @if (schedule.Steps.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-4">No attempts yet. This pattern is introduced when it reaches the top of the unstarted patterns in the teaching order.</MudAlert>
+        }
+        else
+        {
+            <MudTable Items="schedule.Steps.Reverse()" Elevation="1" Dense="true" Breakpoint="Breakpoint.Sm" Class="mb-4">
+                <HeaderContent>
+                    <MudTh>Date</MudTh>
+                    <MudTh>Problem</MudTh>
+                    <MudTh>Outcome</MudTh>
+                    <MudTh>Recall before</MudTh>
+                    <MudTh>Remembered for</MudTh>
+                    <MudTh>Next due</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Date">@Display.LocalDate(context.Day)</MudTd>
+                    <MudTd DataLabel="Problem">
+                        @_detail.ProblemTitles.GetValueOrDefault(context.Evidence.ProblemId, "(removed problem)")
+                        @if (!context.Evidence.IsTarget)
+                        {
+                            <MudTooltip Text="This attempt practised another pattern; a Failed or Hinted attempt also counts as weakness here.">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">via another pattern</MudChip>
+                            </MudTooltip>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Outcome">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.OutcomeColor(context.Evidence.Outcome)">@context.Evidence.Outcome</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Recall before">
+                        @if (context.ElapsedDays is null)
+                        {
+                            <span class="muted">first attempt</span>
+                        }
+                        else if (context.ElapsedDays == 0)
+                        {
+                            <span class="muted">same day</span>
+                        }
+                        else
+                        {
+                            @Display.Recall(context.RetrievabilityBefore) <span class="muted">after @context.ElapsedDays d</span>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Remembered for">@Display.Stability(context.State.Stability)</MudTd>
+                    <MudTd DataLabel="Next due">@Display.LocalDate(context.Due) <span class="muted">(+@context.IntervalDays d)</span></MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Problems</MudText>
+        @if (_detail.Problems.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info">No problems are linked to this pattern yet.</MudAlert>
+        }
+        else
+        {
+            <MudPaper Elevation="1">
+                <MudList T="string" Dense="true">
+                    @foreach (var problem in _detail.Problems.OrderBy(p => p.Difficulty).ThenBy(p => p.Title, StringComparer.CurrentCultureIgnoreCase))
+                    {
+                        <MudListItem T="string" Href="@($"/problems/{problem.Slug}?pattern={status.Pattern.Id}")">
+                            <div class="problem-line">
+                                <span>@problem.Title</span>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(problem.Difficulty)">@problem.Difficulty</MudChip>
+                                @if (_detail.AttemptedProblemIds.Contains(problem.Id))
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.History">seen</MudChip>
+                                }
+                            </div>
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudPaper>
+        }
+    }
+</MudContainer>
+
+@code {
+    private string? _loadedSlug;
+    private bool _loading = true;
+    private string? _error;
+    private PatternDetail? _detail;
+    private List<BreadcrumbItem> _breadcrumbs = [];
+
+    [Parameter]
+    public string Slug { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Slug == _loadedSlug)
+        {
+            return;
+        }
+
+        _loadedSlug = Slug;
+        _loading = true;
+        _error = null;
+        try
+        {
+            _detail = await Planner.GetPatternAsync(Slug, CancellationToken.None);
+            if (_detail is not null)
+            {
+                _breadcrumbs =
+                [
+                    new BreadcrumbItem("Patterns", "/patterns"),
+                    new BreadcrumbItem(_detail.Status.Pattern.Name, null, disabled: true),
+                ];
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load pattern {Slug}", Slug);
+            _error = "Couldn't load this pattern. Try reloading the page.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

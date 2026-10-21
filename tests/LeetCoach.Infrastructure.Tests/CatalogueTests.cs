@@ -98,6 +98,122 @@ public sealed class CatalogueTests
         Assert.All(result.Cases.Where(c => !c.Label.Contains("large", StringComparison.Ordinal)), c => Assert.Equal(CaseVerdict.Passed, c.Verdict));
     }
 
+    public static TheoryData<string, string> BruteForces => new()
+    {
+        {
+            "gift-pairs", """
+            public class Solution
+            {
+                public long CountPairs(int[] prices, int budget)
+                {
+                    long count = 0;
+                    for (var i = 0; i < prices.Length; i++)
+                        for (var j = i + 1; j < prices.Length; j++)
+                            if (prices[i] + prices[j] <= budget) count++;
+                    return count;
+                }
+            }
+            """
+        },
+        {
+            "low-weight-triples", """
+            public class Solution
+            {
+                public long CountTriples(int[] weights, int capacity)
+                {
+                    long count = 0;
+                    for (var i = 0; i < weights.Length; i++)
+                        for (var j = i + 1; j < weights.Length; j++)
+                            for (var k = j + 1; k < weights.Length; k++)
+                                if ((long)weights[i] + weights[j] + weights[k] <= capacity) count++;
+                    return count;
+                }
+            }
+            """
+        },
+        {
+            "snack-run", """
+            public class Solution
+            {
+                public int LongestRun(string snacks, int k)
+                {
+                    var best = 0;
+                    for (var i = 0; i < snacks.Length; i++)
+                    {
+                        var kinds = new HashSet<char>();
+                        for (var j = i; j < snacks.Length; j++)
+                        {
+                            kinds.Add(snacks[j]);
+                            if (kinds.Count > k) break;
+                            best = Math.Max(best, j - i + 1);
+                        }
+                    }
+
+                    return best;
+                }
+            }
+            """
+        },
+        {
+            "exact-budget-days", """
+            public class Solution
+            {
+                public long CountRuns(int[] changes, int target)
+                {
+                    long count = 0;
+                    for (var i = 0; i < changes.Length; i++)
+                    {
+                        long total = 0;
+                        for (var j = i; j < changes.Length; j++)
+                        {
+                            total += changes[j];
+                            if (total == target) count++;
+                        }
+                    }
+
+                    return count;
+                }
+            }
+            """
+        },
+        {
+            "first-unmatched-ticket", """
+            public class Solution
+            {
+                public string FirstUnmatched(string[] tickets)
+                {
+                    for (var i = 0; i < tickets.Length; i++)
+                    {
+                        var repeated = false;
+                        for (var j = 0; j < tickets.Length && !repeated; j++)
+                            repeated = j != i && tickets[j] == tickets[i];
+                        if (!repeated) return tickets[i];
+                    }
+
+                    return "";
+                }
+            }
+            """
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(BruteForces))]
+    public async Task Brute_force_passes_every_small_case_and_exceeds_the_time_limit_on_a_large_one(string slug, string bruteForce)
+    {
+        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        using var runner = Runner.Create();
+
+        var result = await runner.RunAsync(
+            new RunRequest(problem.Signature, problem.Comparison, null, problem.TimeLimitMs, bruteForce, WorkspaceService.AllCases(problem), RunMode.Submit),
+            Token);
+
+        var failure = Assert.IsType<CaseResult>(result.FirstFailure);
+        Assert.Equal(CaseVerdict.TimeLimitExceeded, failure.Verdict);
+        Assert.Contains("large input", failure.Label, StringComparison.Ordinal);
+        Assert.All(result.Cases.Where(c => !c.Label.Contains("large", StringComparison.Ordinal)), c => Assert.Equal(CaseVerdict.Passed, c.Verdict));
+    }
+
     [Fact]
     public async Task An_invalid_entry_is_skipped_and_reported_while_valid_ones_load()
     {

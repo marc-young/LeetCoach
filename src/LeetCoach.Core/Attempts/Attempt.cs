@@ -100,6 +100,21 @@ public sealed class Attempt
         return HintsRevealed;
     }
 
+    /// <summary>Whether the Target Pattern can still change: only before the first Run or Submit (spec §6.6).</summary>
+    public bool CanChangeTarget => IsOpen && RunCount == 0 && SubmitCount == 0;
+
+    public void ChangeTarget(int patternId, DateTime now)
+    {
+        EnsureOpen();
+        if (!CanChangeTarget)
+        {
+            throw new AttemptStateException("The pattern can only be changed before the first Run.");
+        }
+
+        TargetPatternId = patternId;
+        LastActivityAt = now;
+    }
+
     public void RecordRun(string code, DateTime now)
     {
         EnsureOpen();
