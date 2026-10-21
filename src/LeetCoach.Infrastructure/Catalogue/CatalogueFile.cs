@@ -55,6 +55,9 @@ internal sealed class CatalogueProblem
 
     public MultilineText ReferenceSolution { get; set; } = new("");
 
+    /// <summary>A slower, independent solution that verification cross-checks the Test Cases with (spec §8.2).</summary>
+    public MultilineText? BruteForceSolution { get; set; }
+
     public int TimeLimitMs { get; set; } = 2000;
 
     public string? SimilarLeetCodeUrl { get; set; }

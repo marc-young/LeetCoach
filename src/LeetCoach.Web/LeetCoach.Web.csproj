@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- Holds the Anthropic API key in development: dotnet user-secrets set Anthropic:ApiKey <key> (spec §8.5). -->
+    <UserSecretsId>leetcoach-web-7f3c2a91</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

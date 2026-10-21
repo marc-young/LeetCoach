@@ -1,5 +1,9 @@
 @page "/"
+@implements IDisposable
+@using LeetCoach.Infrastructure.Generation
 @inject PlannerService Planner
+@inject GenerationJobs Jobs
+@inject GenerationLauncher Launcher
 @inject LeetCoach.Infrastructure.StartupStatus Startup
 @inject ILogger<Today> Logger
 
@@ -133,10 +137,26 @@
                         @if (item.State == PlanItemState.ToDo && item.NeedsNewProblem)
                         {
                             <div class="plan-generate">
-                                <MudText Typo="Typo.caption" Class="muted">You've seen every problem for this pattern.</MudText>
-                                <MudTooltip Text="Problem generation arrives in the next slice">
-                                    <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="true">Generate a new problem for this pattern</MudButton>
-                                </MudTooltip>
+                                <MudText Typo="Typo.caption" Class="muted">
+                                    @(item.Choice == ProblemChoice.None ? "There's no problem to offer for this pattern right now." : "You've seen every problem for this pattern.")
+                                </MudText>
+                                @if (Jobs.RunningFor(item.Pattern.Pattern.Id) is { } running)
+                                {
+                                    <MudButton Href="/drafts" Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.HourglassTop">Generating: @running.Stage</MudButton>
+                                }
+                                else if (Launcher.UnavailableReason is { } unavailable)
+                                {
+                                    <MudTooltip Text="@unavailable">
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="true">Generate a new problem for this pattern</MudButton>
+                                    </MudTooltip>
+                                }
+                                else
+                                {
+                                    <MudTooltip Text="@($"Drafts a new {DifficultyFor(item)} problem in the background. It appears in Drafts for you to review, then here.")">
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome"
+                                                   OnClick="() => GenerateAsync(item)">Generate a new problem for this pattern</MudButton>
+                                    </MudTooltip>
+                                }
                             </div>
                         }
                     </MudPaper>
@@ -166,6 +186,10 @@
                 {
                     <MudText Typo="Typo.caption" Class="muted d-block">
                         @plan.UnstartedWithoutProblems pattern@(plan.UnstartedWithoutProblems == 1 ? " has" : "s have") no problems yet, so @(plan.UnstartedWithoutProblems == 1 ? "it" : "they") can't be introduced.
+                        @if (Launcher.UnavailableReason is null)
+                        {
+                            <span>Generate some from <MudLink Href="/drafts" Typo="Typo.caption">Drafts</MudLink> or the pattern's own page.</span>
+                        }
                     </MudText>
                 }
             </section>
@@ -235,7 +259,11 @@
     private int _newPerDay;
     private string? _error;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Jobs.Changed += OnJobsChanged;
+        return LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -263,6 +291,33 @@
         plan.NewPatternsWaiting == 0 ? "every pattern with problems has been introduced"
         : _newPerDay == 0 ? "new patterns are paused in the settings"
         : $"new patterns are limited to {_newPerDay} a day";
+
+    /// <summary>Spec §5.6, step 4: Easy for a new Pattern, Medium for a Review, as the plan itself prefers.</summary>
+    private static Difficulty DifficultyFor(PlanItem item) => item.Kind == PlanItemKind.NewPattern ? Difficulty.Easy : Difficulty.Medium;
+
+    private async Task GenerateAsync(PlanItem item) =>
+        await Launcher.StartAsync(new GenerationOrder(item.Pattern.Pattern.Id, DifficultyFor(item), null));
+
+    private void OnJobsChanged() => _ = RefreshAsync();
+
+    /// <summary>Jobs report on a background thread; re-render so an item shows its generation as it progresses.</summary>
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed while a job was reporting.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't refresh the plan's generation status");
+        }
+    }
+
+    public void Dispose() => Jobs.Changed -= OnJobsChanged;
 
     private static string ProblemLink(PlanItem item, ProblemSummary problem) => $"/problems/{problem.Slug}?pattern={item.Pattern.Pattern.Id}";
 }

@@ -78,11 +78,19 @@ public sealed partial class CatalogueImporter(
         patterns = ResolveMerged(patterns);
 
         var existing = (await db.Problems.Select(p => p.Slug).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+
+        // Problems imported before brute forces existed gain the Catalogue's one. Filling a missing field can't undo an edit.
+        var withoutBruteForce = await db.Problems.Where(p => p.BruteForceSolution == null).ToDictionaryAsync(p => p.Slug, StringComparer.Ordinal, cancellationToken);
         var problemsAdded = 0;
         foreach (var entry in file.Problems)
         {
             if (existing.Contains(entry.Slug))
             {
+                if (entry.BruteForceSolution is { } bruteForce && !string.IsNullOrWhiteSpace(bruteForce.Value) && withoutBruteForce.TryGetValue(entry.Slug, out var stored))
+                {
+                    stored.BruteForceSolution = bruteForce.Value;
+                }
+
                 continue;
             }
 
@@ -132,6 +140,7 @@ public sealed partial class CatalogueImporter(
             Comparison = entry.Comparison,
             CheckerCode = entry.CheckerCode?.Value,
             ReferenceSolution = entry.ReferenceSolution.Value,
+            BruteForceSolution = entry.BruteForceSolution?.Value,
             TimeLimitMs = entry.TimeLimitMs,
             SimilarLeetCodeUrl = entry.SimilarLeetCodeUrl,
             Status = ProblemStatus.Accepted,

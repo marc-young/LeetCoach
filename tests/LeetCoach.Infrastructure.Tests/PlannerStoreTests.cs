@@ -160,7 +160,31 @@ public sealed class PlannerStoreTests
         Assert.Equal("two-pointers", item.Pattern.Pattern.Slug);
         Assert.Equal("gift-pairs", item.Problem!.Slug);
         Assert.Equal(17, snapshot.Patterns.Count);
-        Assert.True(snapshot.Plan.UnstartedWithoutProblems >= 10);
+        Assert.Equal(0, snapshot.Plan.UnstartedWithoutProblems); // The Catalogue has problems for every Pattern.
+    }
+
+    [Fact]
+    public async Task A_later_catalogue_fills_in_a_missing_brute_force_but_never_replaces_one()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await ImportAsync(database, Catalogue(("p1", ["a"]), ("p2", ["a"])));
+        await using (var db = await database.Contexts.CreateDbContextAsync(Token))
+        {
+            (await db.Problems.SingleAsync(p => p.Slug == "p2", Token)).BruteForceSolution = "mine";
+            await db.SaveChangesAsync(Token);
+        }
+
+        var later = Catalogue(("p1", ["a"]), ("p2", ["a"]));
+        foreach (var problem in later.Problems)
+        {
+            problem.BruteForceSolution = new MultilineText("from the file");
+        }
+
+        await ImportAsync(database, later);
+
+        await using var check = await database.Contexts.CreateDbContextAsync(Token);
+        Assert.Equal("from the file", (await check.Problems.SingleAsync(p => p.Slug == "p1", Token)).BruteForceSolution);
+        Assert.Equal("mine", (await check.Problems.SingleAsync(p => p.Slug == "p2", Token)).BruteForceSolution);
     }
 
     private static async Task<CatalogueImportReport> ImportAsync(TestDatabase database, CatalogueFile file) =>

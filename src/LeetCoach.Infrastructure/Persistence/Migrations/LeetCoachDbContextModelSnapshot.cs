@@ -171,6 +171,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("BruteForceSolution")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CheckerCode")
                         .HasColumnType("TEXT");
 
@@ -193,6 +196,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("RejectionReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReviewedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Signature")

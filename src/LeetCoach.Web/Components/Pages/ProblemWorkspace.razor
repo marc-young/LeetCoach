@@ -28,6 +28,17 @@ else if (_problem is null)
         <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary">Back to the problems</MudButton>
     </MudContainer>
 }
+else if (_problem.Status != ProblemStatus.Accepted)
+{
+    @* A Draft isn't practised: an Attempt at it would count for its Patterns before anyone reviewed it. *@
+    <MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+        <MudText Typo="Typo.h5" HtmlTag="h1" GutterBottom="true">@_problem.Title isn't in the Catalogue</MudText>
+        <MudText Class="mb-4">
+            @(_problem.Status == ProblemStatus.Draft ? "It's a generated draft waiting for review. Accept it first, then practise it here." : "It was rejected, so it isn't offered for practice.")
+        </MudText>
+        <MudButton Href="@($"/drafts/{_problem.Slug}")" Variant="Variant.Filled" Color="Color.Primary">Open it in Drafts</MudButton>
+    </MudContainer>
+}
 else
 {
     var problem = _problem;

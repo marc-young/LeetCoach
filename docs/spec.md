@@ -70,8 +70,8 @@ Persisted entities. Scheduling state is **not** among them (see §5.5).
 
 **Problem**:
 - Identity and display: `Id`, `Slug` (stable, unique), `Title`, `Difficulty` (Easy/Medium/Hard), `ExpectedMinutes` (§6.1), `StatementMarkdown`.
-- Solving: `Signature` (§6.1), `Comparison` (§6.3), `CheckerCode?`, `ReferenceSolution`, `TimeLimitMs`.
-- Provenance and review: `SimilarLeetCodeUrl?`, `Status` (Draft / Accepted / Rejected), `RejectionReason?`, `Source` (Seed / Generated), `CreatedAt`.
+- Solving: `Signature` (§6.1), `Comparison` (§6.3), `CheckerCode?`, `ReferenceSolution`, `BruteForceSolution?` (§8.2), `TimeLimitMs`.
+- Provenance and review: `SimilarLeetCodeUrl?`, `Status` (Draft / Accepted / Rejected), `RejectionReason?`, `Source` (Seed / Generated), `CreatedAt`, `ReviewedAt?`.
 
 **ProblemPattern**: `ProblemId`, `PatternId`. A Problem has one or more of these.
 
@@ -265,16 +265,18 @@ Ways to call it:
    - 2–3 visible and 6–12 hidden small Test Cases with expected outputs;
    - 1–2 large-case **generator snippets**, each a deterministic C# expression built from a seed;
    - 2–3 Hints, getting more specific;
-   - a Reference Solution, an optional similar LeetCode URL, and the linked Patterns.
+   - a Reference Solution, a **Brute Force** (an obviously correct but asymptotically slower solution, written independently), an optional similar LeetCode URL, and the linked Patterns.
 2. **Validate the schema**. The signature must use only the supported types (§6.1).
 3. **Verify** with `ICodeRunner`:
    - The Reference Solution must compile.
    - It must pass every small Test Case.
    - The large-case generators must run. Their expected outputs are **computed** by the Reference Solution and stored, and its slowest time sets `TimeLimitMs`.
+   - The finished Problem is then judged exactly as a Submit would judge it, with its final Time Limit.
+   - The Brute Force must pass every small Test Case and exceed the Time Limit on at least one large one.
 4. **Repair**: if step 2 or 3 fails, send the errors back to Claude for a corrected draft, at most 2 times. Then give up and show the error.
 5. **Store** the result as a Draft Problem.
 
-Small Test Cases are written independently by the model, so a Reference Solution that passes them is real cross-checking. Large cases test performance only, because their expected values come from the Reference Solution.
+Small Test Cases are written independently by the model, so a Reference Solution that passes them is real cross-checking, and a Brute Force that agrees too is a third, independent check. Large cases test performance only, because their expected values come from the Reference Solution; the Brute Force timing out on one shows that they do.
 
 ### 8.3 Drafts view
 
@@ -293,6 +295,7 @@ The view lists Draft Problems and shows the full statement, Test Cases, Hints an
 ### 8.5 Configuration
 
 - The API key comes from .NET User Secrets in development, or the `ANTHROPIC_API_KEY` environment variable for a published build. The model comes from `Settings.AnthropicModel` (default `claude-sonnet-5-5`).
+- In development: `dotnet user-secrets set Anthropic:ApiKey <key>` in `src/LeetCoach.Web`.
 - Without a key, the generation entry points are disabled with an explanation. Everything else works.
 
 ## 9. Testing
@@ -351,6 +354,22 @@ These came up while building the planner. They are reflected in the sections abo
 5. **An Attempt awaiting its Outcome is not yet evidence** for any schedule. It counts once the user chooses an Outcome.
 6. **Only an Attempt targeting a plan item's Pattern completes that item** (§5.6). Weaker evidence from another Pattern's Attempt updates the schedule but doesn't tick the item off.
 7. **A Catalogue slug that was merged away** links its Problems to the Pattern it was merged into, and a Catalogue Pattern whose name matches one the user added by hand reuses the user's Pattern.
+
+### Decisions made while building slice 3
+
+These came up while building generation. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **Every draft has a Brute Force** (§8.2). Two independent solutions agreeing with the model's expected values is stronger evidence than one, and it is the only check that the large cases really separate the intended complexity from a naive one (§7.3). It is stored, exported with the Catalogue, and used by the Catalogue tests.
+2. **Verification ends by judging the finished Problem as a Submit** (§8.2), so a checker that rejects the Reference Solution's own answer, or a Time Limit too tight for it, is caught before review.
+3. **Harmless slips are corrected, not repaired**: a taken slug is numbered, an odd Expected Time falls back to the default, the difficulty is the one requested, unknown Pattern slugs are dropped, and any link that isn't an `https://leetcode.com/problems/…` page is dropped. Only mistakes the model must fix cost one of the two repairs.
+4. **Bounds on what verification accepts**: the Reference Solution must finish each case within 2 s (so the Time Limit is at most 20 s), and a large case's computed output must be under 100,000 characters (large cases test speed, so their answer should be small).
+5. **Generations run in the background**, at most three at once and one per Pattern, so leaving the page doesn't lose a run of several minutes. They are kept in memory; a restart forgets them, but never a stored draft.
+6. **Drafts can't be practised.** The workspace refuses Draft and Rejected Problems, so an unreviewed Problem never produces an Attempt.
+7. **Editing a draft keeps its signature, comparison mode and Patterns.** Changing those would invalidate everything else; reject it and generate again instead. Any edit to a Test Case, solution or checker re-runs verification, which also recomputes the large outputs and the Time Limit.
+8. **"Export Catalogue" writes to the repository's `data/catalogue.json`** (found from the app's folder), not the copy the app reads from its build output. Problems already in the file keep their place and new ones are appended, and the format is deterministic: exporting an unchanged Catalogue reproduces the file byte for byte, which a test checks.
+9. **Refusal fallbacks are on** for models that support them, so a policy decline is retried server-side on another model rather than ending the generation.
+10. **Import fills in a missing Brute Force** on a Problem that already exists (§8.4). It only adds a field that was empty, so it can't undo an edit; without it, Problems imported before brute forces existed would lose theirs on the next export.
+11. **Long lists of numbers in the Catalogue file fill lines**, rather than one value per line, since a large case's computed output can be thousands of numbers.
 
 ## 12. Planned for v2
 

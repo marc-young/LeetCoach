@@ -1,0 +1,478 @@
+@page "/drafts/{Slug}"
+@implements IDisposable
+@inject DraftReviewService Review
+@inject MarkdownRenderer Markdown
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<DraftPage> Logger
+
+<PageTitle>@(_problem?.Title ?? "Draft") · Drafts · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    @if (_loadError is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_loadError</MudAlert>
+    }
+    else if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_problem is null)
+    {
+        <MudText Typo="Typo.h5" HtmlTag="h1" GutterBottom="true">No such draft</MudText>
+        <MudText Class="mb-4">There's no problem called “@Slug”.</MudText>
+        <MudButton Href="/drafts" Variant="Variant.Filled" Color="Color.Primary">Back to the drafts</MudButton>
+    }
+    else
+    {
+        var problem = _problem;
+        var isDraft = problem.Status == ProblemStatus.Draft;
+
+        <MudBreadcrumbs Items="_breadcrumbs" Class="px-0 pt-0" />
+
+        <div class="page-heading">
+            <div>
+                <MudText Typo="Typo.h4" HtmlTag="h1">@problem.Title</MudText>
+                <div class="chips">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(isDraft ? Color.Info : problem.Status == ProblemStatus.Accepted ? Color.Success : Color.Error)">@Display.ProblemStatus(problem.Status)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(problem.Difficulty)">@problem.Difficulty</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Timer">@Display.ExpectedTime(problem.ExpectedMinutes)</MudChip>
+                    @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(link.Pattern?.Name ?? "pattern")</MudChip>
+                    }
+                </div>
+            </div>
+            <MudSpacer />
+            @if (isDraft && _edit is null)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.ThumbDown" OnClick="RejectAsync" Disabled="_busy">Reject</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Edit" OnClick="StartEditing" Disabled="_busy">Edit</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Check" OnClick="AcceptAsync" Disabled="_busy">Accept</MudButton>
+            }
+            else if (problem.Status == ProblemStatus.Accepted)
+            {
+                <MudButton Href="@($"/problems/{problem.Slug}")" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow">Practise it</MudButton>
+            }
+        </div>
+
+        @if (problem.Status == ProblemStatus.Rejected)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-4">Rejected@(problem.ReviewedAt is { } at ? $" on {Display.LocalTime(at)}" : ""): @problem.RejectionReason</MudAlert>
+        }
+        else if (isDraft && _edit is null)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
+                Verified: the Reference Solution passes all @problem.TestCases.Count(t => !t.IsLarge) small test cases, its outputs are the large cases' expected values,
+                @(string.IsNullOrWhiteSpace(problem.BruteForceSolution) ? "" : "the brute force agrees and exceeds the Time Limit on a large case, ")and the Time Limit is @problem.TimeLimitMs ms.
+                Check that the statement is clear and original, the hints help, and the test cases make sense.
+            </MudAlert>
+        }
+
+        @if (_result is { Succeeded: false } failed)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">
+                <MudText Typo="Typo.body2"><b>@failed.Error</b></MudText>
+                @if (failed.Details.Count > 0)
+                {
+                    <ul class="job-details">
+                        @foreach (var detail in failed.Details)
+                        {
+                            <li>@detail</li>
+                        }
+                    </ul>
+                }
+            </MudAlert>
+        }
+
+        @if (_edit is { } edit)
+        {
+            <MudPaper Class="pa-5 mb-4 draft-editor" Elevation="1">
+                <div class="edit-row">
+                    <MudTextField T="string" @bind-Value="edit.Title" Label="Title" Variant="Variant.Outlined" MaxLength="DraftValidator.MaxTitleLength" Class="grow" />
+                    <MudSelect T="Difficulty" @bind-Value="edit.Difficulty" Label="Difficulty" Variant="Variant.Outlined" Class="narrow">
+                        @foreach (var difficulty in Enum.GetValues<Difficulty>())
+                        {
+                            <MudSelectItem T="Difficulty" Value="@difficulty">@difficulty</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudNumericField T="int" @bind-Value="edit.ExpectedMinutes" Label="Expected minutes" Variant="Variant.Outlined" Min="1" Max="ProblemValidator.MaxExpectedMinutes" Class="narrow" />
+                </div>
+
+                <MudTextField T="string" @bind-Value="edit.StatementMarkdown" Label="Statement (Markdown)" Variant="Variant.Outlined" Lines="10" Immediate="false"
+                              MaxLength="DraftValidator.MaxStatementLength" Class="mt-3 code-field" />
+                <details class="mt-1">
+                    <summary><MudText Typo="Typo.caption" Class="muted" HtmlTag="span">Preview</MudText></summary>
+                    <div class="statement pa-3">@Markdown.Render(edit.StatementMarkdown ?? "")</div>
+                </details>
+
+                <MudTextField T="string" @bind-Value="edit.SimilarLeetCodeUrl" Label="Similar LeetCode problem (optional)" Variant="Variant.Outlined" Class="mt-3"
+                              HelperText="https://leetcode.com/problems/… — anything else is dropped." />
+
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Hints</MudText>
+                @foreach (var hint in edit.Hints.OrderBy(h => h.Order))
+                {
+                    <div class="edit-row" @key="hint">
+                        <MudTextField T="string" @bind-Value="hint.Text" Label="@($"Hint {hint.Order}")" Variant="Variant.Outlined" Lines="2" Class="grow" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Remove hint" OnClick="() => RemoveHint(hint)" />
+                    </div>
+                }
+                @if (edit.Hints.Count < ProblemValidator.MaxHints)
+                {
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddHint">Add a hint</MudButton>
+                }
+
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Test cases</MudText>
+                <MudText Typo="Typo.caption" Class="muted d-block mb-2">
+                    Inputs are JSON arrays with one value per parameter (@string.Join(", ", problem.Signature.Parameters.Select(p => $"{p.Type} {p.Name}"))).
+                    A large case's input comes from generator code and its output is computed by the Reference Solution.
+                    Changing any test case or solution re-runs verification when you save.
+                </MudText>
+                @foreach (var testCase in edit.TestCases)
+                {
+                    <MudPaper Class="pa-3 mb-2 case-editor" Outlined="true" @key="testCase">
+                        <div class="edit-row">
+                            <MudSelect T="string" Value="KindOf(testCase)" ValueChanged="kind => SetKind(testCase, kind)" Label="Kind" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Class="narrow">
+                                <MudSelectItem T="string" Value="@("Visible")">Visible example</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("Hidden")">Hidden</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("Large")">Large (generated)</MudSelectItem>
+                            </MudSelect>
+                            <MudSpacer />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Remove test case" OnClick="() => edit.TestCases.Remove(testCase)" />
+                        </div>
+                        @if (testCase.IsLarge)
+                        {
+                            <MudTextField T="string" @bind-Value="testCase.GeneratorCode" Label="Generator: body of object?[] Generate(Random rng)" Variant="Variant.Outlined" Lines="4" Class="code-field mt-2" />
+                            <MudText Typo="Typo.caption" Class="muted">Expected (computed): @Truncate(testCase.ExpectedJson)</MudText>
+                        }
+                        else
+                        {
+                            <div class="edit-row mt-2">
+                                <MudTextField T="string" @bind-Value="testCase.InputJson" Label="Input (JSON array)" Variant="Variant.Outlined" Class="grow code-field" />
+                                <MudTextField T="string" @bind-Value="testCase.ExpectedJson" Label="Expected (JSON)" Variant="Variant.Outlined" Class="grow code-field" />
+                            </div>
+                        }
+                    </MudPaper>
+                }
+                <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddCase">Add a test case</MudButton>
+
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Solutions</MudText>
+                <MudTextField T="string" @bind-Value="edit.ReferenceSolution" Label="Reference Solution" Variant="Variant.Outlined" Lines="12" Class="code-field" />
+                <MudTextField T="string" @bind-Value="edit.BruteForceSolution" Label="Brute force (optional, cross-checks the test cases)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+                @if (problem.Comparison == ComparisonMode.Checker)
+                {
+                    <MudTextField T="string" @bind-Value="edit.CheckerCode" Label="Checker" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+                }
+
+                <div class="d-flex gap-2 mt-5 align-center flex-wrap">
+                    <MudButton Variant="Variant.Text" OnClick="StopEditing" Disabled="_busy">Cancel</MudButton>
+                    <MudSpacer />
+                    @if (_busy)
+                    {
+                        <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                        <MudText Typo="Typo.body2">@(_stage ?? "Saving")…</MudText>
+                    }
+                    <MudButton Variant="Variant.Outlined" OnClick="() => SaveAsync(accept: false)" Disabled="_busy">Save</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="() => SaveAsync(accept: true)" Disabled="_busy">Save and accept</MudButton>
+                </div>
+            </MudPaper>
+        }
+        else
+        {
+            <div class="draft-grid">
+                <MudPaper Class="pa-5" Elevation="1">
+                    <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
+                    @foreach (var (example, index) in problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).Select((e, i) => (e, i)))
+                    {
+                        <div class="example">
+                            <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
+                            <pre><b>Input:</b> @Display.ExampleInput(problem.Signature, example.InputJson)
+<b>Output:</b> @example.ExpectedJson</pre>
+                        </div>
+                    }
+
+                    <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Hints</MudText>
+                    @foreach (var hint in problem.Hints.OrderBy(h => h.Order))
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
+                            <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
+                        </MudAlert>
+                    }
+
+                    @if (problem.SimilarLeetCodeUrl is { } similar)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-4">Similar: <MudLink Href="@similar" Target="_blank" rel="noopener">@similar</MudLink></MudText>
+                    }
+                </MudPaper>
+
+                <MudPaper Class="pa-5" Elevation="1">
+                    <MudText Typo="Typo.subtitle1" Class="mb-1">Signature</MudText>
+                    <pre class="code-view">@StarterCode.For(problem.Signature).Trim()</pre>
+                    <MudSimpleTable Dense="true" Elevation="0" Class="mt-2 facts">
+                        <tbody>
+                            <tr><td class="muted">Comparison</td><td>@Display.Comparison(problem.Comparison)</td></tr>
+                            <tr><td class="muted">Time Limit</td><td>@problem.TimeLimitMs ms per test case</td></tr>
+                            <tr><td class="muted">Source</td><td>@(problem.Source == ProblemSource.Generated ? "Generated" : "Seed")@(problem.Source == ProblemSource.Generated ? $", {Display.LocalTime(problem.CreatedAt)}" : "")</td></tr>
+                        </tbody>
+                    </MudSimpleTable>
+                </MudPaper>
+            </div>
+
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Test cases</MudText>
+            <MudTable Items="problem.TestCases.OrderBy(t => t.IsHidden).ThenBy(t => t.Order)" Elevation="1" Dense="true" Breakpoint="Breakpoint.Sm" Class="mb-4 case-table">
+                <HeaderContent>
+                    <MudTh>Kind</MudTh>
+                    <MudTh>Input</MudTh>
+                    <MudTh>Expected</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Kind">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(context.IsLarge ? Color.Secondary : context.IsHidden ? Color.Default : Color.Primary)">@KindOf(context)</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Input">
+                        @if (context.IsLarge)
+                        {
+                            <pre class="code-view small">@context.GeneratorCode</pre>
+                        }
+                        else
+                        {
+                            <code>@Display.ExampleInput(problem.Signature, context.InputJson)</code>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Expected"><code>@Truncate(context.ExpectedJson)</code></MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            <MudExpansionPanels Elevation="1" MultiExpansion="true">
+                <MudExpansionPanel Text="Reference Solution" Expanded="true">
+                    <pre class="code-view">@problem.ReferenceSolution</pre>
+                </MudExpansionPanel>
+                @if (!string.IsNullOrWhiteSpace(problem.BruteForceSolution))
+                {
+                    <MudExpansionPanel Text="Brute force">
+                        <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent, slower solution: it must agree on every small case and exceed the Time Limit on a large one.</MudText>
+                        <pre class="code-view">@problem.BruteForceSolution</pre>
+                    </MudExpansionPanel>
+                }
+                @if (problem.CheckerCode is { } checker)
+                {
+                    <MudExpansionPanel Text="Checker">
+                        <pre class="code-view">@checker</pre>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        }
+    }
+</MudContainer>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private string? _loadedSlug;
+    private bool _loading = true;
+    private string? _loadError;
+    private Problem? _problem;
+    private Problem? _edit;
+    private PipelineResult? _result;
+    private bool _busy;
+    private string? _stage;
+    private List<BreadcrumbItem> _breadcrumbs = [];
+
+    [Parameter]
+    public string Slug { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Slug == _loadedSlug)
+        {
+            return;
+        }
+
+        _loadedSlug = Slug;
+        _edit = null;
+        _result = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        try
+        {
+            _problem = await Review.GetAsync(Slug, _lifetime.Token);
+            _breadcrumbs =
+            [
+                new BreadcrumbItem("Drafts", "/drafts"),
+                new BreadcrumbItem(_problem?.Title ?? Slug, null, disabled: true),
+            ];
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The page closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load draft {Slug}", Slug);
+            _loadError = "Couldn't load this draft. Try reloading the page.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void StartEditing()
+    {
+        _edit = _problem?.Clone();
+        _result = null;
+    }
+
+    private void StopEditing()
+    {
+        _edit = null;
+        _result = null;
+    }
+
+    private void AddHint() => _edit?.Hints.Add(new Hint { Order = (_edit.Hints.Count == 0 ? 0 : _edit.Hints.Max(h => h.Order)) + 1, Text = "" });
+
+    private void RemoveHint(Hint hint)
+    {
+        if (_edit is null)
+        {
+            return;
+        }
+
+        _edit.Hints.Remove(hint);
+        var order = 1;
+        foreach (var remaining in _edit.Hints.OrderBy(h => h.Order))
+        {
+            remaining.Order = order++;
+        }
+    }
+
+    private void AddCase() => _edit?.TestCases.Add(new TestCase
+    {
+        Order = (_edit.TestCases.Count == 0 ? 0 : _edit.TestCases.Max(t => t.Order)) + 1,
+        InputJson = "[]",
+        ExpectedJson = "",
+        IsHidden = true,
+    });
+
+    private static string KindOf(TestCase testCase) => testCase.IsLarge ? "Large" : testCase.IsHidden ? "Hidden" : "Visible";
+
+    private static void SetKind(TestCase testCase, string kind)
+    {
+        testCase.IsLarge = kind == "Large";
+        testCase.IsHidden = kind != "Visible";
+        if (testCase.IsLarge)
+        {
+            testCase.GeneratorCode ??= "return [];";
+        }
+        else
+        {
+            testCase.InputJson ??= "[]";
+            if (testCase.ExpectedJson == DraftValidator.PendingExpectedJson)
+            {
+                testCase.ExpectedJson = "";
+            }
+        }
+    }
+
+    private async Task SaveAsync(bool accept)
+    {
+        if (_edit is null || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _stage = null;
+        _result = null;
+        try
+        {
+            var progress = new Progress<string>(stage =>
+            {
+                _stage = stage;
+                _ = InvokeAsync(StateHasChanged);
+            });
+            _result = await Review.SaveAsync(_edit, accept, progress, _lifetime.Token);
+            if (_result.Succeeded)
+            {
+                _problem = _result.Problem;
+                _edit = null;
+                Snackbar.Add(accept ? "Accepted: it's in the Catalogue now, and the Daily Plan can offer it." : "Saved.", Severity.Success);
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The page closed mid-save.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't save draft {Slug}", Slug);
+            Snackbar.Add("Couldn't save the draft. Your edits are still here; try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+            _stage = null;
+        }
+    }
+
+    private async Task AcceptAsync()
+    {
+        if (_problem is null)
+        {
+            return;
+        }
+
+        await ActAsync(() => Review.AcceptAsync(_problem.Id, _lifetime.Token), "Accepted: it's in the Catalogue now, and the Daily Plan can offer it.");
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_problem is null)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<RejectDialog>($"Reject “{_problem.Title}”?", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: string reason })
+        {
+            await ActAsync(() => Review.RejectAsync(_problem.Id, reason, _lifetime.Token), "Rejected. The next drafts for this pattern will see your reason.");
+        }
+    }
+
+    private async Task ActAsync(Func<Task<LeetCoach.Core.Common.OperationResult<bool>>> action, string done)
+    {
+        _busy = true;
+        try
+        {
+            var result = await action();
+            Snackbar.Add(result.Succeeded ? done : result.Error!, result.Succeeded ? Severity.Success : Severity.Warning);
+            await LoadAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The page closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "A draft review action failed for {Slug}", Slug);
+            Snackbar.Add("Something went wrong. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Truncate(string? text) =>
+        text is null ? "" : text.Length <= 300 ? text : string.Concat(text.AsSpan(0, 300), "…");
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}
