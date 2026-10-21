@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using LeetCoach.Core.Attempts;
 using LeetCoach.Core.Judging;
+using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 using MudBlazor;
 
@@ -64,6 +65,68 @@ public static class Display
         Difficulty.Easy => Color.Success,
         Difficulty.Medium => Color.Warning,
         _ => Color.Error,
+    };
+
+    /// <summary>The predicted chance of recalling a Pattern, e.g. "87%".</summary>
+    public static string Recall(double? retrievability) =>
+        retrievability is { } r && double.IsFinite(r) ? Math.Round(r * 100).ToString("0", CultureInfo.InvariantCulture) + "%" : "—";
+
+    public static Color RecallColor(double? retrievability) => retrievability switch
+    {
+        null => Color.Default,
+        >= 0.85 => Color.Success,
+        >= 0.7 => Color.Warning,
+        _ => Color.Error,
+    };
+
+    /// <summary>How long a Pattern is remembered, from its FSRS stability: "~12 days".</summary>
+    public static string Stability(double? days) => days switch
+    {
+        null => "—",
+        < 1 => "under a day",
+        < 1.5 => "~1 day",
+        < 60 => string.Create(CultureInfo.InvariantCulture, $"~{Math.Round(days.Value):0} days"),
+        < 730 => string.Create(CultureInfo.InvariantCulture, $"~{days.Value / 30.4:0} months"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"~{days.Value / 365.25:0.#} years"),
+    };
+
+    /// <summary>When a Pattern is next due, relative to today: "due today", "due in 3 days", "2 days overdue".</summary>
+    public static string Due(DateOnly? due, DateOnly today)
+    {
+        if (due is not { } day)
+        {
+            return "Not started";
+        }
+
+        var days = day.DayNumber - today.DayNumber;
+        return days switch
+        {
+            0 => "Due today",
+            1 => "Due tomorrow",
+            -1 => "1 day overdue",
+            < 0 => $"{-days} days overdue",
+            < 14 => $"Due in {days} days",
+            _ => "Due " + day.ToString("d MMM yyyy", CultureInfo.CurrentCulture),
+        };
+    }
+
+    public static Color DueColor(DateOnly? due, DateOnly today) => due switch
+    {
+        null => Color.Default,
+        { } day when day < today => Color.Error,
+        { } day when day == today => Color.Warning,
+        _ => Color.Default,
+    };
+
+    public static string LocalDate(DateOnly day) => day.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+
+    public static string PlanState(PlanItemState state) => state switch
+    {
+        PlanItemState.ToDo => "To do",
+        PlanItemState.InProgress => "In progress",
+        PlanItemState.AwaitingOutcome => "Passed · choose how it went",
+        PlanItemState.Done => "Done",
+        _ => state.ToString(),
     };
 
     /// <summary>A Problem's Expected Time, e.g. "~25 min".</summary>

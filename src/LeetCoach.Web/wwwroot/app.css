@@ -31,6 +31,31 @@ h1:focus {
     letter-spacing: 0.02em;
 }
 
+.nav-links {
+    display: flex;
+    flex-wrap: nowrap;
+}
+
+.nav-menu {
+    display: none;
+    margin-left: -12px;
+}
+
+/* Below this the brand, four links and two icons no longer fit on one line. */
+@media (max-width: 719.98px) {
+    .nav-links {
+        display: none;
+    }
+
+    .nav-menu {
+        display: block;
+    }
+
+    .brand {
+        margin-right: 0 !important;
+    }
+}
+
 code, pre {
     font-family: var(--lc-mono);
 }
@@ -256,5 +281,190 @@ code, pre {
 
     .status-text {
         white-space: normal;
+    }
+}
+
+/* Page headings with actions on the right. */
+.page-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.pattern-filter {
+    max-width: 260px;
+}
+
+/* Today: the plan on the left, weak patterns and what's coming up on the right. */
+.today-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.plan-item-head, .plan-item-body, .plan-generate, .side-heading, .problem-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.plan-item-body {
+    margin-top: 8px;
+    justify-content: space-between;
+}
+
+.plan-item.done {
+    opacity: 0.75;
+}
+
+.plan-pattern {
+    font-weight: 600;
+}
+
+.plan-generate {
+    margin-top: 8px;
+    border-top: 1px dashed var(--mud-palette-lines-default);
+    padding-top: 6px;
+}
+
+.weak-table td.num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.flag {
+    vertical-align: middle;
+    margin-left: 4px;
+}
+
+.action-legend {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 14px;
+    margin-top: 4px;
+}
+
+.action-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.action-legend .mud-icon-root {
+    font-size: 1rem;
+}
+
+.upcoming-day {
+    display: flex;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.upcoming-date {
+    min-width: 92px;
+    font-weight: 600;
+}
+
+.description-clamp {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 520px;
+}
+
+.description {
+    max-width: 760px;
+}
+
+/* A pattern's page: headline numbers, then the recall curve. */
+.stat-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.recall-curve {
+    margin: 0;
+}
+
+.recall-curve svg {
+    width: 100%;
+    height: auto;
+    max-height: 240px;
+    display: block;
+}
+
+.recall-curve .grid {
+    stroke: var(--mud-palette-lines-default);
+    stroke-width: 1;
+}
+
+.recall-curve .axis {
+    fill: var(--mud-palette-text-secondary);
+    font-size: 10px;
+}
+
+.recall-curve .target {
+    stroke: var(--mud-palette-warning);
+    stroke-width: 1.5;
+    stroke-dasharray: 5 4;
+}
+
+.recall-curve .curve {
+    fill: none;
+    stroke: var(--mud-palette-primary);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.recall-curve .today {
+    stroke: var(--mud-palette-text-secondary);
+    stroke-dasharray: 2 3;
+}
+
+.recall-curve .review {
+    stroke: var(--mud-palette-surface);
+    stroke-width: 1.5;
+}
+
+.recall-curve .review.clean { fill: var(--mud-palette-success); }
+.recall-curve .review.struggled { fill: var(--mud-palette-info); }
+.recall-curve .review.hinted { fill: var(--mud-palette-warning); }
+.recall-curve .review.failed { fill: var(--mud-palette-error); }
+
+.recall-curve figcaption {
+    font-size: 12px;
+    margin-top: 6px;
+}
+
+.legend {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    vertical-align: middle;
+    margin-right: 2px;
+}
+
+.legend.curve-key {
+    border-top: 2px solid var(--mud-palette-primary);
+}
+
+.legend.target-key {
+    border-top: 2px dashed var(--mud-palette-warning);
+}
+
+.target-picker {
+    max-width: 220px;
+}
+
+@media (max-width: 960px) {
+    .today-grid {
+        grid-template-columns: 1fr;
     }
 }

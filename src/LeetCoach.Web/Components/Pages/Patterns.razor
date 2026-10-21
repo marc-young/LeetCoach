@@ -1,0 +1,245 @@
+@page "/patterns"
+@inject PlannerService Planner
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<Patterns> Logger
+
+<PageTitle>Patterns · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <div class="page-heading">
+        <div>
+            <MudText Typo="Typo.h4" HtmlTag="h1">Patterns</MudText>
+            <MudText Typo="Typo.body2" Class="muted">In teaching order: new patterns are introduced from the top.</MudText>
+            <MudText Typo="Typo.caption" Class="muted action-legend">
+                <span><MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" /><MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" /> reorder</span>
+                <span><MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Small" /> rename or describe</span>
+                <span><MudIcon Icon="@Icons.Material.Filled.CallMerge" Size="Size.Small" /> merge into another pattern</span>
+            </MudText>
+        </div>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync" Disabled="_busy">Add pattern</MudButton>
+    </div>
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">
+            @_error
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="LoadAsync" Class="ml-2">Try again</MudButton>
+        </MudAlert>
+    }
+    else if (_snapshot is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        var today = _snapshot.Today;
+        var count = _snapshot.Patterns.Count;
+        <MudTable Items="_snapshot.Patterns" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="true">
+            <HeaderContent>
+                <MudTh Style="width: 3em">#</MudTh>
+                <MudTh>Pattern</MudTh>
+                <MudTh>Next review</MudTh>
+                <MudTh>Recall today</MudTh>
+                <MudTh>Remembered for</MudTh>
+                <MudTh>Problems</MudTh>
+                <MudTh Style="text-align: right">Actions</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                @{ var index = _order.GetValueOrDefault(context.Pattern.Id); }
+                <MudTd DataLabel="#">@(index + 1)</MudTd>
+                <MudTd DataLabel="Pattern">
+                    <MudLink Href="@($"/patterns/{context.Pattern.Slug}")" Typo="Typo.subtitle2">@context.Pattern.Name</MudLink>
+                    @if (context.IsFlaggedWeak)
+                    {
+                        <MudTooltip Text="@($"Weak: your latest attempt was {context.Schedule.LatestOutcome}")">
+                            <MudIcon Icon="@Icons.Material.Filled.Flag" Color="Color.Error" Size="Size.Small" Class="flag" />
+                        </MudTooltip>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(context.Pattern.Description))
+                    {
+                        <MudText Typo="Typo.caption" Class="muted d-block description-clamp">@context.Pattern.Description</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Next review">
+                    @if (context.IsStarted)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DueColor(context.Schedule.Due, today)">@Display.Due(context.Schedule.Due, today)</MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="muted">Not started</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Recall today">
+                    <MudText Typo="Typo.body2" Color="Display.RecallColor(context.Retrievability)">@Display.Recall(context.Retrievability)</MudText>
+                </MudTd>
+                <MudTd DataLabel="Remembered for">@Display.Stability(context.Schedule.State?.Stability)</MudTd>
+                <MudTd DataLabel="Problems" Style="white-space: nowrap">
+                    @if (context.ProblemCount == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="muted">None yet</MudText>
+                    }
+                    else
+                    {
+                        <MudLink Href="@($"/problems?pattern={Uri.EscapeDataString(context.Pattern.Name)}")" Typo="Typo.body2">
+                            @context.UnseenProblemCount unseen of @context.ProblemCount
+                        </MudLink>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Actions" Style="text-align: right; white-space: nowrap">
+                    @* Tooltips wrap the buttons so they still explain a disabled button on hover. *@
+                    <MudTooltip Text="@(index == 0 ? "Already first in the teaching order" : "Move up: introduced sooner")">
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(_busy || index == 0)"
+                                       OnClick="() => MoveAsync(context.Pattern, -1)" aria-label="@($"Move {context.Pattern.Name} up")" />
+                    </MudTooltip>
+                    <MudTooltip Text="@(index == count - 1 ? "Already last in the teaching order" : "Move down: introduced later")">
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(_busy || index == count - 1)"
+                                       OnClick="() => MoveAsync(context.Pattern, 1)" aria-label="@($"Move {context.Pattern.Name} down")" />
+                    </MudTooltip>
+                    <MudTooltip Text="Rename or edit the description">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
+                                       OnClick="() => EditAsync(context.Pattern)" aria-label="@($"Edit {context.Pattern.Name}")" />
+                    </MudTooltip>
+                    <MudTooltip Text="@(count < 2 ? "There's no other pattern to merge into" : "Merge into another pattern, moving its attempts and problems")">
+                        <MudIconButton Icon="@Icons.Material.Filled.CallMerge" Size="Size.Small" Disabled="@(_busy || count < 2)"
+                                       OnClick="() => MergeAsync(context.Pattern)" aria-label="@($"Merge {context.Pattern.Name} into another pattern")" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudContainer>
+
+@code {
+    private PlannerSnapshot? _snapshot;
+    private Dictionary<int, int> _order = [];
+    private string? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _snapshot = await Planner.GetSnapshotAsync(CancellationToken.None);
+            _order = _snapshot.Patterns.Select((p, i) => (p.Pattern.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load the patterns");
+            _error = "Couldn't load the patterns.";
+        }
+    }
+
+    private Task AddAsync() => EditDetailsAsync(
+        "Add a pattern", null, (name, description) => Planner.AddPatternAsync(name, description, CancellationToken.None), "Pattern added.");
+
+    private Task EditAsync(Pattern pattern) => EditDetailsAsync(
+        $"Edit {pattern.Name}", pattern, (name, description) => Planner.UpdatePatternAsync(pattern.Id, name, description, CancellationToken.None), "Pattern saved.");
+
+    /// <summary>Shows the details dialog until the change saves or the user cancels, keeping what they typed after an error.</summary>
+    private async Task EditDetailsAsync(
+        string title, Pattern? pattern, Func<string, string, Task<LeetCoach.Core.Common.OperationResult<Pattern>>> save, string done)
+    {
+        var name = pattern?.Name;
+        var description = pattern?.Description;
+        string? error = null;
+        while (true)
+        {
+            var parameters = new DialogParameters<PatternDialog>
+            {
+                { d => d.Name, name },
+                { d => d.Description, description },
+                { d => d.Error, error },
+            };
+            var dialog = await Dialogs.ShowAsync<PatternDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+            if (await dialog.Result is not { Canceled: false, Data: PatternDialog.Details details })
+            {
+                return;
+            }
+
+            name = details.Name;
+            description = details.Description;
+            var saved = await RunAsync(() => save(details.Name, details.Description));
+            if (saved is null)
+            {
+                return;
+            }
+
+            if (saved.Succeeded)
+            {
+                Snackbar.Add(done, Severity.Success);
+                await LoadAsync();
+                return;
+            }
+
+            error = saved.Error;
+        }
+    }
+
+    private async Task MoveAsync(Pattern pattern, int offset)
+    {
+        var moved = await RunAsync(() => Planner.MovePatternAsync(pattern.Id, offset, CancellationToken.None));
+        if (moved is { Succeeded: false })
+        {
+            Snackbar.Add(moved.Error!, Severity.Warning);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task MergeAsync(Pattern source)
+    {
+        if (_snapshot is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<MergeDialog>
+        {
+            { d => d.Source, source },
+            { d => d.Targets, _snapshot.Patterns.Select(p => p.Pattern).Where(p => p.Id != source.Id).ToList() },
+        };
+        var dialog = await Dialogs.ShowAsync<MergeDialog>("", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false, Data: int targetId })
+        {
+            return;
+        }
+
+        var merged = await RunAsync(() => Planner.MergePatternsAsync(source.Id, targetId, CancellationToken.None));
+        if (merged is { Succeeded: true })
+        {
+            Snackbar.Add($"Merged {source.Name} into {merged.Value.Name}.", Severity.Success);
+        }
+        else if (merged is not null)
+        {
+            Snackbar.Add(merged.Error!, Severity.Warning);
+        }
+
+        await LoadAsync();
+    }
+
+    /// <summary>Runs a change with the buttons disabled, turning an unexpected failure into a message. Null means it failed that way.</summary>
+    private async Task<T?> RunAsync<T>(Func<Task<T>> change) where T : class
+    {
+        _busy = true;
+        try
+        {
+            return await change();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "A pattern change failed");
+            Snackbar.Add("Something went wrong saving that change. Try again.", Severity.Error);
+            return null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

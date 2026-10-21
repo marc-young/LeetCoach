@@ -1,11 +1,39 @@
 {
   "patterns": [
-    {
-      "slug": "sliding-window",
-      "name": "Sliding window",
-      "description": "Maintain a contiguous range over a sequence, growing one end and shrinking the other, so each element enters and leaves the range once.",
-      "teachingOrder": 2
-    }
+    { "slug": "two-pointers", "name": "Two pointers", "teachingOrder": 1,
+      "description": "Walk two indices through a sequence (often sorted), from both ends or at different speeds, so each step rules out many candidates at once." },
+    { "slug": "sliding-window", "name": "Sliding window", "teachingOrder": 2,
+      "description": "Maintain a contiguous range over a sequence, growing one end and shrinking the other, so each element enters and leaves the range once." },
+    { "slug": "hash-map-counting", "name": "Hash map counting", "teachingOrder": 3,
+      "description": "Count or index what you've seen in a hash map, so a question about earlier elements (\"have I seen x?\", \"how many times?\") takes constant time." },
+    { "slug": "binary-search", "name": "Binary search", "teachingOrder": 4,
+      "description": "Halve a sorted range, or a range of candidate answers with a yes/no test that flips once, until one value is left." },
+    { "slug": "stack", "name": "Stack / monotonic stack", "teachingOrder": 5,
+      "description": "Keep pending items on a stack; keeping it sorted (monotonic) answers \"next greater\" or \"previous smaller\" questions in one pass." },
+    { "slug": "linked-list", "name": "Linked list", "teachingOrder": 6,
+      "description": "Rewire nodes in place with careful pointer updates, often with a dummy head or fast and slow pointers." },
+    { "slug": "trees", "name": "Trees (DFS/BFS)", "teachingOrder": 7,
+      "description": "Visit a tree depth-first (recursion or an explicit stack) or level by level (a queue), combining what each subtree returns." },
+    { "slug": "heap", "name": "Heap / top-K", "teachingOrder": 8,
+      "description": "Keep the best K items, or always process the smallest next, with a priority queue." },
+    { "slug": "intervals", "name": "Intervals", "teachingOrder": 9,
+      "description": "Sort intervals by start (or end), then sweep, merging or comparing each with the previous one." },
+    { "slug": "graphs", "name": "Graphs (BFS/DFS)", "teachingOrder": 10,
+      "description": "Model the problem as nodes and edges, then explore with BFS (shortest steps) or DFS (reachability, components), marking what's visited." },
+    { "slug": "topological-sort", "name": "Topological sort", "teachingOrder": 11,
+      "description": "Order the nodes of a directed acyclic graph so every edge points forward, by repeatedly taking nodes with no remaining prerequisites." },
+    { "slug": "union-find", "name": "Union-find", "teachingOrder": 12,
+      "description": "Track which items are connected with a disjoint-set structure, merging groups and checking membership in nearly constant time." },
+    { "slug": "backtracking", "name": "Backtracking", "teachingOrder": 13,
+      "description": "Build candidates one choice at a time, undoing each choice after exploring it and pruning branches that can't succeed." },
+    { "slug": "trie", "name": "Trie", "teachingOrder": 14,
+      "description": "Store strings in a prefix tree, so lookups by prefix cost the prefix's length rather than the number of strings." },
+    { "slug": "dp-1d", "name": "1-D dynamic programming", "teachingOrder": 15,
+      "description": "Define the answer for a prefix (or a smaller value) in terms of a few smaller answers, and fill a one-dimensional table." },
+    { "slug": "dp-2d", "name": "2-D dynamic programming", "teachingOrder": 16,
+      "description": "Define the answer for a pair of indices (two prefixes, a grid cell, a range) in terms of neighbouring answers, and fill a table." },
+    { "slug": "greedy", "name": "Greedy", "teachingOrder": 17,
+      "description": "Make the locally best choice at each step, and convince yourself (often by an exchange argument) that it never loses." }
   ],
   "problems": [
     {
@@ -103,6 +131,476 @@
             "return [noise, 0];"
           ],
           "expected": 999,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    },
+    {
+      "slug": "gift-pairs",
+      "title": "Gift Pairs",
+      "difficulty": "Easy",
+      "patterns": [ "two-pointers" ],
+      "statement": [
+        "A shop sells gifts at the prices in `prices`. You want to buy **two different gifts** and spend at most `budget` in total.",
+        "",
+        "Return how many different pairs of gifts you could buy. Two pairs are different if they use a different pair of positions in `prices`, even when the prices are equal.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= prices.length <= 200000`",
+        "- `1 <= prices[i] <= 100000`",
+        "- `1 <= budget <= 200000`",
+        "- The answer can be larger than an `int` holds."
+      ],
+      "signature": {
+        "methodName": "CountPairs",
+        "returnType": "long",
+        "parameters": [
+          { "name": "prices", "type": "int[]" },
+          { "name": "budget", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public long CountPairs(int[] prices, int budget)",
+        "    {",
+        "        var sorted = (int[])prices.Clone();",
+        "        Array.Sort(sorted);",
+        "        long count = 0;",
+        "        int left = 0, right = sorted.Length - 1;",
+        "        while (left < right)",
+        "        {",
+        "            if (sorted[left] + sorted[right] <= budget)",
+        "            {",
+        "                // The cheapest gift pairs with every gift from left + 1 to right.",
+        "                count += right - left;",
+        "                left++;",
+        "            }",
+        "            else",
+        "            {",
+        "                right--;",
+        "            }",
+        "        }",
+        "",
+        "        return count;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/count-pairs-whose-sum-is-less-than-target/",
+      "hints": [
+        "The order of the gifts doesn't matter for the answer. Would it help to sort the prices first?",
+        "In sorted order, put one index on the cheapest gift and one on the most expensive. If those two fit the budget, what can you say about the cheapest gift and every gift in between?",
+        "If `sorted[left] + sorted[right] <= budget`, then the cheapest gift pairs with all `right - left` gifts after it: add that and move `left` forward. Otherwise the most expensive gift can't pair with anything left, so move `right` back. Sorting makes it O(n log n)."
+      ],
+      "testCases": [
+        { "input": [ [ 4, 1, 3, 2 ], 5 ], "expected": 4 },
+        { "input": [ [ 10, 20, 30 ], 25 ], "expected": 0 },
+        { "input": [ [ 7, 3, 9, 1, 5, 5 ], 10 ], "expected": 9 },
+        { "input": [ [ 5 ], 100 ], "expected": 0, "hidden": true },
+        { "input": [ [], 7 ], "expected": 0, "hidden": true },
+        { "input": [ [ 2, 2, 2, 2 ], 4 ], "expected": 6, "hidden": true },
+        { "input": [ [ 2, 2, 2, 2 ], 3 ], "expected": 0, "hidden": true },
+        { "input": [ [ 1, 100000 ], 100001 ], "expected": 1, "hidden": true },
+        { "input": [ [ 100000, 99999, 1, 2 ], 100000 ], "expected": 2, "hidden": true },
+        { "input": [ [ 6, 6, 6, 1, 1 ], 7 ], "expected": 7, "hidden": true },
+        { "input": [ [ 3, 8, 1, 12, 4, 6, 9 ], 12 ], "expected": 11, "hidden": true },
+        {
+          "generator": [
+            "var prices = new int[200_000];",
+            "for (var i = 0; i < prices.Length; i++) prices[i] = (int)((long)i * 7919 % 100_000) + 1;",
+            "return [prices, 100_000];"
+          ],
+          "expected": 9999850000,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var prices = new int[200_000];",
+            "for (var i = 0; i < prices.Length; i++) prices[i] = 1 + (int)((long)i * i % 99_991);",
+            "return [prices, 150_000];"
+          ],
+          "expected": 17542532554,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    },
+    {
+      "slug": "low-weight-triples",
+      "title": "Low-Weight Triples",
+      "difficulty": "Medium",
+      "expectedMinutes": 30,
+      "patterns": [ "two-pointers" ],
+      "statement": [
+        "A courier's drone can carry at most `capacity` grams, and it always flies with exactly **three** parcels. The parcels waiting at the depot weigh `weights[0]`, `weights[1]`, … grams.",
+        "",
+        "Return how many different groups of three parcels the drone could carry, that is, the number of index triples `i < j < k` with `weights[i] + weights[j] + weights[k] <= capacity`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= weights.length <= 3000`",
+        "- `0 <= weights[i] <= 1000000`",
+        "- `0 <= capacity <= 3000000`",
+        "- The answer can be larger than an `int` holds."
+      ],
+      "signature": {
+        "methodName": "CountTriples",
+        "returnType": "long",
+        "parameters": [
+          { "name": "weights", "type": "int[]" },
+          { "name": "capacity", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public long CountTriples(int[] weights, int capacity)",
+        "    {",
+        "        var sorted = (int[])weights.Clone();",
+        "        Array.Sort(sorted);",
+        "        long count = 0;",
+        "        for (int first = 0; first + 2 < sorted.Length; first++)",
+        "        {",
+        "            int left = first + 1, right = sorted.Length - 1;",
+        "            while (left < right)",
+        "            {",
+        "                if ((long)sorted[first] + sorted[left] + sorted[right] <= capacity)",
+        "                {",
+        "                    count += right - left;",
+        "                    left++;",
+        "                }",
+        "                else",
+        "                {",
+        "                    right--;",
+        "                }",
+        "            }",
+        "        }",
+        "",
+        "        return count;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/3sum-smaller/",
+      "hints": [
+        "Checking every triple is O(n³), about 4.5 billion triples for 3000 parcels. Fix the lightest parcel of the group: what's left is a question about pairs.",
+        "Once the array is sorted and the first parcel is fixed, counting the pairs after it that fit `capacity - weights[first]` is the two-pointer pair count.",
+        "For each `first`, run `left = first + 1` and `right = n - 1` inwards: when the three fit, all `right - left` choices of the third parcel fit too, so add them and move `left`; otherwise move `right`. That's O(n²) in total."
+      ],
+      "testCases": [
+        { "input": [ [ 1, 2, 3, 4 ], 7 ], "expected": 2 },
+        { "input": [ [ 5, 5, 5 ], 14 ], "expected": 0 },
+        { "input": [ [ 3, 1, 4, 1, 5, 9, 2, 6 ], 10 ], "expected": 23 },
+        { "input": [ [ 5, 5, 5 ], 15 ], "expected": 1, "hidden": true },
+        { "input": [ [ 1, 1 ], 10 ], "expected": 0, "hidden": true },
+        { "input": [ [], 0 ], "expected": 0, "hidden": true },
+        { "input": [ [ 0, 0, 0, 0 ], 0 ], "expected": 4, "hidden": true },
+        { "input": [ [ 1000000, 1000000, 1000000 ], 3000000 ], "expected": 1, "hidden": true },
+        { "input": [ [ 10, 20, 30, 40, 50 ], 60 ], "expected": 1, "hidden": true },
+        { "input": [ [ 2, 7, 1, 8, 2, 8, 1, 8 ], 12 ], "expected": 28, "hidden": true },
+        { "input": [ [ 9, 8, 7 ], 1 ], "expected": 0, "hidden": true },
+        {
+          "generator": [
+            "var weights = new int[3000];",
+            "for (var i = 0; i < weights.Length; i++) weights[i] = (int)((long)i * 7907 % 1_000_000);",
+            "return [weights, 1_500_000];"
+          ],
+          "expected": 2299421150,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var weights = new int[3000];",
+            "for (var i = 0; i < weights.Length; i++) weights[i] = (int)((long)i * i % 1_000_003 % 1_000_000);",
+            "return [weights, 600_000];"
+          ],
+          "expected": 410796918,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    },
+    {
+      "slug": "snack-run",
+      "title": "Snack Run",
+      "difficulty": "Medium",
+      "patterns": [ "sliding-window", "hash-map-counting" ],
+      "statement": [
+        "A vending machine has one long row of slots. The string `snacks` describes the row from left to right: each letter is the kind of snack in that slot, so equal letters are the same kind.",
+        "",
+        "You may empty one run of **adjacent** slots, but your bag only has room for `k` different kinds of snack. Return the length of the longest run of adjacent slots that holds at most `k` different kinds.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= snacks.length <= 200000`",
+        "- `snacks` contains only lowercase English letters.",
+        "- `0 <= k <= 26`"
+      ],
+      "signature": {
+        "methodName": "LongestRun",
+        "returnType": "int",
+        "parameters": [
+          { "name": "snacks", "type": "string" },
+          { "name": "k", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public int LongestRun(string snacks, int k)",
+        "    {",
+        "        var counts = new Dictionary<char, int>();",
+        "        int best = 0, left = 0;",
+        "        for (int right = 0; right < snacks.Length; right++)",
+        "        {",
+        "            counts[snacks[right]] = counts.GetValueOrDefault(snacks[right]) + 1;",
+        "            while (counts.Count > k)",
+        "            {",
+        "                var dropped = snacks[left++];",
+        "                if (--counts[dropped] == 0)",
+        "                {",
+        "                    counts.Remove(dropped);",
+        "                }",
+        "            }",
+        "",
+        "            best = Math.Max(best, right - left + 1);",
+        "        }",
+        "",
+        "        return best;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/fruit-into-baskets/",
+      "hints": [
+        "If a run of slots holds at most `k` kinds, so does every shorter run inside it. That suggests a window that grows on the right and shrinks on the left.",
+        "To know how many kinds are in the window, keep a count for each kind of snack in it. A kind leaves the window when its count drops to zero.",
+        "Extend the right edge one slot at a time, adding to its kind's count. While more than `k` kinds have a non-zero count, move the left edge forward and decrement. The answer is the widest window seen: O(n)."
+      ],
+      "testCases": [
+        { "input": [ "abaccc", 2 ], "expected": 4 },
+        { "input": [ "eceba", 2 ], "expected": 3 },
+        { "input": [ "abc", 0 ], "expected": 0 },
+        { "input": [ "aaaa", 1 ], "expected": 4, "hidden": true },
+        { "input": [ "", 3 ], "expected": 0, "hidden": true },
+        { "input": [ "abcabcbb", 2 ], "expected": 4, "hidden": true },
+        { "input": [ "z", 1 ], "expected": 1, "hidden": true },
+        { "input": [ "abcdef", 26 ], "expected": 6, "hidden": true },
+        { "input": [ "aabbccddaa", 2 ], "expected": 4, "hidden": true },
+        { "input": [ "ababababcab", 2 ], "expected": 8, "hidden": true },
+        { "input": [ "xyzzyxxyz", 1 ], "expected": 2, "hidden": true },
+        {
+          "generator": [
+            "var slots = new char[200_000];",
+            "for (var i = 0; i < slots.Length; i++) slots[i] = (char)('a' + (i / 1000) % 7);",
+            "return [new string(slots), 3];"
+          ],
+          "expected": 3000,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var slots = new char[200_000];",
+            "for (var i = 0; i < slots.Length; i++) slots[i] = (char)('a' + (int)((long)i * i % 26));",
+            "return [new string(slots), 12];"
+          ],
+          "expected": 23,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var slots = new char[200_000];",
+            "for (var i = 0; i < slots.Length; i++) slots[i] = (char)('a' + (i % 2 == 0 ? 0 : 1 + i / 50_000));",
+            "return [new string(slots), 2];"
+          ],
+          "expected": 50001,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    },
+    {
+      "slug": "exact-budget-days",
+      "title": "Exact Budget Days",
+      "difficulty": "Medium",
+      "patterns": [ "hash-map-counting" ],
+      "statement": [
+        "A small café records the change in its cash float at the end of each day: `changes[i]` is positive when the till gained money that day and negative when it lost money.",
+        "",
+        "The owner wants to know how often the café made **exactly** `target` over a stretch of consecutive days. Return the number of non-empty runs of consecutive days whose changes add up to exactly `target`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= changes.length <= 200000`",
+        "- `-1000 <= changes[i] <= 1000`",
+        "- `-1000000000 <= target <= 1000000000`",
+        "- The answer can be larger than an `int` holds."
+      ],
+      "signature": {
+        "methodName": "CountRuns",
+        "returnType": "long",
+        "parameters": [
+          { "name": "changes", "type": "int[]" },
+          { "name": "target", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public long CountRuns(int[] changes, int target)",
+        "    {",
+        "        // How many days so far ended with each running total; the empty prefix ends at 0.",
+        "        var seen = new Dictionary<long, int> { [0] = 1 };",
+        "        long total = 0, count = 0;",
+        "        foreach (var change in changes)",
+        "        {",
+        "            total += change;",
+        "            count += seen.GetValueOrDefault(total - target);",
+        "            seen[total] = seen.GetValueOrDefault(total) + 1;",
+        "        }",
+        "",
+        "        return count;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/subarray-sum-equals-k/",
+      "hints": [
+        "Changes can be negative, so a run's total doesn't grow as the run grows, and a sliding window won't work. Think about running totals instead.",
+        "Let `total(j)` be the sum of the first `j` days. The days from `i` to `j - 1` add up to `total(j) - total(i)`. So a run ending today makes exactly `target` when an earlier running total equals `total - target`.",
+        "Walk through the days keeping the running total and a hash map from each running total seen so far to how many times it occurred, starting with `{0: 1}`. At each day, add `map[total - target]` to the answer, then record `total`. O(n)."
+      ],
+      "testCases": [
+        { "input": [ [ 1, 2, 3 ], 3 ], "expected": 2 },
+        { "input": [ [ 1, -1, 1, -1 ], 0 ], "expected": 4 },
+        { "input": [ [ 3, 4, -7, 1, 3, 3, 1, -4 ], 7 ], "expected": 4 },
+        { "input": [ [ 5 ], 5 ], "expected": 1, "hidden": true },
+        { "input": [ [], 0 ], "expected": 0, "hidden": true },
+        { "input": [ [ 0, 0, 0 ], 0 ], "expected": 6, "hidden": true },
+        { "input": [ [ 2, -2, 2, -2, 2 ], 2 ], "expected": 6, "hidden": true },
+        { "input": [ [ 1000, -1000, 1000 ], 1000 ], "expected": 3, "hidden": true },
+        { "input": [ [ 1, 2, 3 ], 100 ], "expected": 0, "hidden": true },
+        { "input": [ [ -3, -2, -1 ], -3 ], "expected": 2, "hidden": true },
+        { "input": [ [ 4, -1, -3, 4, -4, 0, 2 ], 0 ], "expected": 7, "hidden": true },
+        {
+          "generator": [
+            "var changes = new int[200_000];",
+            "for (var i = 0; i < changes.Length; i++) changes[i] = (i * 37 % 21) - 10;",
+            "return [changes, 0];"
+          ],
+          "expected": 2584980274,
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var changes = new int[200_000];",
+            "for (var i = 0; i < changes.Length; i++) changes[i] = (int)((long)i * 2654435761L % 2001) - 1000;",
+            "return [changes, 500];"
+          ],
+          "expected": 2329200,
+          "hidden": true,
+          "large": true
+        }
+      ]
+    },
+    {
+      "slug": "first-unmatched-ticket",
+      "title": "First Unmatched Ticket",
+      "difficulty": "Easy",
+      "patterns": [ "hash-map-counting" ],
+      "statement": [
+        "A cloakroom hands out paper tickets and keeps a log of every ticket code it scans, in the order scanned. A coat that was both dropped off and collected has its code in the log twice or more; a coat that's still there has its code exactly once.",
+        "",
+        "Given the log `tickets`, return the **first** code in the log that appears exactly once. If every code appears more than once, return an empty string `\"\"`.",
+        "",
+        "Codes are case-sensitive: `\"A7\"` and `\"a7\"` are different tickets.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= tickets.length <= 100001`",
+        "- `1 <= tickets[i].length <= 10`"
+      ],
+      "signature": {
+        "methodName": "FirstUnmatched",
+        "returnType": "string",
+        "parameters": [
+          { "name": "tickets", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string FirstUnmatched(string[] tickets)",
+        "    {",
+        "        var counts = new Dictionary<string, int>(StringComparer.Ordinal);",
+        "        foreach (var ticket in tickets)",
+        "        {",
+        "            counts[ticket] = counts.GetValueOrDefault(ticket) + 1;",
+        "        }",
+        "",
+        "        foreach (var ticket in tickets)",
+        "        {",
+        "            if (counts[ticket] == 1)",
+        "            {",
+        "                return ticket;",
+        "            }",
+        "        }",
+        "",
+        "        return \"\";",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/first-unique-character-in-a-string/",
+      "hints": [
+        "Checking each code against every other code is O(n²). Could one pass over the log tell you everything you need about each code?",
+        "Count how many times each code occurs, in a dictionary keyed by the code.",
+        "Make two passes: the first fills the counts, the second walks the log in order and returns the first code whose count is 1. Both passes are O(n)."
+      ],
+      "testCases": [
+        { "input": [ [ "A7", "B2", "A7", "C9" ] ], "expected": "B2" },
+        { "input": [ [ "X", "X" ] ], "expected": "" },
+        { "input": [ [ "k1", "k2", "k3", "k2", "k1" ] ], "expected": "k3" },
+        { "input": [ [ "solo" ] ], "expected": "solo", "hidden": true },
+        { "input": [ [] ], "expected": "", "hidden": true },
+        { "input": [ [ "Q", "q", "Q" ] ], "expected": "q", "hidden": true },
+        { "input": [ [ "dup", "dup", "dup", "end" ] ], "expected": "end", "hidden": true },
+        { "input": [ [ "a", "b", "c", "a", "b", "c" ] ], "expected": "", "hidden": true },
+        { "input": [ [ "p", "r", "p", "s", "r" ] ], "expected": "s", "hidden": true },
+        { "input": [ [ "ZZ", "Z", "ZZ", "Z", "ZZZ" ] ], "expected": "ZZZ", "hidden": true },
+        { "input": [ [ "m", "n", "o" ] ], "expected": "m", "hidden": true },
+        {
+          "generator": [
+            "var tickets = new string[100_001];",
+            "for (var i = 0; i < tickets.Length / 2; i++) tickets[i] = tickets[tickets.Length - 1 - i] = \"T\" + i;",
+            "tickets[tickets.Length / 2] = \"MIDDLE\";",
+            "return [tickets];"
+          ],
+          "expected": "MIDDLE",
+          "hidden": true,
+          "large": true
+        },
+        {
+          "generator": [
+            "var tickets = new string[100_000];",
+            "for (var i = 0; i < tickets.Length - 1; i++) tickets[i] = \"R\" + (i % ((tickets.Length - 1) / 2));",
+            "tickets[^1] = \"LAST\";",
+            "return [tickets];"
+          ],
+          "expected": "LAST",
           "hidden": true,
           "large": true
         }

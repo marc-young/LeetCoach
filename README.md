@@ -6,7 +6,7 @@ A coding-interview practice planner with a built-in workspace: solve original pr
 - The domain's vocabulary: [`CONTEXT.md`](CONTEXT.md)
 - Decisions and their reasons: [`docs/adr/`](docs/adr/)
 
-**Status:** slice 1 (the workspace) is built. The planner (slice 2) and problem generation (slice 3) are next.
+**Status:** slices 1 (the workspace) and 2 (the planner: FSRS-6 scheduling by Pattern, the Daily Plan, Weak Patterns, Pattern editing and merging) are built. Problem generation (slice 3) is next.
 
 ## Run it
 
@@ -26,8 +26,8 @@ Then open the URL it prints. Your data lives in `%LOCALAPPDATA%\LeetCoach\leetco
 dotnet test
 ```
 
-- `LeetCoach.Core.Tests`: the Attempt lifecycle, answer comparison, signatures and the workspace service.
-- `LeetCoach.Infrastructure.Tests`: the real judge against solutions written to break it (infinite loops, stack overflows, memory bombs, forged output, process spawning, …), plus every Catalogue problem's Reference Solution against every Test Case.
+- `LeetCoach.Core.Tests`: FSRS-6 against reference vectors from py-fsrs, scheduling scenarios and the Daily Plan over simulated days with a faked clock, Pattern editing and merging, the Attempt lifecycle, answer comparison, signatures and the workspace service.
+- `LeetCoach.Infrastructure.Tests`: the real judge against solutions written to break it (infinite loops, stack overflows, memory bombs, forged output, process spawning, …), plus every Catalogue problem's Reference Solution against every Test Case and a brute force that must fail only on a large case; merging Patterns and importing the Catalogue against SQLite.
 
 ## Layout
 

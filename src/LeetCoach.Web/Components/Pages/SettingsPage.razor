@@ -1,0 +1,109 @@
+@page "/settings"
+@inject PlannerService Planner
+@inject ISnackbar Snackbar
+@inject ILogger<SettingsPage> Logger
+
+<PageTitle>Settings · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-6">
+    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Settings</MudText>
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@_error</MudAlert>
+    }
+    else if (_settings is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudPaper Class="pa-5" Elevation="1">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Daily Plan</MudText>
+
+            <MudNumericField T="int" @bind-Value="_settings.ProblemsPerDay" Label="Problems per day" Variant="Variant.Outlined"
+                             Min="1" Max="Settings.MaxProblemsPerDay" Class="mb-4"
+                             HelperText="Due reviews fill these slots first; any left over introduce new patterns." />
+
+            <MudNumericField T="int" @bind-Value="_settings.NewPatternsPerDay" Label="New patterns per day" Variant="Variant.Outlined"
+                             Min="0" Max="Settings.MaxNewPatternsPerDay" Class="mb-4"
+                             HelperText="At most this many unstarted patterns are introduced each day, in teaching order. 0 pauses new patterns." />
+
+            <MudText Typo="Typo.subtitle2">Desired retention: @Display.Recall(_settings.DesiredRetention)</MudText>
+            <MudSlider T="double" @bind-Value="_settings.DesiredRetention" Min="Fsrs.MinDesiredRetention" Max="Fsrs.MaxDesiredRetention" Step="0.01"
+                       Color="Color.Primary" aria-label="Desired retention" />
+            <MudText Typo="Typo.caption" Class="muted d-block mb-4">
+                The chance of recalling a pattern that each review is scheduled for. Higher means more frequent reviews:
+                at 90%, a pattern you'd remember for a month comes back in about a month; at 95%, in under two weeks.
+                Changing it reschedules every pattern straight away, because schedules are replayed from your attempts.
+            </MudText>
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Problem generation</MudText>
+            <MudTextField T="string" @bind-Value="_settings.AnthropicModel" Label="Claude model" Variant="Variant.Outlined" MaxLength="100"
+                          HelperText="Used to draft new problems once generation is built." />
+
+            <div class="d-flex gap-2 mt-5">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_busy">Save</MudButton>
+                <MudButton Variant="Variant.Text" OnClick="ResetAsync" Disabled="_busy">Restore defaults</MudButton>
+            </div>
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    private Settings? _settings;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _settings = await Planner.GetSettingsAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load the settings");
+            _error = "Couldn't load the settings.";
+        }
+    }
+
+    private Task ResetAsync()
+    {
+        _settings = new Settings();
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var saved = await Planner.SaveSettingsAsync(_settings, CancellationToken.None);
+            if (saved.Succeeded)
+            {
+                _settings = saved.Value;
+                Snackbar.Add("Settings saved. Today's plan uses them now.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(saved.Error!, Severity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't save the settings");
+            Snackbar.Add("Couldn't save the settings. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

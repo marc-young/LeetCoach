@@ -143,15 +143,10 @@ public sealed class WorkspaceServiceTests
         Assert.NotEqual(attempt.Id, next.Id);
     }
 
-    private sealed class FakeClock : IClock
-    {
-        public DateTime UtcNow { get; set; }
-    }
-
     private sealed class SingleProblemStore(Problem problem) : IProblemStore
     {
         public Task<IReadOnlyList<ProblemSummary>> ListAcceptedAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<ProblemSummary>>([new ProblemSummary(problem.Id, problem.Slug, problem.Title, problem.Difficulty, problem.ExpectedMinutes, [])]);
+            Task.FromResult<IReadOnlyList<ProblemSummary>>([new ProblemSummary(problem.Id, problem.Slug, problem.Title, problem.Difficulty, problem.ExpectedMinutes, [], [.. problem.Patterns.Select(p => p.PatternId)])]);
 
         public Task<Problem?> GetBySlugAsync(string slug, CancellationToken cancellationToken) =>
             Task.FromResult(slug == problem.Slug ? problem : null);
@@ -179,77 +174,5 @@ public sealed class WorkspaceServiceTests
                 null, null, null, "", false, 1, null, null)).ToList();
             return Task.FromResult(new RunResult(RunStatus.Completed, [], cases, cases.Count, null, TimeSpan.Zero));
         }
-    }
-
-    /// <summary>Behaves like the database store: copies on read and write, and checks the concurrency token.</summary>
-    private sealed class InMemoryAttemptStore : IAttemptStore
-    {
-        private readonly Dictionary<int, Attempt> _rows = [];
-        private int _nextId = 1;
-
-        public int ConflictsRemaining { get; set; }
-
-        public Task<Attempt?> GetAsync(int id, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.TryGetValue(id, out var row) ? Copy(row) : null);
-
-        public Task<Attempt?> GetLatestForProblemAsync(int problemId, CancellationToken cancellationToken) =>
-            Task.FromResult(_rows.Values.Where(a => a.ProblemId == problemId).OrderByDescending(a => a.StartedAt).ThenByDescending(a => a.Id).Select(Copy).FirstOrDefault());
-
-        public Task<IReadOnlyList<Attempt>> ListOpenAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Attempt>>(_rows.Values.Where(a => a.IsOpen).Select(Copy).ToList());
-
-        public Task<IReadOnlyList<Attempt>> ListAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Attempt>>(_rows.Values.Select(Copy).ToList());
-
-        public Task<Attempt> AddOrGetOpenAsync(Attempt attempt, CancellationToken cancellationToken)
-        {
-            var open = _rows.Values.FirstOrDefault(a => a.ProblemId == attempt.ProblemId && a.IsOpen);
-            if (open is not null)
-            {
-                return Task.FromResult(Copy(open));
-            }
-
-            attempt.Id = _nextId++;
-            _rows[attempt.Id] = Copy(attempt);
-            return Task.FromResult(attempt);
-        }
-
-        public Task<bool> TryUpdateAsync(Attempt attempt, CancellationToken cancellationToken)
-        {
-            if (ConflictsRemaining > 0)
-            {
-                ConflictsRemaining--;
-                return Task.FromResult(false);
-            }
-
-            if (_rows[attempt.Id].Version != attempt.Version)
-            {
-                return Task.FromResult(false);
-            }
-
-            attempt.Version++;
-            _rows[attempt.Id] = Copy(attempt);
-            return Task.FromResult(true);
-        }
-
-        private static Attempt Copy(Attempt a) => new()
-        {
-            Id = a.Id,
-            ProblemId = a.ProblemId,
-            TargetPatternId = a.TargetPatternId,
-            StartedAt = a.StartedAt,
-            LastActivityAt = a.LastActivityAt,
-            EndedAt = a.EndedAt,
-            EndReason = a.EndReason,
-            Outcome = a.Outcome,
-            HintsRevealed = a.HintsRevealed,
-            RunCount = a.RunCount,
-            SubmitCount = a.SubmitCount,
-            CurrentCode = a.CurrentCode,
-            LastSubmittedCode = a.LastSubmittedCode,
-            FinalCode = a.FinalCode,
-            Notes = a.Notes,
-            Version = a.Version,
-        };
     }
 }

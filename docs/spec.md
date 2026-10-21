@@ -111,7 +111,8 @@ The mapping lives only in `Core`. The UI never shows FSRS grade names.
 ### 5.3 FSRS
 
 - Implement the current FSRS version (FSRS-6) in `LeetCoach.Core` as a pure function of a Pattern's ordered Attempt history, the parameters and desired retention. It returns stability, difficulty, retrievability now, and the next due date.
-- v1 uses the published default parameters. Elapsed time is measured in days, using the Attempt's `EndedAt`.
+- v1 uses the published default parameters. Elapsed time is measured in whole **local calendar days** between Attempts' `EndedAt`, so the day changes at the user's midnight. Two Attempts on the same day use FSRS's same-day (short-term) update.
+- Scheduling matches the reference implementation (py-fsrs 6) run without learning steps and without fuzzing, so replays are deterministic, with one addition: a **Failed** review is followed by a one-day relearning step. The Pattern is due the next day however stable it was, and FSRS's post-lapse stability drives every interval after that.
 - Practising early is allowed and needs no special handling: FSRS accounts for the actual time elapsed (§5.4).
 - The first Attempt for a Pattern initialises its state. Before that, the Pattern is Unstarted.
 
@@ -128,13 +129,16 @@ Pattern scheduling state is computed by replaying Attempts (ADR 0004). It may be
 
 The Daily Plan is computed on demand for the current local date and never stored. It is rebuilt every day, and unfinished items don't carry over: overdue Reviews come back on their own.
 
+The plan is decided from the schedules as they stood at the start of the day, so practising never reshuffles it.
+
 1. **Due Reviews**: started Patterns whose due date is today or earlier, sorted by lowest current retrievability first. Take at most `ProblemsPerDay`.
-2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`.
+2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`. A Pattern with no Accepted Problem can't be introduced, so it is skipped (and the plan says how many were).
 3. Any slots still free stay empty. The plan shows "done for today", and the user can still practise anything they choose.
 4. **Choosing a Problem for each item**: pick an Accepted Problem linked to the item's Pattern that the user has **never attempted**.
    - Prefer Easy for a new Pattern and Medium for a Review, then fall back to any difficulty.
    - If the Pattern has no unseen Problems, suggest the Problem attempted longest ago **and** offer "Generate a new Problem for this Pattern" (§7).
-5. Items already completed today stay in the plan, marked as done with their Outcome.
+   - One Problem is never offered for two items on the same day, and a Problem with an open Attempt for another Pattern isn't offered.
+5. Items already completed today stay in the plan, marked as done with their Outcome. An item counts as done when an Attempt **targeting** its Pattern ended today; an open one shows the item as in progress.
 
 ### 5.7 Weak Patterns
 
@@ -335,6 +339,18 @@ These came up while writing and weren't covered in the design interview. All wer
 4. **Abandoned Attempts** count as Failed. An unfinished Problem left for a day probably means you were stuck, but it could also just be an interruption.
 5. **Memory cap of 256 MB** and the **10× / 2 s** Time Limit rule are starting values, to be tuned once real Problems exist.
 6. **No undo for a Pattern merge** in v1.
+
+### Decisions made while building slice 2
+
+These came up while building the planner. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **A Failed review is due the next day** (§5.3). Pure FSRS gives a lapse of a well-learned Pattern an interval of several days. A one-day relearning step, the daily-granularity form of FSRS's relearning steps, keeps "a Failed Attempt makes the Pattern due tomorrow" true for every Pattern.
+2. **Days are local calendar days** (§5.3), so practising late one evening and early the next morning counts as a day apart. py-fsrs counts 24-hour periods instead.
+3. **The Daily Plan is fixed at the start of the day** (§5.6). Otherwise finishing a Review would push its due date out and drop it from the list mid-day.
+4. **Unstarted Patterns without Problems are skipped** for introduction (§5.6), until generation (slice 3) can fill them.
+5. **An Attempt awaiting its Outcome is not yet evidence** for any schedule. It counts once the user chooses an Outcome.
+6. **Only an Attempt targeting a plan item's Pattern completes that item** (§5.6). Weaker evidence from another Pattern's Attempt updates the schedule but doesn't tick the item off.
+7. **A Catalogue slug that was merged away** links its Problems to the Pattern it was merged into, and a Catalogue Pattern whose name matches one the user added by hand reuses the user's Pattern.
 
 ## 12. Planned for v2
 

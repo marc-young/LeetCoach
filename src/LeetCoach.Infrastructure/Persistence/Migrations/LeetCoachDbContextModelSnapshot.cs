@@ -83,6 +83,30 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.ToTable("Attempts");
                 });
 
+            modelBuilder.Entity("LeetCoach.Core.Planning.Settings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AnthropicModel")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("DesiredRetention")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("NewPatternsPerDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProblemsPerDay")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Settings");
+                });
+
             modelBuilder.Entity("LeetCoach.Core.Problems.Hint", b =>
                 {
                     b.Property<int>("Id")

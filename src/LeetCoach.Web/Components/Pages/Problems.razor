@@ -1,23 +1,24 @@
-﻿@page "/"
+﻿@page "/problems"
 @inject WorkspaceService Workspace
-@inject LeetCoach.Infrastructure.StartupStatus Startup
-@inject ILogger<Home> Logger
+@inject ILogger<Problems> Logger
 
 <PageTitle>Problems · LeetCoach</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
-    <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Problems</MudText>
-
-    @if (Startup.Catalogue is { Errors.Count: > 0 } report)
-    {
-        <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
-            <MudText Typo="Typo.body2"><b>Some Catalogue entries were skipped:</b></MudText>
-            @foreach (var error in report.Errors.Take(5))
-            {
-                <MudText Typo="Typo.body2">@error</MudText>
-            }
-        </MudAlert>
-    }
+    <div class="page-heading">
+        <MudText Typo="Typo.h4" HtmlTag="h1">Problems</MudText>
+        <MudSpacer />
+        @if (_patternNames.Count > 1)
+        {
+            <MudSelect T="string" Value="_pattern" ValueChanged="FilterAsync" Label="Pattern" Dense="true" Variant="Variant.Outlined"
+                       Clearable="true" Class="pattern-filter" Margin="Margin.Dense">
+                @foreach (var name in _patternNames)
+                {
+                    <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+    </div>
 
     @if (_error is not null)
     {
@@ -36,7 +37,7 @@
     }
     else
     {
-        <MudTable Items="_rows" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="false">
+        <MudTable Items="VisibleRows" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="false">
             <HeaderContent>
                 <MudTh>Problem</MudTh>
                 <MudTh>Difficulty</MudTh>
@@ -89,7 +90,24 @@
     private sealed record Row(ProblemSummary Problem, Attempt? Latest);
 
     private List<Row>? _rows;
+    private List<string> _patternNames = [];
     private string? _error;
+
+    [SupplyParameterFromQuery(Name = "pattern")]
+    public string? PatternQuery { get; set; }
+
+    private string? _pattern;
+
+    private IEnumerable<Row> VisibleRows =>
+        _pattern is null ? _rows ?? [] : (_rows ?? []).Where(r => r.Problem.PatternNames.Contains(_pattern, StringComparer.Ordinal));
+
+    protected override void OnParametersSet() => _pattern = string.IsNullOrWhiteSpace(PatternQuery) ? null : PatternQuery;
+
+    private Task FilterAsync(string? pattern)
+    {
+        _pattern = pattern;
+        return Task.CompletedTask;
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -103,6 +121,7 @@
                 .GroupBy(a => a.ProblemId)
                 .ToDictionary(g => g.Key, g => g.First());
             _rows = problems.Select(p => new Row(p, latest.GetValueOrDefault(p.Id))).ToList();
+            _patternNames = problems.SelectMany(p => p.PatternNames).Where(n => n.Length > 0).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         catch (Exception ex)
         {

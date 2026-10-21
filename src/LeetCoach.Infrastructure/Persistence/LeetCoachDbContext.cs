@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LeetCoach.Core.Attempts;
+using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -16,6 +17,8 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
     public DbSet<Problem> Problems => Set<Problem>();
 
     public DbSet<Attempt> Attempts => Set<Attempt>();
+
+    public DbSet<Settings> Settings => Set<Settings>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -79,6 +82,13 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
             attempt.Ignore(a => a.IsOpen);
             attempt.Ignore(a => a.IsAwaitingOutcome);
             attempt.Ignore(a => a.TimeSpent);
+            attempt.Ignore(a => a.CanChangeTarget);
+        });
+
+        modelBuilder.Entity<Settings>(settings =>
+        {
+            settings.Property(s => s.Id).ValueGeneratedNever();
+            settings.Property(s => s.AnthropicModel).HasMaxLength(100);
         });
     }
 

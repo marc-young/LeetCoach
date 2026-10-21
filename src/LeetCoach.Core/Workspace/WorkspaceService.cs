@@ -66,6 +66,13 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
         return OperationResult<Attempt>.Success(attempt);
     }
 
+    /// <summary>Changes which of the Problem's Patterns an Attempt practises, before its first Run.</summary>
+    public Task<OperationResult<Attempt>> ChangeTargetPatternAsync(
+        Problem problem, int attemptId, int patternId, CancellationToken cancellationToken) =>
+        problem.Patterns.Any(p => p.PatternId == patternId)
+            ? MutateAsync(attemptId, a => a.ChangeTarget(patternId, clock.UtcNow), cancellationToken)
+            : Task.FromResult(OperationResult<Attempt>.Failure("That pattern isn't one of this problem's patterns."));
+
     public Task<OperationResult<Attempt>> SaveCodeAsync(int attemptId, string code, CancellationToken cancellationToken) =>
         MutateAsync(attemptId, a => a.SaveCode(code, clock.UtcNow), cancellationToken);
 

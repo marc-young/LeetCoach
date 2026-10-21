@@ -1,0 +1,96 @@
+@* A Pattern's forgetting curve: predicted recall each day, with its reviews marked (spec §5.3). *@
+@using System.Globalization
+
+@if (_points.Count < 2)
+{
+    <MudText Typo="Typo.body2" Class="muted">The curve appears after your first attempt.</MudText>
+}
+else
+{
+    <figure class="recall-curve">
+        <svg viewBox="0 0 @F(Width) @F(Height)" role="img" aria-label="@AriaLabel">
+            @foreach (var level in new[] { 1.0, 0.75, 0.5, 0.25 })
+            {
+                <line x1="@F(Left)" x2="@F(Width)" y1="@F(Y(level))" y2="@F(Y(level))" class="grid" />
+                @Label(0, Y(level) + 4, (level * 100).ToString("0", CultureInfo.InvariantCulture) + "%")
+            }
+
+            <line x1="@F(Left)" x2="@F(Width)" y1="@F(Y(DesiredRetention))" y2="@F(Y(DesiredRetention))" class="target" />
+            <polyline points="@Polyline" class="curve" />
+
+            @if (Today >= _from && Today <= _to)
+            {
+                <line x1="@F(X(Today))" x2="@F(X(Today))" y1="@F(Top)" y2="@F(Bottom)" class="today" />
+                @Label(Math.Min(X(Today) + 4, Width - 30), Top + 10, "today")
+            }
+
+            @foreach (var step in Schedule.Steps.Where(s => s.Day >= _from && s.Day <= _to))
+            {
+                <circle cx="@F(X(step.Day))" cy="@F(Y(1))" r="5" class="@($"review {step.Evidence.Outcome.ToString().ToLowerInvariant()}")">
+                    <title>@Display.LocalDate(step.Day): @step.Evidence.Outcome</title>
+                </circle>
+            }
+        </svg>
+        <figcaption class="muted">
+            <span class="legend curve-key"></span> predicted recall &nbsp;
+            <span class="legend target-key"></span> desired retention (@Display.Recall(DesiredRetention)): a review is due when the curve drops below it
+        </figcaption>
+    </figure>
+}
+
+@code {
+    private const double Width = 640;
+    private const double Height = 180;
+    private const double Left = 36;
+    private const double Top = 10;
+    private const double Bottom = 172;
+
+    private List<(DateOnly Day, double Recall)> _points = [];
+    private DateOnly _from;
+    private DateOnly _to;
+
+    [Parameter, EditorRequired]
+    public PatternSchedule Schedule { get; set; } = default!;
+
+    [Parameter]
+    public double DesiredRetention { get; set; }
+
+    [Parameter]
+    public DateOnly Today { get; set; }
+
+    private string AriaLabel => $"Predicted recall from {Display.LocalDate(_from)} to {Display.LocalDate(_to)}";
+
+    private string Polyline => string.Join(' ', _points.Select(p => $"{F(X(p.Day))},{F(Y(p.Recall))}"));
+
+    protected override void OnParametersSet()
+    {
+        if (Schedule is not { IsStarted: true })
+        {
+            _points = [];
+            return;
+        }
+
+        // At most a year back, and a week past the next due date so the next review's drop is visible.
+        var first = Schedule.Steps[0].Day;
+        _from = first < Today.AddDays(-365) ? Today.AddDays(-365) : first;
+        var due = Schedule.Due ?? Today;
+        _to = (due > Today ? due : Today).AddDays(7);
+        if (_to.DayNumber - _from.DayNumber > 730)
+        {
+            _to = _from.AddDays(730);
+        }
+
+        _points = [.. Schedule.Curve(_from, _to)];
+    }
+
+    private double X(DateOnly day) =>
+        Left + ((Width - Left) * (day.DayNumber - _from.DayNumber) / Math.Max(1, _to.DayNumber - _from.DayNumber));
+
+    private static double Y(double recall) => Bottom - ((Bottom - Top) * Math.Clamp(recall, 0, 1));
+
+    // Razor reserves <text> inside code blocks, so SVG labels are written out; their content is numbers or fixed words.
+    private static MarkupString Label(double x, double y, string content) =>
+        new($"<text x=\"{F(x)}\" y=\"{F(y)}\" class=\"axis\">{System.Net.WebUtility.HtmlEncode(content)}</text>");
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

@@ -24,7 +24,8 @@ internal sealed class EfProblemStore(IDbContextFactory<LeetCoachDbContext> conte
                 p.Title,
                 p.Difficulty,
                 p.ExpectedMinutes,
-                p.Patterns.OrderBy(link => link.Position).Select(link => link.Pattern?.Name ?? "").ToList()))
+                p.Patterns.OrderBy(link => link.Position).Select(link => link.Pattern?.Name ?? "").ToList(),
+                p.Patterns.OrderBy(link => link.Position).Select(link => link.PatternId).ToList()))
             .ToList();
     }
 

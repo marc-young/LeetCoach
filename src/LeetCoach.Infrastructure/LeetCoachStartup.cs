@@ -65,6 +65,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Core.Common.IClock, Core.Common.SystemClock>();
         services.AddSingleton<IProblemStore, EfProblemStore>();
         services.AddSingleton<IAttemptStore, EfAttemptStore>();
+        services.AddSingleton<Core.Planning.IPatternStore, EfPatternStore>();
+        services.AddSingleton<Core.Planning.ISettingsStore, EfSettingsStore>();
         services.AddSingleton<CatalogueImporter>();
         services.AddSingleton<StartupStatus>();
 
@@ -73,6 +75,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Core.Judging.ICodeRunner, ChildProcessCodeRunner>();
 
         services.AddScoped<WorkspaceService>();
+        services.AddScoped<Core.Planning.PlannerService>();
         services.AddHostedService<AbandonedAttemptSweeper>();
         services.AddHostedService<JudgeWarmup>();
         return services;
