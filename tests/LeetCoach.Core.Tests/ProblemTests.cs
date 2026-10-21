@@ -140,6 +140,7 @@ public sealed class ProblemTests
         ReferenceSolution = "public class Solution { public int Solve(int x) => x * 2; }",
         ExpectedMinutes = 20,
         TimeLimitMs = 1000,
+        Status = ProblemStatus.Accepted,
         Signature = Signature("int", null, ("x", "int")),
         Patterns = [new ProblemPattern { PatternId = 7, Position = 0 }],
         Hints = [new Hint { Order = 1, Text = "Multiply." }],

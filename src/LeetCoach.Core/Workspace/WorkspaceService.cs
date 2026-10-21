@@ -48,6 +48,12 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
     public async Task<OperationResult<Attempt>> StartAttemptAsync(
         Problem problem, int? targetPatternId, string code, CancellationToken cancellationToken)
     {
+        // Only the Catalogue is practised: a Draft hasn't been reviewed, and its Attempts would count for its Patterns.
+        if (problem.Status != ProblemStatus.Accepted)
+        {
+            return OperationResult<Attempt>.Failure("This problem is a draft. Accept it in Drafts before practising it.");
+        }
+
         var target = targetPatternId ?? problem.DefaultTargetPatternId;
         if (target is null)
         {

@@ -1,0 +1,256 @@
+@page "/drafts"
+@implements IDisposable
+@using LeetCoach.Infrastructure.Catalogue
+@using LeetCoach.Infrastructure.Generation
+@inject DraftReviewService Review
+@inject GenerationJobs Jobs
+@inject GenerationLauncher Launcher
+@inject PlannerService Planner
+@inject CatalogueExporter Exporter
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<Drafts> Logger
+
+<PageTitle>Drafts · LeetCoach</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-6">
+    <div class="page-heading">
+        <div>
+            <MudText Typo="Typo.h4" HtmlTag="h1">Drafts</MudText>
+            <MudText Typo="Typo.body2" Class="muted">Generated problems, verified by running them, waiting for your review.</MudText>
+        </div>
+        <MudSpacer />
+        <MudTooltip Text="@($"Write every accepted problem to {Exporter.ExportPath}")">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.SaveAlt" OnClick="ExportAsync" Disabled="_exporting">Export Catalogue</MudButton>
+        </MudTooltip>
+        @if (Launcher.UnavailableReason is null)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="GenerateAsync">Generate a problem</MudButton>
+        }
+        else
+        {
+            <MudTooltip Text="Needs an Anthropic API key: see the note below">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="true">Generate a problem</MudButton>
+            </MudTooltip>
+        }
+    </div>
+
+    @if (Launcher.UnavailableReason is { } unavailable)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            <MudText Typo="Typo.subtitle2">Generation is switched off</MudText>
+            <MudText Typo="Typo.body2">@unavailable</MudText>
+            <MudText Typo="Typo.body2" Class="mt-1">Everything else works without it, including reviewing drafts and exporting the Catalogue.</MudText>
+        </MudAlert>
+    }
+
+    @if (_jobs.Count > 0)
+    {
+        <section aria-label="Generations" class="mb-4">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Generating</MudText>
+            @foreach (var job in _jobs)
+            {
+                <JobCard @key="job.Id" Job="job" OnCancel="Cancel" OnDismiss="Dismiss" />
+            }
+        </section>
+    }
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">
+            @_error
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="LoadAsync" Class="ml-2">Try again</MudButton>
+        </MudAlert>
+    }
+    else if (_listings is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        var drafts = _listings.Where(l => l.Status == ProblemStatus.Draft).ToList();
+        var rejected = _listings.Where(l => l.Status == ProblemStatus.Rejected).OrderByDescending(l => l.ReviewedAt).ToList();
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Waiting for review</MudText>
+        @if (drafts.Count == 0)
+        {
+            <MudPaper Class="pa-4 mb-4" Elevation="1">
+                <MudText Class="muted">No drafts are waiting. Generate one above, or from a pattern that has run out of new problems on the Today page.</MudText>
+            </MudPaper>
+        }
+        else
+        {
+            <MudTable Items="drafts" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Class="mb-4">
+                <HeaderContent>
+                    <MudTh>Problem</MudTh>
+                    <MudTh>Difficulty</MudTh>
+                    <MudTh>Patterns</MudTh>
+                    <MudTh>Generated</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Problem"><MudLink Href="@($"/drafts/{context.Slug}")" Typo="Typo.subtitle1">@context.Title</MudLink></MudTd>
+                    <MudTd DataLabel="Difficulty">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(context.Difficulty)">@context.Difficulty</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Patterns">
+                        @foreach (var pattern in context.PatternNames)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@pattern</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Generated">@Display.LocalTime(context.CreatedAt)</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+
+        @if (rejected.Count > 0)
+        {
+            <MudExpansionPanels Elevation="1">
+                <MudExpansionPanel Text="@($"Rejected ({rejected.Count})")">
+                    <MudSimpleTable Dense="true" Elevation="0">
+                        <tbody>
+                            @foreach (var listing in rejected)
+                            {
+                                <tr>
+                                    <td><MudLink Href="@($"/drafts/{listing.Slug}")">@listing.Title</MudLink></td>
+                                    <td>@string.Join(", ", listing.PatternNames)</td>
+                                    <td>@listing.RejectionReason</td>
+                                    <td class="muted">@(listing.ReviewedAt is { } at ? Display.LocalTime(at) : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    <MudText Typo="Typo.caption" Class="muted d-block mt-2">The latest reasons for each pattern are passed to its next generation.</MudText>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+    }
+</MudContainer>
+
+@code {
+    private IReadOnlyList<ProblemListing>? _listings;
+    private IReadOnlyList<GenerationJob> _jobs = [];
+    private int _succeeded;
+    private string? _error;
+    private bool _exporting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Jobs.Changed += OnJobsChanged;
+        _jobs = Jobs.List();
+        _succeeded = _jobs.Count(j => j.State == GenerationJobState.Succeeded);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _listings = await Review.ListAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't load the drafts");
+            _error = "Couldn't load the drafts.";
+        }
+    }
+
+    /// <summary>Called on a background thread; a newly stored draft also refreshes the list below.</summary>
+    private void OnJobsChanged() => _ = RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                _jobs = Jobs.List();
+                var succeeded = _jobs.Count(j => j.State == GenerationJobState.Succeeded);
+                if (succeeded != _succeeded)
+                {
+                    _succeeded = succeeded;
+                    await LoadAsync();
+                }
+
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed while a job was reporting.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Couldn't refresh the generations");
+        }
+    }
+
+    private async Task GenerateAsync()
+    {
+        try
+        {
+            var patterns = (await Planner.GetSnapshotAsync(CancellationToken.None)).Patterns.Select(p => p.Pattern).ToList();
+            await Launcher.AskAndStartAsync(patterns, null, Difficulty.Medium);
+            _jobs = Jobs.List();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't open the generate dialog");
+            Snackbar.Add("Couldn't load the patterns. Try again.", Severity.Error);
+        }
+    }
+
+    private void Cancel(Guid id)
+    {
+        if (!Jobs.Cancel(id))
+        {
+            Snackbar.Add("That generation already finished.", Severity.Info);
+        }
+    }
+
+    private void Dismiss(Guid id)
+    {
+        Jobs.Dismiss(id);
+        _jobs = Jobs.List();
+    }
+
+    private async Task ExportAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Export the Catalogue?",
+            $"This writes every accepted problem and pattern to {Exporter.ExportPath}, replacing the file. Problems already in it keep their place; new ones are added at the end.",
+            yesText: "Export",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _exporting = true;
+        try
+        {
+            var result = await Exporter.ExportAsync(CancellationToken.None);
+            if (result.Succeeded)
+            {
+                var report = result.Value;
+                Snackbar.Add($"Exported {report.Problems} problems ({report.Added} new) and {report.Patterns} patterns to {report.Path}.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.Error!, Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The Catalogue export failed");
+            Snackbar.Add("The export failed. The details are in the app's log.", Severity.Error);
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+
+    public void Dispose() => Jobs.Changed -= OnJobsChanged;
+}

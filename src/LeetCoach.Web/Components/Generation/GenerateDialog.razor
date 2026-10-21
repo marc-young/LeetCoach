@@ -1,0 +1,61 @@
+@* Asks what to generate (spec §8.1): a Pattern, a difficulty and an optional description. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="int" @bind-Value="_patternId" Label="Pattern" Variant="Variant.Outlined" Class="mb-3" AnchorOrigin="Origin.BottomCenter">
+            @foreach (var pattern in Patterns)
+            {
+                <MudSelectItem T="int" Value="@pattern.Id">@pattern.Name</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Difficulty</MudText>
+        <MudToggleGroup T="Difficulty" @bind-Value="_difficulty" Color="Color.Primary" Size="Size.Small" Class="mb-3">
+            @foreach (var difficulty in Enum.GetValues<Difficulty>())
+            {
+                <MudToggleItem Value="@difficulty" Text="@difficulty.ToString()" />
+            }
+        </MudToggleGroup>
+
+        <MudTextField T="string" @bind-Value="_description" Label="Description (optional)" Variant="Variant.Outlined" Lines="3"
+                      MaxLength="GenerationService.MaxDescriptionLength"
+                      HelperText="A setting or twist to aim for, e.g. “about train timetables” or “needs a monotonic deque”." />
+
+        <MudText Typo="Typo.caption" Class="muted d-block mt-3">
+            Claude drafts the problem, then LeetCoach compiles and runs it, and asks for fixes if anything fails. It usually takes
+            a few minutes and runs in the background; the result waits in Drafts for your review.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="_patternId == 0" OnClick="Generate">Generate</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private int _patternId;
+    private Difficulty _difficulty = Difficulty.Medium;
+    private string? _description;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<Pattern> Patterns { get; set; } = [];
+
+    [Parameter]
+    public int? PatternId { get; set; }
+
+    [Parameter]
+    public Difficulty Difficulty { get; set; } = Difficulty.Medium;
+
+    protected override void OnInitialized()
+    {
+        _patternId = PatternId is { } id && Patterns.Any(p => p.Id == id) ? id : Patterns.FirstOrDefault()?.Id ?? 0;
+        _difficulty = Difficulty;
+    }
+
+    private void Generate() => Dialog.Close(DialogResult.Ok(new GenerationOrder(_patternId, _difficulty, _description)));
+
+    private void Cancel() => Dialog.Cancel();
+}

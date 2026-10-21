@@ -355,7 +355,8 @@ internal sealed partial class ChildProcessCodeRunner(
             message.ConsoleTruncated,
             message.ElapsedMs,
             error,
-            text);
+            text,
+            message.ActualJson);
 
         switch (message.Status)
         {

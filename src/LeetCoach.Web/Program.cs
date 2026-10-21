@@ -16,6 +16,7 @@ builder.Services.AddMudServices(options =>
 builder.Services.AddLeetCoach(builder.Configuration);
 builder.Services.AddSingleton<MarkdownRenderer>();
 builder.Services.AddScoped<ThemeState>();
+builder.Services.AddScoped<GenerationLauncher>();
 
 var app = builder.Build();
 

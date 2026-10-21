@@ -1,0 +1,285 @@
+using System.Globalization;
+using LeetCoach.Core.Judging;
+using LeetCoach.Core.Problems;
+
+namespace LeetCoach.Core.Generation;
+
+/// <summary>What verification measured, for the review screen and the generation log.</summary>
+public sealed record VerificationSummary(
+    int SmallCases,
+    int LargeCases,
+    double SlowestReferenceMs,
+    int TimeLimitMs,
+    int BruteForceTimeouts);
+
+/// <summary>A verified copy of the Problem, or the reasons it failed, phrased so the model can fix them.</summary>
+public sealed record Verification(Problem? Problem, IReadOnlyList<string> Errors, VerificationSummary? Summary)
+{
+    public static Verification Failed(params IEnumerable<string> errors) => new(null, errors.ToList(), null);
+}
+
+/// <summary>
+/// Spec §8.2, step 3, and §7.3: runs a Problem's Reference Solution through the real judge.
+/// <list type="number">
+/// <item>The Reference Solution must compile and pass every small Test Case, which the model wrote independently.</item>
+/// <item>The large-case generators must run; the Reference Solution's outputs become their expected values, and its
+/// slowest case sets the Time Limit (10×, at least 2 s).</item>
+/// <item>The finished Problem is judged exactly as a Submit would judge it, so a checker that rejects the Reference
+/// Solution's own output, or a Time Limit that is too tight, is caught here rather than by the user.</item>
+/// <item>The brute force, a second independent solution, must agree on every small case and exceed the Time Limit
+/// on at least one large case: that cross-checks the expected values and proves the large cases separate the
+/// intended complexity from a naive one.</item>
+/// </list>
+/// </summary>
+public sealed class ProblemVerifier(ICodeRunner runner)
+{
+    public const int MinTimeLimitMs = 2_000;
+    public const int TimeLimitFactor = 10;
+
+    /// <summary>A slower Reference Solution would need a Time Limit over 20 s, which makes Submit tedious.</summary>
+    public const int MaxReferenceMs = 2_000;
+
+    /// <summary>Large cases test speed; a huge expected output would bloat the Catalogue file for no gain.</summary>
+    public const int MaxLargeExpectedChars = 100_000;
+
+    private const int MaxListed = 6;
+    private const int MaxShownChars = 400;
+
+    public async Task<Verification> VerifyAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        var cases = Labelled(problem);
+        var small = cases.Count(c => !c.TestCase.IsLarge);
+        var large = cases.Count - small;
+        if (small == 0)
+        {
+            return Verification.Failed("The problem has no small Test Cases to check the Reference Solution against.");
+        }
+
+        // 1. The Reference Solution against the small cases, computing the large cases' outputs as it goes.
+        progress?.Report($"Running the Reference Solution on {small} small and {large} large test case(s)");
+        var first = await RunAsync(problem, problem.ReferenceSolution, cases, expectLarge: false, DraftValidator.VerificationTimeLimitMs, RunMode.Run, cancellationToken);
+        if (Unfinished(first, RunMode.Run, "referenceSolution") is { } stopped)
+        {
+            return Verification.Failed(stopped);
+        }
+
+        var errors = new List<string>();
+        var computed = new Dictionary<TestCase, string>();
+        foreach (var result in first.Cases)
+        {
+            var labelled = cases[result.Index];
+            if (!labelled.TestCase.IsLarge)
+            {
+                if (result.IsFailure)
+                {
+                    errors.Add(DescribeReferenceFailure(labelled.Label, result));
+                }
+            }
+            else if (result.Verdict == CaseVerdict.Executed && result.ActualJson is { } output)
+            {
+                if (output.Length > MaxLargeExpectedChars)
+                {
+                    errors.Add($"{labelled.Label}: the output is {output.Length:N0} characters long. Large cases test speed, so shape them so the answer stays small (under {MaxLargeExpectedChars:N0} characters), e.g. a count or a single value.");
+                }
+                else
+                {
+                    computed[labelled.TestCase] = output;
+                }
+            }
+            else
+            {
+                errors.Add(DescribeLargeFailure(labelled.Label, result));
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Verification.Failed(Limit(errors));
+        }
+
+        var slowestCase = first.Cases.MaxBy(c => c.ElapsedMs)!;
+        var slowest = slowestCase.ElapsedMs;
+        if (slowest > MaxReferenceMs)
+        {
+            return Verification.Failed(
+                $"The Reference Solution took {Ms(slowest)} on {cases[slowestCase.Index].Label}. Keep every case under {Ms(MaxReferenceMs)} for the intended solution (make the large input smaller), so the Time Limit stays reasonable.");
+        }
+
+        var verified = problem.Clone();
+        verified.TimeLimitMs = TimeLimitFor(slowest);
+        // Clone keeps the list order, so each copy sits at its original's index.
+        for (var i = 0; i < problem.TestCases.Count; i++)
+        {
+            if (computed.TryGetValue(problem.TestCases[i], out var output))
+            {
+                verified.TestCases[i].ExpectedJson = output;
+            }
+        }
+
+        // 2. The finished Problem, judged exactly as a Submit would judge it.
+        progress?.Report($"Judging the Reference Solution as a Submit, with a {Ms(verified.TimeLimitMs)} Time Limit");
+        var verifiedCases = Labelled(verified);
+        var submit = await RunAsync(verified, verified.ReferenceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Submit, cancellationToken);
+        if (Unfinished(submit, RunMode.Submit, "referenceSolution") is { } submitStopped)
+        {
+            return Verification.Failed(submitStopped);
+        }
+
+        if (!submit.AllPassed)
+        {
+            var failure = submit.FirstFailure!;
+            return Verification.Failed(
+                $"Judged as a Submit with the final Time Limit of {Ms(verified.TimeLimitMs)}, the Reference Solution failed {verifiedCases[failure.Index].Label}: {Verdict(failure)}."
+                + (verified.Comparison == ComparisonMode.Checker ? " Check that `checkerCode` accepts every correct answer, including the Reference Solution's." : ""));
+        }
+
+        // 3. The brute force: a second, independent solution.
+        var timeouts = 0;
+        if (!string.IsNullOrWhiteSpace(verified.BruteForceSolution))
+        {
+            progress?.Report("Cross-checking with the brute force");
+            var brute = await RunAsync(verified, verified.BruteForceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, cancellationToken);
+            if (Unfinished(brute, RunMode.Run, "bruteForceSolution") is { } bruteStopped)
+            {
+                return Verification.Failed(bruteStopped);
+            }
+
+            foreach (var result in brute.Cases)
+            {
+                var labelled = verifiedCases[result.Index];
+                if (labelled.TestCase.IsLarge && result.Verdict is CaseVerdict.TimeLimitExceeded or CaseVerdict.MemoryLimitExceeded)
+                {
+                    timeouts++;
+                }
+                else if (result.Verdict == CaseVerdict.WrongAnswer)
+                {
+                    errors.Add(
+                        $"The brute force disagrees on {labelled.Label}: it returned {Shorten(result.ActualDisplay)}, but the expected output is {Shorten(result.ExpectedDisplay)}"
+                        + (labelled.TestCase.IsLarge
+                            ? " (computed by the Reference Solution). One of the two solutions is wrong."
+                            : " (and the Reference Solution agrees with it). Work this case out by hand: fix the expected output if it is wrong, otherwise fix the brute force.")
+                        + $" Input: {Shorten(result.InputDisplay)}");
+                }
+                else if (result.IsFailure && !labelled.TestCase.IsLarge)
+                {
+                    errors.Add($"The brute force failed {labelled.Label}: {Verdict(result)}. It must be correct on every small case.");
+                }
+            }
+
+            if (errors.Count == 0 && timeouts == 0 && large > 0)
+            {
+                var bruteSlowest = brute.Cases.Where(c => verifiedCases[c.Index].TestCase.IsLarge).Select(c => c.ElapsedMs).DefaultIfEmpty(0).Max();
+                errors.Add(
+                    $"The brute force finished every large case within the {Ms(verified.TimeLimitMs)} Time Limit (its slowest took {Ms(bruteSlowest)}), so the large cases don't separate the intended solution from a naive one. "
+                    + "Make the large inputs big enough that the brute force exceeds the limit while the Reference Solution stays fast, or make the brute force the genuinely naive approach.");
+            }
+
+            if (errors.Count > 0)
+            {
+                return Verification.Failed(Limit(errors));
+            }
+        }
+
+        return new Verification(verified, [], new VerificationSummary(small, large, slowest, verified.TimeLimitMs, timeouts));
+    }
+
+    /// <summary>Spec §7.3: 10× the Reference Solution's slowest case, rounded up to 100 ms, and at least 2 s.</summary>
+    public static int TimeLimitFor(double slowestMs) =>
+        Math.Max(MinTimeLimitMs, (int)Math.Ceiling(slowestMs * TimeLimitFactor / 100.0) * 100);
+
+    private sealed record LabelledCase(TestCase TestCase, string Label);
+
+    /// <summary>Visible cases, then hidden ones, each in order: the order Submit uses.</summary>
+    private static List<LabelledCase> Labelled(Problem problem)
+    {
+        var visible = problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).Select((t, i) => new LabelledCase(t, $"Visible test case {i + 1}"));
+        var hidden = problem.TestCases.Where(t => t.IsHidden && !t.IsLarge).OrderBy(t => t.Order).Select((t, i) => new LabelledCase(t, $"Hidden test case {i + 1}"));
+        var large = problem.TestCases.Where(t => t.IsHidden && t.IsLarge).OrderBy(t => t.Order).Select((t, i) => new LabelledCase(t, $"Large test case {i + 1}"));
+
+        // Large cases are hidden, so Submit orders them among the hidden ones by Order.
+        var hiddenAll = hidden.Concat(large).OrderBy(c => c.TestCase.Order);
+        return [.. visible, .. hiddenAll];
+    }
+
+    private Task<RunResult> RunAsync(
+        Problem problem, string code, List<LabelledCase> cases, bool expectLarge, int timeLimitMs, RunMode mode, CancellationToken cancellationToken)
+    {
+        var runCases = cases
+            .Select(c => new RunCase(
+                c.Label,
+                c.TestCase.InputJson,
+                c.TestCase.GeneratorCode,
+                c.TestCase.IsLarge && !expectLarge ? null : c.TestCase.ExpectedJson,
+                c.TestCase.IsHidden,
+                IsCustom: false))
+            .ToList();
+        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode);
+        return runner.RunAsync(request, cancellationToken);
+    }
+
+    /// <summary>Why a run produced no per-case results to look at, or null if it did.</summary>
+    private static string[]? Unfinished(RunResult result, RunMode mode, string field)
+    {
+        switch (result.Status)
+        {
+            case RunStatus.CompileError:
+                return
+                [
+                    $"`{field}` doesn't compile:",
+                    .. result.Diagnostics.Take(MaxListed).Select(d => $"  line {d.Line}, column {d.Column}: {d.Id} {d.Message}"),
+                ];
+            case RunStatus.InternalError:
+                return [$"The judge couldn't run `{field}`: {result.InternalError}"];
+            default:
+                // Run mode always reports every case; anything else means the judge gave up part-way.
+                return result.Cases.Count == 0 || (mode == RunMode.Run && result.Cases.Count != result.TotalCases)
+                    ? [$"The judge stopped part-way through the cases for `{field}`. Try again."]
+                    : null;
+        }
+    }
+
+    private static string DescribeReferenceFailure(string label, CaseResult result) => result.Verdict switch
+    {
+        CaseVerdict.WrongAnswer =>
+            $"{label}: the Reference Solution returned {Shorten(result.ActualDisplay)}, but the expected output is {Shorten(result.ExpectedDisplay)}. "
+            + $"Input: {Shorten(result.InputDisplay)}. Work it out by hand: either the expected output or the solution is wrong.",
+        _ when result.Error?.Type == "InvalidTestData" =>
+            $"{label}: the input doesn't match the signature ({result.Error.Message}).",
+        _ => $"{label}: the Reference Solution failed with {Verdict(result)}. Input: {Shorten(result.InputDisplay)}",
+    };
+
+    private static string DescribeLargeFailure(string label, CaseResult result) => result.Verdict switch
+    {
+        CaseVerdict.TimeLimitExceeded =>
+            $"{label}: the Reference Solution didn't finish within {Ms(DraftValidator.VerificationTimeLimitMs)}. Make the generated input smaller or the solution faster.",
+        _ when result.Error?.Type == "InvalidTestData" =>
+            $"{label}: the generator failed. {result.Error.Message}",
+        _ => $"{label}: the Reference Solution failed with {Verdict(result)}.",
+    };
+
+    private static string Verdict(CaseResult result)
+    {
+        var text = result.Verdict switch
+        {
+            CaseVerdict.WrongAnswer => $"a wrong answer ({Shorten(result.ActualDisplay)} instead of {Shorten(result.ExpectedDisplay)})",
+            CaseVerdict.TimeLimitExceeded => "Time Limit Exceeded",
+            CaseVerdict.MemoryLimitExceeded => "Memory Limit Exceeded",
+            _ => result.Error is { } error
+                ? $"{error.Type}: {error.Message}" + (error.Line is { } line ? $" (line {line})" : "")
+                : result.Message ?? result.Verdict.ToString(),
+        };
+        return text;
+    }
+
+    private static List<string> Limit(List<string> errors) =>
+        errors.Count <= MaxListed ? errors : [.. errors.Take(MaxListed), $"…and {errors.Count - MaxListed} more like these."];
+
+    private static string Shorten(string? text)
+    {
+        var value = (text ?? "(none)").Replace('\n', ' ');
+        return value.Length <= MaxShownChars ? value : string.Concat(value.AsSpan(0, MaxShownChars), "…");
+    }
+
+    private static string Ms(double ms) => ms.ToString("N0", CultureInfo.InvariantCulture) + " ms";
+}

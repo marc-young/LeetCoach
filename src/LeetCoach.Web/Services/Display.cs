@@ -4,6 +4,7 @@ using LeetCoach.Core.Attempts;
 using LeetCoach.Core.Judging;
 using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
+using LeetCoach.Infrastructure.Generation;
 using MudBlazor;
 
 namespace LeetCoach.Web.Services;
@@ -127,6 +128,39 @@ public static class Display
         PlanItemState.AwaitingOutcome => "Passed · choose how it went",
         PlanItemState.Done => "Done",
         _ => state.ToString(),
+    };
+
+    public static string JobIcon(GenerationJobState state) => state switch
+    {
+        GenerationJobState.Succeeded => Icons.Material.Filled.CheckCircle,
+        GenerationJobState.Failed => Icons.Material.Filled.Error,
+        GenerationJobState.Cancelled => Icons.Material.Filled.Cancel,
+        _ => Icons.Material.Filled.HourglassTop,
+    };
+
+    public static Color JobColor(GenerationJobState state) => state switch
+    {
+        GenerationJobState.Succeeded => Color.Success,
+        GenerationJobState.Failed => Color.Error,
+        _ => Color.Default,
+    };
+
+    public static string Comparison(ComparisonMode mode) => mode switch
+    {
+        ComparisonMode.Exact => "Exact match",
+        ComparisonMode.Unordered => "Any order",
+        ComparisonMode.UnorderedDeep => "Any order, inside and out",
+        ComparisonMode.Tolerance => "Numbers within 1e-5",
+        ComparisonMode.Checker => "Checked by the problem's checker",
+        _ => mode.ToString(),
+    };
+
+    public static string ProblemStatus(ProblemStatus status) => status switch
+    {
+        Core.Problems.ProblemStatus.Draft => "Draft",
+        Core.Problems.ProblemStatus.Accepted => "In the Catalogue",
+        Core.Problems.ProblemStatus.Rejected => "Rejected",
+        _ => status.ToString(),
     };
 
     /// <summary>A Problem's Expected Time, e.g. "~25 min".</summary>

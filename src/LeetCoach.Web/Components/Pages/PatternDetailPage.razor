@@ -1,5 +1,6 @@
 @page "/patterns/{Slug}"
 @inject PlannerService Planner
+@inject GenerationLauncher Launcher
 @inject ILogger<PatternDetailPage> Logger
 
 <PageTitle>@(_detail?.Status.Pattern.Name ?? "Pattern") · LeetCoach</PageTitle>
@@ -132,7 +133,20 @@
             </MudTable>
         }
 
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Problems</MudText>
+        <div class="side-heading mb-2">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Problems</MudText>
+            <MudSpacer />
+            @if (Launcher.UnavailableReason is { } unavailable)
+            {
+                <MudTooltip Text="@unavailable">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="true">Generate a problem</MudButton>
+                </MudTooltip>
+            }
+            else
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome" OnClick="GenerateAsync">Generate a problem</MudButton>
+            }
+        </div>
         @if (_detail.Problems.Count == 0)
         {
             <MudAlert Severity="Severity.Info">No problems are linked to this pattern yet.</MudAlert>
@@ -169,6 +183,19 @@
 
     [Parameter]
     public string Slug { get; set; } = "";
+
+    private async Task GenerateAsync()
+    {
+        if (_detail is null)
+        {
+            return;
+        }
+
+        // Easy for a Pattern not yet started, as the plan prefers when introducing one (spec §5.6).
+        var status = _detail.Status;
+        var patterns = _detail.Snapshot.Patterns.Select(p => p.Pattern).ToList();
+        await Launcher.AskAndStartAsync(patterns, status.Pattern.Id, status.IsStarted ? Difficulty.Medium : Difficulty.Easy);
+    }
 
     protected override async Task OnParametersSetAsync()
     {

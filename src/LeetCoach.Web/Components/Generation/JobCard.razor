@@ -1,0 +1,87 @@
+@* One background generation: what it's doing now, its log, and how it ended. *@
+@using LeetCoach.Infrastructure.Generation
+
+<MudPaper Class="@($"job-card pa-4 mb-3 {Job.State.ToString().ToLowerInvariant()}")" Elevation="1">
+    <div class="job-head">
+        @if (Job.State == GenerationJobState.Running)
+        {
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudIcon Icon="@Display.JobIcon(Job.State)" Color="Display.JobColor(Job.State)" />
+        }
+        <div class="job-title">
+            <MudText Typo="Typo.subtitle1">
+                @(Job.ProblemTitle ?? $"{Job.Order.Difficulty} {Job.PatternName} problem")
+            </MudText>
+            <MudText Typo="Typo.caption" Class="muted">
+                @Job.PatternName · @Job.Order.Difficulty · started @Display.LocalTime(Job.StartedAt)@(Job.FinishedAt is { } finished ? $" · took {Display.Duration(finished - Job.StartedAt)}" : "")
+            </MudText>
+        </div>
+        <MudSpacer />
+        @switch (Job.State)
+        {
+            case GenerationJobState.Running:
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => OnCancel.InvokeAsync(Job.Id)">Cancel</MudButton>
+                break;
+            case GenerationJobState.Succeeded:
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Href="@($"/drafts/{Job.ProblemSlug}")">Review draft</MudButton>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Dismiss" OnClick="() => OnDismiss.InvokeAsync(Job.Id)" />
+                break;
+            default:
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Dismiss" OnClick="() => OnDismiss.InvokeAsync(Job.Id)" />
+                break;
+        }
+    </div>
+
+    @if (Job.State == GenerationJobState.Running)
+    {
+        <MudText Typo="Typo.body2" Class="mt-2">@Job.Stage…</MudText>
+    }
+
+    @if (Job.Error is { } error && Job.State != GenerationJobState.Cancelled)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">
+            <MudText Typo="Typo.body2">@error</MudText>
+            @if (Job.Details.Count > 0)
+            {
+                <ul class="job-details">
+                    @foreach (var detail in Job.Details)
+                    {
+                        <li>@detail</li>
+                    }
+                </ul>
+            }
+        </MudAlert>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Job.Order.Description))
+    {
+        <MudText Typo="Typo.caption" Class="muted d-block mt-2">Asked for: “@Job.Order.Description”</MudText>
+    }
+
+    @if (Job.Log.Count > 0)
+    {
+        <details class="job-log mt-2" open="@(Job.State == GenerationJobState.Failed)">
+            <summary><MudText Typo="Typo.caption" Class="muted" HtmlTag="span">Steps (@Job.Log.Count)</MudText></summary>
+            <ol>
+                @foreach (var entry in Job.Log)
+                {
+                    <li><span class="muted">@entry.At.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.CurrentCulture)</span> @entry.Message</li>
+                }
+            </ol>
+        </details>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired]
+    public GenerationJob Job { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<Guid> OnCancel { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnDismiss { get; set; }
+}

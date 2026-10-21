@@ -26,6 +26,12 @@ public sealed class Problem
 
     public required string ReferenceSolution { get; set; }
 
+    /// <summary>
+    /// A correct but asymptotically slower solution. Verification checks that it agrees with the Reference Solution
+    /// on every small Test Case and exceeds the Time Limit on a large one, so the large cases really separate the two.
+    /// </summary>
+    public string? BruteForceSolution { get; set; }
+
     public int TimeLimitMs { get; set; }
 
     public string? SimilarLeetCodeUrl { get; set; }
@@ -37,6 +43,9 @@ public sealed class Problem
     public ProblemSource Source { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>When a Draft was accepted or rejected.</summary>
+    public DateTime? ReviewedAt { get; set; }
 
     public List<ProblemPattern> Patterns { get; set; } = [];
 
@@ -55,6 +64,42 @@ public sealed class Problem
     /// <summary>The Pattern an Attempt targets when the Problem is opened outside the Daily Plan.</summary>
     public int? DefaultTargetPatternId =>
         Patterns.Count == 0 ? null : Patterns.MinBy(p => p.Position)!.PatternId;
+
+    /// <summary>A deep copy, so a Problem can be edited or verified without changing the original.</summary>
+    public Problem Clone() => new()
+    {
+        Id = Id,
+        Slug = Slug,
+        Title = Title,
+        Difficulty = Difficulty,
+        ExpectedMinutes = ExpectedMinutes,
+        StatementMarkdown = StatementMarkdown,
+        Signature = Signature,
+        Comparison = Comparison,
+        CheckerCode = CheckerCode,
+        ReferenceSolution = ReferenceSolution,
+        BruteForceSolution = BruteForceSolution,
+        TimeLimitMs = TimeLimitMs,
+        SimilarLeetCodeUrl = SimilarLeetCodeUrl,
+        Status = Status,
+        RejectionReason = RejectionReason,
+        Source = Source,
+        CreatedAt = CreatedAt,
+        ReviewedAt = ReviewedAt,
+        Patterns = Patterns.Select(p => new ProblemPattern { ProblemId = p.ProblemId, PatternId = p.PatternId, Position = p.Position, Pattern = p.Pattern }).ToList(),
+        TestCases = TestCases.Select(t => new TestCase
+        {
+            Id = t.Id,
+            ProblemId = t.ProblemId,
+            Order = t.Order,
+            InputJson = t.InputJson,
+            ExpectedJson = t.ExpectedJson,
+            IsHidden = t.IsHidden,
+            IsLarge = t.IsLarge,
+            GeneratorCode = t.GeneratorCode,
+        }).ToList(),
+        Hints = Hints.Select(h => new Hint { Id = h.Id, ProblemId = h.ProblemId, Order = h.Order, Text = h.Text }).ToList(),
+    };
 }
 
 /// <summary>Links a Problem to one of its Patterns. <see cref="Position"/> 0 is the first linked Pattern.</summary>

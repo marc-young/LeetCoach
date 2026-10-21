@@ -1,0 +1,24 @@
+@* Rejecting a Draft needs a reason; later drafts for the same Pattern are told about it (spec §8.3). *@
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_reason" Label="Why reject it?" Variant="Variant.Outlined" Lines="3" AutoFocus="true" Immediate="true"
+                      MaxLength="DraftReviewService.MaxReasonLength" Counter="DraftReviewService.MaxReasonLength"
+                      HelperText="E.g. “a copy of Two Sum”, “the story hides the real question”, “too easy for Medium”. The next drafts for this pattern see it." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@((_reason?.Trim().Length ?? 0) < DraftReviewService.MinReasonLength)" OnClick="Reject">Reject</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string? _reason;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    private void Reject() => Dialog.Close(DialogResult.Ok(_reason ?? ""));
+
+    private void Cancel() => Dialog.Cancel();
+}

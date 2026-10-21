@@ -1,5 +1,7 @@
+using LeetCoach.Core.Generation;
 using LeetCoach.Core.Workspace;
 using LeetCoach.Infrastructure.Catalogue;
+using LeetCoach.Infrastructure.Generation;
 using LeetCoach.Infrastructure.Judging;
 using LeetCoach.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -32,8 +34,7 @@ public static partial class LeetCoachStartup
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
         }
 
-        var configuration = services.GetRequiredService<IConfiguration>();
-        var cataloguePath = configuration["Catalogue:Path"] ?? Path.Combine(AppContext.BaseDirectory, "data", "catalogue.json");
+        var cataloguePath = services.GetRequiredService<CatalogueLocations>().ImportPath;
         var report = await services.GetRequiredService<CatalogueImporter>().ImportAsync(cataloguePath, cancellationToken);
         services.GetRequiredService<StartupStatus>().Catalogue = report;
         LogCatalogue(logger, report.PatternsAdded, report.ProblemsAdded, report.Errors.Count);
@@ -44,6 +45,31 @@ public static partial class LeetCoachStartup
 
     public static string DefaultDatabasePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LeetCoach", "leetcoach.db");
+
+    /// <summary>
+    /// The app reads the copy of the Catalogue in its build output, but an export should land in the repository's
+    /// <c>data/catalogue.json</c>, where git sees it. Configuration can name either path.
+    /// </summary>
+    public static CatalogueLocations ResolveCatalogueLocations(IConfiguration configuration)
+    {
+        var import = configuration["Catalogue:Path"] ?? Path.Combine(AppContext.BaseDirectory, "data", "catalogue.json");
+        var export = configuration["Catalogue:ExportPath"] ?? RepositoryCatalogue() ?? import;
+        return new CatalogueLocations(import, export);
+    }
+
+    private static string? RepositoryCatalogue()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "data", "catalogue.json");
+            if (File.Exists(Path.Combine(directory.FullName, "LeetCoach.slnx")) && File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Catalogue loaded: {Patterns} new Pattern(s), {Problems} new Problem(s), {Errors} skipped")]
     private static partial void LogCatalogue(ILogger logger, int patterns, int problems, int errors);
@@ -67,12 +93,30 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAttemptStore, EfAttemptStore>();
         services.AddSingleton<Core.Planning.IPatternStore, EfPatternStore>();
         services.AddSingleton<Core.Planning.ISettingsStore, EfSettingsStore>();
+        services.AddSingleton<IDraftStore, EfDraftStore>();
+        services.AddSingleton(LeetCoachStartup.ResolveCatalogueLocations(configuration));
         services.AddSingleton<CatalogueImporter>();
+        services.AddSingleton<CatalogueExporter>();
         services.AddSingleton<StartupStatus>();
 
         services.Configure<RunnerOptions>(configuration.GetSection(RunnerOptions.Section));
         services.AddSingleton<SolutionCompiler>();
         services.AddSingleton<Core.Judging.ICodeRunner, ChildProcessCodeRunner>();
+
+        services.Configure<GenerationOptions>(configuration.GetSection(GenerationOptions.Section));
+        services.PostConfigure<GenerationOptions>(options =>
+        {
+            // User Secrets (Anthropic:ApiKey) win; a published build uses the conventional environment variable.
+            if (string.IsNullOrWhiteSpace(options.ApiKey))
+            {
+                options.ApiKey = configuration["ANTHROPIC_API_KEY"];
+            }
+        });
+        services.AddSingleton<IProblemGenerator, ClaudeProblemGenerator>();
+        services.AddSingleton<ProblemVerifier>();
+        services.AddSingleton<GenerationService>();
+        services.AddSingleton<GenerationJobs>();
+        services.AddSingleton<DraftReviewService>();
 
         services.AddScoped<WorkspaceService>();
         services.AddScoped<Core.Planning.PlannerService>();

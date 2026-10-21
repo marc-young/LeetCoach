@@ -43,8 +43,12 @@ public sealed record CaseResult(
     bool ConsoleTruncated,
     double ElapsedMs,
     RuntimeErrorInfo? Error,
-    string? Message)
+    string? Message,
+    string? ActualJson = null)
 {
+    // ActualJson is the complete output, where ActualDisplay may be truncated for the screen. Verification
+    // uses it to store a large case's expected output, computed by the Reference Solution (spec §8.2).
+
     public bool IsFailure => Verdict is not (CaseVerdict.Passed or CaseVerdict.Executed);
 }
 

@@ -217,12 +217,21 @@ public static class HarnessHost
 
         var message = Result(testCase, CaseStatuses.Ok, elapsed);
         message.ActualJson = actualJson;
-        if (checker is not null)
+        // No expected output means there's nothing to check against: verification is computing it (spec §8.2).
+        if (checker is not null && testCase.ExpectedJson is not null)
         {
-            using var input = JsonDocument.Parse(inputJson ?? "[]");
-            using var expected = JsonDocument.Parse(testCase.ExpectedJson ?? "null");
-            using var actual = JsonDocument.Parse(actualJson);
-            message.CheckerPassed = (bool)checker.Invoke(null, [input.RootElement, expected.RootElement, actual.RootElement])!;
+            try
+            {
+                using var input = JsonDocument.Parse(inputJson ?? "[]");
+                using var expected = JsonDocument.Parse(testCase.ExpectedJson);
+                using var actual = JsonDocument.Parse(actualJson);
+                message.CheckerPassed = checker.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [input.RootElement, expected.RootElement, actual.RootElement], CultureInfo.InvariantCulture) is true;
+            }
+            catch (Exception ex)
+            {
+                // The Problem's checker is at fault, not the solution; say so rather than ending the run.
+                return Result(testCase, CaseStatuses.Exception, elapsed, errorType: "CheckerError", errorMessage: $"This problem's checker failed: {ex.GetType().Name}: {ex.Message}");
+            }
         }
 
         return message;

@@ -32,6 +32,10 @@ _Avoid_: Run all, judge
 A known-correct solution stored with a Problem, used to verify that the Problem's Test Cases are correct. Revealing it during an Attempt ends that Attempt as Failed.
 _Avoid_: Answer, model solution
 
+**Brute Force**:
+An obviously correct but deliberately slow solution stored with a Problem. Verification checks that it agrees with every small Test Case and exceeds the Time Limit on a large one, which cross-checks the expected outputs and proves the large cases need the intended technique. Never shown while practising.
+_Avoid_: Naive solution, slow solution
+
 **Draft Problem**:
 A generated Problem whose Reference Solution has passed all its Test Cases but that hasn't been accepted by hand yet. Never offered for a Review.
 _Avoid_: Pending problem, candidate

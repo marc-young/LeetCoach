@@ -1,4 +1,3 @@
-using System.Text;
 using LeetCoach.Core.Common;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
@@ -193,41 +192,8 @@ public sealed class PlannerService(
     }
 
     /// <summary>A URL-friendly slug from a name, unique among every Pattern (merged ones keep theirs).</summary>
-    public static string UniqueSlug(string name, IReadOnlyList<Pattern> existing)
-    {
-        var builder = new StringBuilder();
-        foreach (var c in name.Trim().ToLowerInvariant())
-        {
-            if (char.IsAsciiLetterOrDigit(c))
-            {
-                builder.Append(c);
-            }
-            else if (builder.Length > 0 && builder[^1] != '-')
-            {
-                builder.Append('-');
-            }
-        }
-
-        var slug = builder.ToString().Trim('-');
-        if (slug.Length == 0)
-        {
-            slug = "pattern";
-        }
-
-        if (slug.Length > 50)
-        {
-            slug = slug[..50].Trim('-');
-        }
-
-        var taken = existing.Select(p => p.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var candidate = slug;
-        for (var n = 2; taken.Contains(candidate); n++)
-        {
-            candidate = $"{slug}-{n}";
-        }
-
-        return candidate;
-    }
+    public static string UniqueSlug(string name, IReadOnlyList<Pattern> existing) =>
+        Slugs.Unique(Slugs.From(name, "pattern"), existing.Select(p => p.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase));
 
     private static string? CheckDetails(IReadOnlyList<Pattern> all, int? id, string? name, string? description)
     {
