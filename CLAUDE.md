@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+LeetCoach is a single-user, localhost coding-interview planner and C# workspace. Read these before changing behaviour:
+
+- `docs/spec.md`: the v1 spec. Code comments cite it by section (e.g. "spec §8.2"), and §11 records decisions made while building each slice.
+- `CONTEXT.md`: the domain vocabulary. Use its terms (Pattern, Problem, Attempt, Outcome, Review, Draft Problem, Catalogue, …) and avoid the listed synonyms in code, UI text and docs.
+- `docs/adr/`: decisions that look like mistakes but are deliberate. Don't undo them without a new ADR.
+
+## Commands
+
+.NET 10 SDK (pinned in `global.json`). Tests use xUnit v3 on Microsoft.Testing.Platform.
+
+```sh
+dotnet build                                   # warnings are errors (Directory.Build.props)
+dotnet run --project src/LeetCoach.Web         # the app; data in %LOCALAPPDATA%\LeetCoach\leetcoach.db
+dotnet test                                    # all tests
+dotnet test --project tests/LeetCoach.Core.Tests
+dotnet test --project tests/LeetCoach.Infrastructure.Tests --filter-class "*CatalogueTests"
+dotnet test --project tests/LeetCoach.Core.Tests --filter-method "*SomeTestName*"
+
+dotnet tool restore                            # dotnet-ef, pinned in dotnet-tools.json
+dotnet ef migrations add <Name> --project src/LeetCoach.Infrastructure
+```
+
+- Migrations live in `src/LeetCoach.Infrastructure/Persistence/Migrations` and are applied automatically at startup (`LeetCoachStartup.InitializeAsync`). `DesignTimeDbContextFactory` lets `dotnet ef` build the model without the web app. `MigrationTests` guards that the model and migrations agree.
+- Windows Smart App Control blocks freshly built unsigned DLLs, so the app and tests fail to start with it on (ADR 0007).
+- Generation needs `Anthropic:ApiKey` in user secrets for `src/LeetCoach.Web` (or `ANTHROPIC_API_KEY`). Without it, generation is switched off and everything else works. Tests never call the real API.
+- Package versions are managed centrally in `Directory.Packages.props`; `PackageReference`s carry no version.
+
+## Architecture
+
+| Project | Role |
+| --- | --- |
+| `LeetCoach.Core` | Domain model, rules and services. No framework dependencies; defines the store interfaces (`*/Stores.cs`), `ICodeRunner`, `IProblemGenerator` and `IClock`. |
+| `LeetCoach.Infrastructure` | EF Core/SQLite stores, the Roslyn compiler and out-of-process runner, the Claude generator, Catalogue import/export, DI wiring (`LeetCoachStartup.AddLeetCoach`). |
+| `LeetCoach.Harness` | The executable the runner spawns to execute a solution. |
+| `LeetCoach.Web` | Blazor Interactive Server UI (MudBlazor, Monaco). |
+
+Cross-cutting ideas that need several files to see:
+
+- **No HTTP API** (ADR 0002). Razor components call Core services (`WorkspaceService`, `PlannerService`, `GenerationService`, `DraftReviewService`) directly. User-triggered operations return `OperationResult<T>` instead of throwing.
+- **Patterns are scheduled, not Problems** (ADR 0003). A due Review is satisfied by an Attempt at any Problem linked to the Pattern. Only the Target Pattern gets full credit.
+- **Attempts are the only source of truth** (ADR 0004). FSRS-6 state (`Scheduling/Fsrs.cs`, `PatternSchedule`) is derived by replaying Attempts through a pure scheduler. Never store or edit scheduling state directly. Merging Patterns re-points Attempts and schedules follow by replay.
+- **Time** goes through `IClock` (`Today()` uses the user's time zone). Planner tests simulate days with a faked clock (`PlannerScenario`, `TestDoubles`).
+- **Judge pipeline**: `SolutionCompiler` (Roslyn, deliberately `OptimizationLevel.Debug` for exact error lines, ADR 0007) → `ChildProcessCodeRunner` spawns `dotnet exec LeetCoach.Harness.dll` inside a Windows Job Object. The harness loads the solution from memory with `Assembly.Load(bytes, pdb)`, never from a DLL on disk. It talks JSON over stdin/stdout (`Harness/Protocol.cs`), with every result line prefixed by a nonce so a solution's own output can't be mistaken for a result. Runs are serialised by a semaphore so timings stay meaningful. This is **not a security sandbox** (ADR 0006).
+- **Generation pipeline** (`Core/Generation`, spec §8.2): `IProblemGenerator` (Claude in Infrastructure) drafts → `DraftValidator` → `ProblemVerifier` runs the Reference Solution on every Test Case, computes large-case outputs and the Time Limit, and checks the Brute Force fails only on a large case → failures go back to Claude for repair (at most twice) → stored as a Draft Problem until accepted in the Drafts UI. Background jobs run in `GenerationJobs`.
+- **Catalogue** (`data/catalogue.json`, copied to the build output): imported at startup idempotently. It inserts missing slugs and never touches existing rows, so the user's edits survive. Editing an existing entry in the JSON won't update an existing database. Export writes back to the repo's `data/catalogue.json`. `CatalogueTests` runs every Catalogue Problem's Reference Solution and Brute Force through the real judge, so a new or edited Problem must pass verification.
+- Problem content is original. A Problem may link a similar LeetCode problem but never copies its text (ADR 0005).
+
+## Tests
+
+- `LeetCoach.Core.Tests`: pure domain tests with in-memory test doubles. FSRS is checked against py-fsrs reference vectors.
+- `LeetCoach.Infrastructure.Tests`: use the real judge and migrated in-memory SQLite (`Support.cs`: `TestDatabase`, `Repo.Root`). Parallelisation is off for the assembly because runs are timed. Generation tests substitute fixed drafts for Claude, and the Claude client is tested against a fake HTTP endpoint.
+
+## Conventions
+
+- Analyzers at `latest-recommended` with warnings as errors. CA1515 and CA1707 are suppressed. Use `[LoggerMessage]` source-generated logging, as elsewhere.
+- Code comments explain *why* and cite spec sections or ADRs. Match that style.
+- `docs/future-features.md` holds unscheduled ideas. A feature moves into `spec.md` once it is designed.
