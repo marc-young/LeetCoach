@@ -383,3 +383,18 @@ Questions to settle when v2 is designed:
 - **Planning**: does the Daily Plan mix Problem Sets, or does the user choose which ones are active, with a share of the day's Problems for each?
 - **Workspace fit**: LINQ problems may call for more than a single `Solution` method, e.g. provided record types or seed collections. They may also need new comparison modes, or rules about *how* the answer is written (e.g. "must use query syntax", "no loops").
 - **Generation**: prompts and the verification rules become specific to each Problem Set.
+
+### Pausing an Attempt
+
+v1 measures an Attempt's time from its start to its end (§6.6), so an interruption counts as time spent solving. v2 lets the user **pause** an open Attempt:
+
+- The Attempt's timer stops, and paused time doesn't count towards its time spent.
+- The Problem is hidden: the statement, code, Test Cases and results are covered, so the user can't keep reading or thinking about it while the clock is stopped.
+- Nothing else in the app can be used until the user resumes. The only action is **Resume**, which shows the Problem again and restarts the timer.
+
+Questions to settle when v2 is designed:
+
+- **Storage**: time spent can no longer be `EndedAt - StartedAt`. The Attempt needs its pauses, or its paused total, recorded. Under ADR 0004 those are part of the Attempt, not cached state.
+- **Abandonment**: does a paused Attempt still close as Failed after 24 hours without activity, or does a pause stop that clock too? Should a pause have a maximum length?
+- **Scope of the lock**: whether "nothing else" means every page and every open tab, or only the workspace. The lock has to survive a page reload and a restart of the app.
+- **Outcome**: whether a pause should count against Clean ("recognised the Pattern quickly"), since the user could research the Problem elsewhere while paused.
