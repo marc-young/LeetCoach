@@ -51,7 +51,7 @@ internal sealed class PlannerScenario
             Summary(SnackRun, "snack-run", Difficulty.Medium, SlidingWindow, HashMap),
         ]);
 
-        var workspace = new WorkspaceService(Problems, Attempts, new UnusedRunner(), Clock);
+        var workspace = new WorkspaceService(Problems, Attempts, new UnusedRunner(), Clock, new PauseBroadcast());
         Planner = new PlannerService(Patterns, Problems, Attempts, Settings, workspace, Clock);
     }
 

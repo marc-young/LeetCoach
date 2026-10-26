@@ -5,6 +5,11 @@
         <MudText Typo="Typo.h6"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-2" Style="vertical-align: middle" />Accepted. How did it go?</MudText>
     </TitleContent>
     <DialogContent>
+        @if (TimeSummary is { } summary)
+        {
+            <MudText Typo="Typo.body2" Class="muted mb-3">@summary</MudText>
+        }
+
         @if (HintUsed)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">You revealed a hint, so this attempt counts as <b>Hinted</b>.</MudAlert>
@@ -43,6 +48,28 @@
 
     [Parameter]
     public bool HintUsed { get; set; }
+
+    /// <summary>Time spent solving, not counting pauses.</summary>
+    [Parameter]
+    public TimeSpan? TimeSpent { get; set; }
+
+    [Parameter]
+    public int? ExpectedMinutes { get; set; }
+
+    [Parameter]
+    public int PauseCount { get; set; }
+
+    // Pauses don't cap the Outcome, but the numbers help choose between Struggled and Clean honestly.
+    private string? TimeSummary => TimeSpent is not { } spent
+        ? null
+        : $"Solved in {Display.Duration(spent)}"
+          + (ExpectedMinutes is { } minutes ? $" (expected {Display.ExpectedTime(minutes)})" : "")
+          + PauseCount switch
+          {
+              0 => ".",
+              1 => ", not counting 1 pause.",
+              _ => $", not counting {PauseCount} pauses.",
+          };
 
     private void Save() => Dialog.Close(DialogResult.Ok(new Choice(HintUsed ? null : _choice, _notes)));
 

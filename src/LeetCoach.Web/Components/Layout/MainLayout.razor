@@ -3,9 +3,13 @@
 @inject IJSRuntime JS
 
 <MudThemeProvider @ref="_themeProvider" IsDarkMode="ThemeState.IsDark" Theme="_theme" />
+@* Outside the gate, so a message (e.g. why Resume failed) still shows over the lock screen. *@
+<MudSnackbarProvider />
+
+@* Everything else is inside it, so a paused Attempt locks dialogs and popovers as well as the pages. *@
+<PauseGate>
 <MudPopoverProvider />
 <MudDialogProvider CloseOnEscapeKey="true" />
-<MudSnackbarProvider />
 
 <MudLayout>
     <MudAppBar Elevation="0" Dense="true">
@@ -51,6 +55,7 @@
         </ErrorBoundary>
     </MudMainContent>
 </MudLayout>
+</PauseGate>
 
 @code {
     private readonly MudTheme _theme = new()

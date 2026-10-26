@@ -1,16 +1,28 @@
 @implements IDisposable
-@* A ticking "time spent" display for an open Attempt. *@
+@* A ticking "time spent" display for an open Attempt. It stands still while the Attempt is paused. *@
 
-<span class="elapsed-time" title="Time since this attempt started">@Display.Duration(DateTime.UtcNow - Since)</span>
+<span class="elapsed-time" title="Time spent on this attempt, not counting pauses">@Display.Duration(Attempt.ActiveTime(DateTime.UtcNow))</span>
 
 @code {
     private Timer? _timer;
 
-    [Parameter]
-    public DateTime Since { get; set; }
+    [Parameter, EditorRequired]
+    public Attempt Attempt { get; set; } = default!;
 
     protected override void OnInitialized() =>
-        _timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _timer = new Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
+    private async Task TickAsync()
+    {
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // The circuit closed while the timer was firing.
+        }
+    }
 
     public void Dispose() => _timer?.Dispose();
 }

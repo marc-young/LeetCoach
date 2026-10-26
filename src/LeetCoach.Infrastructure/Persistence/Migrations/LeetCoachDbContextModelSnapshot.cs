@@ -51,6 +51,10 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.Property<string>("Outcome")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Pauses")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ProblemId")
                         .HasColumnType("INTEGER");
 

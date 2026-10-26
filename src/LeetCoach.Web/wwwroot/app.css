@@ -60,6 +60,49 @@ code, pre {
     font-family: var(--lc-mono);
 }
 
+/*
+ * A paused Attempt hides the whole app (PauseGate). The screen is opaque and sits above MudBlazor's dialogs (1400)
+ * but below its snackbars (1500), so even something inside the gate that sets its own visibility stays covered.
+ */
+.pause-gate.locked {
+    visibility: hidden;
+}
+
+.pause-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 1450;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: var(--mud-palette-background);
+    overflow-y: auto;
+}
+
+.pause-card {
+    width: 100%;
+    max-width: 460px;
+    text-align: center;
+}
+
+.pause-stats {
+    display: flex;
+    justify-content: center;
+    gap: 48px;
+}
+
+.pause-stat-value {
+    font-family: var(--lc-mono);
+    font-size: 28px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pause-stat-label {
+    font-size: 12px;
+    opacity: 0.7;
+}
+
 /* The workspace: statement on the left, editor and results on the right. */
 .workspace {
     display: grid;

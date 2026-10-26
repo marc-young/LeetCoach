@@ -159,7 +159,7 @@ public sealed class GenerationPipelineTests
         var pattern = await world.PatternAsync("sliding-window");
         var stored = (await world.Service(new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun())))
             .GenerateAsync(new GenerationOrder(pattern.Id, Difficulty.Easy, null), null, Token)).Problem!;
-        var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock);
+        var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock, new PauseBroadcast());
 
         var refused = await workspace.StartAttemptAsync((await world.Problems.GetBySlugAsync(stored.Slug, Token))!, null, "code", Token);
         await world.Review().AcceptAsync(stored.Id, Token);
@@ -174,7 +174,7 @@ public sealed class GenerationPipelineTests
         // Room to introduce every practicable Pattern today.
         var settings = new Settings { ProblemsPerDay = Settings.MaxProblemsPerDay, NewPatternsPerDay = Settings.MaxNewPatternsPerDay };
         await world.Settings.SaveAsync(settings, Token);
-        var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock);
+        var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock, new PauseBroadcast());
         return new PlannerService(world.Patterns, world.Problems, world.Attempts, world.Settings, workspace, world.Clock);
     }
 

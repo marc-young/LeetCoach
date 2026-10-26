@@ -151,7 +151,7 @@ public sealed class PlannerStoreTests
         var attempts = new EfAttemptStore(database.Contexts);
         var problems = new EfProblemStore(database.Contexts);
         using var runner = Runner.Create();
-        var workspace = new Core.Workspace.WorkspaceService(problems, attempts, runner, clock);
+        var workspace = new Core.Workspace.WorkspaceService(problems, attempts, runner, clock, new Core.Workspace.PauseBroadcast());
         var planner = new PlannerService(new EfPatternStore(database.Contexts), problems, attempts, new EfSettingsStore(database.Contexts), workspace, clock);
 
         var snapshot = await planner.GetSnapshotAsync(Token);

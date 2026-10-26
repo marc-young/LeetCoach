@@ -1,0 +1,221 @@
+@implements IDisposable
+@inject WorkspaceService Workspace
+@inject PauseBroadcast Broadcast
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject ILogger<PauseGate> Logger
+@*
+    Locks the whole app while an Attempt is paused (spec §12, pausing). The app stays rendered underneath, so the
+    editor, its undo history and the last results are all still there on Resume, but it is hidden and inert: nothing
+    in it can be seen, clicked, focused or typed into. The lock is read from the database, so it holds in every tab,
+    after a reload and after a restart; PauseBroadcast only says when to look again.
+*@
+
+<div class="@(_paused is null ? "pause-gate" : "pause-gate locked")" inert="@(_paused is not null)">
+    @ChildContent
+</div>
+
+@if (_paused is { } paused)
+{
+    var now = DateTime.UtcNow;
+    var attempt = paused.Attempt;
+    <PageTitle>Paused · LeetCoach</PageTitle>
+    <div class="pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <MudPaper Class="pause-card pa-8" Elevation="3">
+            <MudIcon Icon="@Icons.Material.Filled.PauseCircle" Color="Color.Primary" Style="font-size: 64px" />
+            <MudText Typo="Typo.h4" HtmlTag="h1" id="pause-title" Class="mt-2">Paused</MudText>
+            <MudText Typo="Typo.body1" Class="muted mb-6">@paused.Title</MudText>
+
+            <div class="pause-stats mb-6">
+                <div>
+                    <div class="pause-stat-value">@Display.Duration(attempt.ActiveTime(now))</div>
+                    <div class="pause-stat-label">time spent@(paused.ExpectedMinutes is { } minutes ? $" (expected {Display.ExpectedTime(minutes)})" : "")</div>
+                </div>
+                <div>
+                    <div class="pause-stat-value">@Display.Duration(attempt.PausedAt is { } since ? now - since : TimeSpan.Zero)</div>
+                    <div class="pause-stat-label">paused for</div>
+                </div>
+            </div>
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" StartIcon="@Icons.Material.Filled.PlayArrow"
+                       OnClick="ResumeAsync" Disabled="@(_resuming || !RendererInfo.IsInteractive)" FullWidth="true">
+                Resume
+            </MudButton>
+
+            <MudText Typo="Typo.body2" Class="muted mt-6">
+                The problem is hidden and the clock is stopped. Everything else waits until you resume.
+            </MudText>
+            <MudText Typo="Typo.caption" Class="muted d-block mt-2">
+                A pause longer than 24 hours ends the attempt as Failed, at @Display.LocalTime(attempt.LastActivityAt + Attempt.AbandonAfter).
+            </MudText>
+        </MudPaper>
+    </div>
+}
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private Timer? _ticker;
+    private PausedAttempt? _paused;
+    private bool _resuming;
+    private bool _disposed;
+
+    // Each look at the database gets a number, so a slow early answer can't overwrite a later one.
+    private int _lookups;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Broadcast.Changed += OnPauseChanged;
+        await RefreshAsync();
+    }
+
+    private void OnPauseChanged() => _ = RefreshFromElsewhereAsync();
+
+    private async Task RefreshFromElsewhereAsync()
+    {
+        try
+        {
+            await InvokeAsync(RefreshAsync);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // This tab's circuit closed between the change and the call.
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var lookup = ++_lookups;
+        PausedAttempt? paused;
+        try
+        {
+            paused = await Workspace.GetPausedAttemptAsync(_lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // Keep whatever was showing: a failed look must neither lock nor unlock the app.
+            Logger.LogError(ex, "Couldn't check whether an attempt is paused");
+            return;
+        }
+
+        if (lookup != _lookups || _disposed)
+        {
+            return;
+        }
+
+        _paused = paused;
+        SetTicking(paused is not null);
+        StateHasChanged();
+    }
+
+    /// <summary>While locked, redraw every second so the paused time counts up, and notice when the pause runs out.</summary>
+    private void SetTicking(bool ticking)
+    {
+        if (ticking && _ticker is null)
+        {
+            _ticker = new Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+        else if (!ticking && _ticker is not null)
+        {
+            _ticker.Dispose();
+            _ticker = null;
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (_paused?.Attempt is { } attempt && attempt.IsAbandonedAt(DateTime.UtcNow))
+                {
+                    // The pause ran out; looking again closes the Attempt and lifts the lock.
+                    await RefreshAsync();
+                }
+                else
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // The circuit closed while the timer was firing.
+        }
+    }
+
+    private async Task ResumeAsync()
+    {
+        if (_paused is not { } paused || _resuming)
+        {
+            return;
+        }
+
+        _resuming = true;
+        try
+        {
+            var resumed = await Workspace.ResumeAsync(paused.Attempt.Id, _lifetime.Token);
+            if (!resumed.Succeeded)
+            {
+                Snackbar.Add(resumed.Error!, Severity.Warning);
+            }
+            else if (paused.Slug is { } slug && !IsShowing(slug))
+            {
+                // Resume shows the Problem again, wherever this tab was left.
+                Navigation.NavigateTo($"/problems/{Uri.EscapeDataString(slug)}?pattern={resumed.Value.TargetPatternId}");
+            }
+
+            await RefreshAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The tab closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Couldn't resume attempt {AttemptId}", paused.Attempt.Id);
+            Snackbar.Add("Couldn't resume. Try again in a moment.", Severity.Error);
+        }
+        finally
+        {
+            _resuming = false;
+        }
+    }
+
+    private bool IsShowing(string slug)
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+        return string.Equals(Uri.UnescapeDataString(path), $"problems/{slug}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Broadcast.Changed -= OnPauseChanged;
+        _ticker?.Dispose();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}
