@@ -63,13 +63,17 @@ public sealed record PlanItem(
     public bool NeedsNewProblem => Choice is ProblemChoice.Repeat or ProblemChoice.None;
 }
 
+/// <param name="UnstartedWithProblems">Unstarted Patterns with an Accepted Problem at one of the Practice Difficulties.</param>
+/// <param name="UnstartedWithoutProblems">Unstarted Patterns with no Accepted Problem at all.</param>
+/// <param name="UnstartedOnlyAtOtherDifficulties">Unstarted Patterns whose Problems are all at difficulties the user doesn't practise.</param>
 public sealed record DailyPlan(
     DateOnly Date,
     IReadOnlyList<PlanItem> Items,
     int Slots,
     int DueReviewCount,
     int UnstartedWithProblems,
-    int UnstartedWithoutProblems)
+    int UnstartedWithoutProblems,
+    int UnstartedOnlyAtOtherDifficulties)
 {
     /// <summary>Unstarted Patterns that could have been introduced today but weren't (limits or full slots).</summary>
     public int NewPatternsWaiting => UnstartedWithProblems - Items.Count(i => i.Kind == PlanItemKind.NewPattern);
@@ -91,9 +95,14 @@ public sealed record PatternStatus(
     bool IsFlaggedWeak,
     int? WeakRank,
     int ProblemCount,
-    int UnseenProblemCount)
+    int UnseenProblemCount,
+    int OfferedProblemCount,
+    int UnseenOfferedProblemCount)
 {
     public bool IsStarted => Schedule.IsStarted;
+
+    /// <summary>The Pattern has Problems, but none at the Practice Difficulties.</summary>
+    public bool HasProblemsOnlyAtOtherDifficulties => ProblemCount > 0 && OfferedProblemCount == 0;
 }
 
 public sealed record PlannerSnapshot(
@@ -101,9 +110,13 @@ public sealed record PlannerSnapshot(
     DailyPlan Plan,
     IReadOnlyList<PatternStatus> Patterns,
     IReadOnlyList<PatternStatus> WeakPatterns,
-    Fsrs Fsrs)
+    Fsrs Fsrs,
+    Difficulties PracticeDifficulties)
 {
     public PatternStatus? Find(int patternId) => Patterns.FirstOrDefault(p => p.Pattern.Id == patternId);
+
+    /// <summary>The difficulty the plan would prefer for this kind of item, so a generated Problem is one it can offer.</summary>
+    public Difficulty PreferredDifficulty(PlanItemKind kind) => Planner.PreferredDifficulty(kind, PracticeDifficulties);
 }
 
 /// <summary>
@@ -117,6 +130,7 @@ public static class Planner
         ArgumentNullException.ThrowIfNull(input);
         var today = ClockExtensions.LocalDay(input.UtcNow, input.TimeZone);
         var fsrs = new Fsrs(FsrsParameters.Default, SafeRetention(input.Settings.DesiredRetention));
+        var offered = input.Settings.PracticeDifficulties.OrAll();
         var resolve = PatternResolver(input.Patterns);
 
         var active = input.Patterns
@@ -138,6 +152,7 @@ public static class Planner
                 reviews.Where(r => ClockExtensions.LocalDay(r.EndedAt, input.TimeZone) < today), fsrs, input.TimeZone);
 
             var linked = input.Problems.Where(p => p.PatternIds.Any(id => resolve(id) == pattern.Id)).ToList();
+            var linkedOffered = linked.Where(p => offered.Includes(p.Difficulty)).ToList();
             statuses.Add(new PatternStatus(
                 pattern,
                 schedule,
@@ -146,7 +161,9 @@ public static class Planner
                 schedule.LatestOutcome is Outcome.Failed or Outcome.Hinted,
                 WeakRank: null,
                 linked.Count,
-                linked.Count(p => !attemptsByProblem[p.Id].Any())));
+                linked.Count(p => !attemptsByProblem[p.Id].Any()),
+                linkedOffered.Count,
+                linkedOffered.Count(p => !attemptsByProblem[p.Id].Any())));
         }
 
         // Weak Patterns: started ones, lowest stability first (spec §5.7).
@@ -160,8 +177,8 @@ public static class Planner
         statuses = statuses.Select(s => s with { WeakRank = ranks.GetValueOrDefault(s.Pattern.Id) }).ToList();
         var byId = statuses.ToDictionary(s => s.Pattern.Id);
 
-        var plan = BuildPlan(input, today, active, byId, startOfDay, attemptsByProblem, problemsById, resolve);
-        return new PlannerSnapshot(today, plan, statuses, weak.Select(w => byId[w.Pattern.Id]).ToList(), fsrs);
+        var plan = BuildPlan(input, today, offered, active, byId, startOfDay, attemptsByProblem, problemsById, resolve);
+        return new PlannerSnapshot(today, plan, statuses, weak.Select(w => byId[w.Pattern.Id]).ToList(), fsrs, offered);
     }
 
     /// <summary>
@@ -213,6 +230,7 @@ public static class Planner
     private static DailyPlan BuildPlan(
         PlannerInput input,
         DateOnly today,
+        Difficulties offered,
         List<Pattern> active,
         Dictionary<int, PatternStatus> statuses,
         Dictionary<int, PatternSchedule> startOfDay,
@@ -233,7 +251,8 @@ public static class Planner
         var chosen = due.Take(slots).Select(p => (Pattern: p, Kind: PlanItemKind.Review)).ToList();
 
         var unstarted = active.Where(p => !startOfDay[p.Id].IsStarted).ToList();
-        var practicable = unstarted.Where(p => statuses[p.Id].ProblemCount > 0).ToList();
+        // A Pattern can only be introduced with a Problem at a difficulty the user practises.
+        var practicable = unstarted.Where(p => statuses[p.Id].OfferedProblemCount > 0).ToList();
         var newCount = Math.Min(newPerDay, slots - chosen.Count);
         chosen.AddRange(practicable.Take(Math.Max(0, newCount)).Select(p => (p, PlanItemKind.NewPattern)));
 
@@ -241,14 +260,9 @@ public static class Planner
         var items = new List<PlanItem>();
         foreach (var (pattern, kind) in chosen)
         {
-            var schedule = startOfDay[pattern.Id];
-            var item = TodaysAttempt(input, today, pattern.Id, resolve, problems, statuses[pattern.Id], kind)
-                ?? Suggest(input.Attempts, pattern.Id, kind, statuses[pattern.Id], attemptsByProblem, problems.Values, resolve, used);
-            item = item with
-            {
-                RetrievabilityAtStartOfDay = schedule.RetrievabilityOn(today),
-                DaysOverdue = schedule.DaysOverdueOn(today),
-            };
+            var item = TodaysAttempt(input, today, pattern.Id, resolve, problems, statuses[pattern.Id], kind) is { } worked
+                ? AsOfStartOfDay(worked)
+                : Suggest(pattern.Id, kind, used);
             if (item.Problem is { } problem)
             {
                 used.Add(problem.Id);
@@ -257,7 +271,56 @@ public static class Planner
             items.Add(item);
         }
 
-        return new DailyPlan(today, items, slots, due.Count, practicable.Count, unstarted.Count - practicable.Count);
+        // Choosing in plan order can leave an item with nothing because an earlier one took the only Problem it could
+        // use, e.g. with Medium only, a Problem linked to two Patterns may be the sole Medium one for the second. Fewer
+        // Practice Difficulties make that likelier, so hand the Problem over when the earlier item has another to take.
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] is not { State: PlanItemState.ToDo, Choice: ProblemChoice.None } needy)
+            {
+                continue;
+            }
+
+            for (var j = 0; j < items.Count; j++)
+            {
+                if (items[j] is not { State: PlanItemState.ToDo, Problem: { } held } holder || j == i)
+                {
+                    continue;
+                }
+
+                var taken = Suggest(needy.Pattern.Pattern.Id, needy.Kind, used.Where(id => id != held.Id).ToHashSet());
+                var instead = Suggest(holder.Pattern.Pattern.Id, holder.Kind, used);
+                if (taken.Problem?.Id == held.Id && instead.Problem is { } other)
+                {
+                    items[i] = taken;
+                    items[j] = instead;
+                    used.Add(other.Id);
+                    break;
+                }
+            }
+        }
+
+        PlanItem Suggest(int patternId, PlanItemKind kind, HashSet<int> unavailable) =>
+            AsOfStartOfDay(Planner.Suggest(input.Attempts, patternId, kind, offered, statuses[patternId], attemptsByProblem, problems.Values, resolve, unavailable));
+
+        PlanItem AsOfStartOfDay(PlanItem item)
+        {
+            var schedule = startOfDay[item.Pattern.Pattern.Id];
+            return item with
+            {
+                RetrievabilityAtStartOfDay = schedule.RetrievabilityOn(today),
+                DaysOverdue = schedule.DaysOverdueOn(today),
+            };
+        }
+
+        return new DailyPlan(
+            today,
+            items,
+            slots,
+            due.Count,
+            practicable.Count,
+            unstarted.Count(p => statuses[p.Id].ProblemCount == 0),
+            unstarted.Count(p => statuses[p.Id].HasProblemsOnlyAtOtherDifficulties));
     }
 
     /// <summary>An item already worked on today: done, awaiting its Outcome, or in progress.</summary>
@@ -284,13 +347,14 @@ public static class Planner
     }
 
     /// <summary>
-    /// Picks a Problem for an item (spec §5.6, step 4): an unseen one, preferring Easy for a new Pattern and
-    /// Medium for a Review; failing that, the one attempted longest ago.
+    /// Picks a Problem for an item (spec §5.6, step 4) at one of the Practice Difficulties: an unseen one, preferring
+    /// Easy for a new Pattern and Medium for a Review; failing that, the one attempted longest ago.
     /// </summary>
     private static PlanItem Suggest(
         IReadOnlyList<Attempt> attempts,
         int patternId,
         PlanItemKind kind,
+        Difficulties offered,
         PatternStatus status,
         ILookup<int, Attempt> attemptsByProblem,
         IEnumerable<ProblemSummary> problems,
@@ -300,7 +364,7 @@ public static class Planner
         // A Problem with an open Attempt for another Pattern would resume that Attempt, not practise this one.
         var busy = attempts.Where(a => a.IsOpen && resolve(a.TargetPatternId) != patternId).Select(a => a.ProblemId).ToHashSet();
         var candidates = problems
-            .Where(p => !used.Contains(p.Id) && !busy.Contains(p.Id))
+            .Where(p => offered.Includes(p.Difficulty) && !used.Contains(p.Id) && !busy.Contains(p.Id))
             .Select(p => (Problem: p, Position: p.PatternIds.Select(resolve).ToList().IndexOf(patternId)))
             .Where(c => c.Position >= 0)
             .ToList();
@@ -328,14 +392,26 @@ public static class Planner
             : new PlanItem(status, kind, PlanItemState.ToDo, oldest, ProblemChoice.Repeat, null, null, null);
     }
 
-    private static int DifficultyPreference(PlanItemKind kind, Difficulty difficulty) => (kind, difficulty) switch
+    /// <summary>
+    /// The first of the kind's preferred difficulties (spec §5.6, step 4) that the user practises: with only
+    /// Medium and Hard chosen, a new Pattern is introduced with a Medium Problem.
+    /// </summary>
+    public static Difficulty PreferredDifficulty(PlanItemKind kind, Difficulties offered)
     {
-        (PlanItemKind.NewPattern, Difficulty.Easy) => 0,
-        (PlanItemKind.NewPattern, Difficulty.Medium) => 1,
-        (PlanItemKind.Review, Difficulty.Medium) => 0,
-        (PlanItemKind.Review, Difficulty.Easy) => 1,
-        _ => 2,
-    };
+        var order = DifficultyOrder(kind);
+        var safe = offered.OrAll();
+        return order.Where(d => safe.Includes(d)).DefaultIfEmpty(order[0]).First();
+    }
+
+    private static Difficulty[] DifficultyOrder(PlanItemKind kind) => kind == PlanItemKind.NewPattern
+        ? [Difficulty.Easy, Difficulty.Medium, Difficulty.Hard]
+        : [Difficulty.Medium, Difficulty.Easy, Difficulty.Hard];
+
+    private static int DifficultyPreference(PlanItemKind kind, Difficulty difficulty)
+    {
+        var index = Array.IndexOf(DifficultyOrder(kind), difficulty);
+        return index < 0 ? int.MaxValue : index;
+    }
 
     /// <summary>A stored retention outside the allowed range (e.g. a hand-edited database) falls back to the nearest valid value.</summary>
     private static double SafeRetention(double retention) =>

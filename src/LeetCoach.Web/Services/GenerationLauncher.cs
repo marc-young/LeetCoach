@@ -13,13 +13,14 @@ public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogServi
     public string? UnavailableReason => jobs.UnavailableReason;
 
     /// <summary>Asks what to generate, with the given choices filled in, then starts it.</summary>
-    public async Task AskAndStartAsync(IReadOnlyList<Pattern> patterns, int? patternId, Difficulty difficulty)
+    public async Task AskAndStartAsync(IReadOnlyList<Pattern> patterns, int? patternId, Difficulty difficulty, Difficulties practiceDifficulties)
     {
         var parameters = new DialogParameters<GenerateDialog>
         {
             { d => d.Patterns, patterns },
             { d => d.PatternId, patternId },
             { d => d.Difficulty, difficulty },
+            { d => d.PracticeDifficulties, practiceDifficulties },
         };
         var dialog = await dialogs.ShowAsync<GenerateDialog>("Generate a problem", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: GenerationOrder order })

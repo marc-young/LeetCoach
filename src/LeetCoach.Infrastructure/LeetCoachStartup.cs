@@ -118,6 +118,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<GenerationJobs>();
         services.AddSingleton<DraftReviewService>();
 
+        services.AddSingleton<PauseBroadcast>();
         services.AddScoped<WorkspaceService>();
         services.AddScoped<Core.Planning.PlannerService>();
         services.AddHostedService<AbandonedAttemptSweeper>();

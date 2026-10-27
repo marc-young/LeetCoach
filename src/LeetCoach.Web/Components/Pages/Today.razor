@@ -19,7 +19,7 @@
             }
         </div>
         <MudSpacer />
-        <MudButton Href="/settings" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Tune" Size="Size.Small">@(_snapshot is null ? "Plan settings" : $"{_snapshot.Plan.Slots} per day")</MudButton>
+        <MudButton Href="/settings" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Tune" Size="Size.Small">@SettingsSummary</MudButton>
     </div>
 
     @if (Startup.Catalogue is { Errors.Count: > 0 } report)
@@ -57,6 +57,10 @@
                             @if (_snapshot.Patterns.All(p => p.ProblemCount == 0))
                             {
                                 <span>There are no problems to practise yet. Check that <code>data/catalogue.json</code> is next to the app.</span>
+                            }
+                            else if (_snapshot.Patterns.All(p => p.OfferedProblemCount == 0))
+                            {
+                                <span>No problems are at your practice difficulties (@Display.DifficultyList(_snapshot.PracticeDifficulties)). Choose others in <MudLink Href="/settings">Settings</MudLink>, or generate some from <MudLink Href="/drafts">Drafts</MudLink>.</span>
                             }
                             else
                             {
@@ -138,7 +142,7 @@
                         {
                             <div class="plan-generate">
                                 <MudText Typo="Typo.caption" Class="muted">
-                                    @(item.Choice == ProblemChoice.None ? "There's no problem to offer for this pattern right now." : "You've seen every problem for this pattern.")
+                                    @NeedsNewProblemReason(item)
                                 </MudText>
                                 @if (Jobs.RunningFor(item.Pattern.Pattern.Id) is { } running)
                                 {
@@ -152,7 +156,7 @@
                                 }
                                 else
                                 {
-                                    <MudTooltip Text="@($"Drafts a new {DifficultyFor(item)} problem in the background. It appears in Drafts for you to review, then here.")">
+                                    <MudTooltip Text="@($"Drafts {Display.WithArticle(DifficultyFor(item))} problem in the background. It appears in Drafts for you to review, then here.")">
                                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome"
                                                    OnClick="() => GenerateAsync(item)">Generate a new problem for this pattern</MudButton>
                                     </MudTooltip>
@@ -190,6 +194,14 @@
                         {
                             <span>Generate some from <MudLink Href="/drafts" Typo="Typo.caption">Drafts</MudLink> or the pattern's own page.</span>
                         }
+                    </MudText>
+                }
+
+                @if (plan.UnstartedOnlyAtOtherDifficulties > 0)
+                {
+                    <MudText Typo="Typo.caption" Class="muted d-block">
+                        @plan.UnstartedOnlyAtOtherDifficulties pattern@(plan.UnstartedOnlyAtOtherDifficulties == 1 ? " has" : "s have") no @Display.DifficultyList(_snapshot.PracticeDifficulties) problems, so @(plan.UnstartedOnlyAtOtherDifficulties == 1 ? "it" : "they") can't be introduced.
+                        Change your practice difficulties in <MudLink Href="/settings" Typo="Typo.caption">Settings</MudLink>@(Launcher.UnavailableReason is null ? ", or generate one from the pattern's own page." : ".")
                     </MudText>
                 }
             </section>
@@ -287,13 +299,25 @@
         }
     }
 
-    private string FreeSlotReason(DailyPlan plan) =>
-        plan.NewPatternsWaiting == 0 ? "every pattern with problems has been introduced"
-        : _newPerDay == 0 ? "new patterns are paused in the settings"
-        : $"new patterns are limited to {_newPerDay} a day";
+    private string SettingsSummary =>
+        _snapshot is null ? "Plan settings"
+        : _snapshot.PracticeDifficulties == Difficulties.All ? $"{_snapshot.Plan.Slots} per day"
+        : $"{_snapshot.Plan.Slots} per day · {Display.DifficultyList(_snapshot.PracticeDifficulties)}";
 
-    /// <summary>Spec §5.6, step 4: Easy for a new Pattern, Medium for a Review, as the plan itself prefers.</summary>
-    private static Difficulty DifficultyFor(PlanItem item) => item.Kind == PlanItemKind.NewPattern ? Difficulty.Easy : Difficulty.Medium;
+    private string FreeSlotReason(DailyPlan plan) =>
+        plan.NewPatternsWaiting > 0 ? (_newPerDay == 0 ? "new patterns are paused in the settings" : $"new patterns are limited to {_newPerDay} a day")
+        : plan.UnstartedOnlyAtOtherDifficulties > 0 ? "the patterns not yet introduced have no problems at your practice difficulties"
+        : "every pattern with problems has been introduced";
+
+    private string NeedsNewProblemReason(PlanItem item) =>
+        item.Choice == ProblemChoice.Repeat
+            ? (_snapshot?.PracticeDifficulties is null or Difficulties.All ? "You've seen every problem for this pattern." : "You've seen every problem for this pattern at your practice difficulties.")
+            : item.Pattern.HasProblemsOnlyAtOtherDifficulties
+                ? $"This pattern has no {Display.DifficultyList(_snapshot?.PracticeDifficulties ?? Difficulties.All)} problems yet."
+                : "There's no problem to offer for this pattern right now.";
+
+    /// <summary>The difficulty the plan itself would prefer for the item (spec §5.6, step 4), so it can offer the new Problem.</summary>
+    private Difficulty DifficultyFor(PlanItem item) => _snapshot?.PreferredDifficulty(item.Kind) ?? Difficulty.Medium;
 
     private async Task GenerateAsync(PlanItem item) =>
         await Launcher.StartAsync(new GenerationOrder(item.Pattern.Pattern.Id, DifficultyFor(item), null));

@@ -83,9 +83,16 @@
                     }
                     else
                     {
+                        @* Counts are at the Practice Difficulties, since those are the Problems the plan can offer. *@
                         <MudLink Href="@($"/problems?pattern={Uri.EscapeDataString(context.Pattern.Name)}")" Typo="Typo.body2">
-                            @context.UnseenProblemCount unseen of @context.ProblemCount
+                            @(context.OfferedProblemCount == 0 ? "None at your difficulties" : $"{context.UnseenOfferedProblemCount} unseen of {context.OfferedProblemCount}")
                         </MudLink>
+                        @if (context.ProblemCount > context.OfferedProblemCount)
+                        {
+                            <MudTooltip Text="@($"You practise {Display.DifficultyList(_snapshot.PracticeDifficulties)} problems; change that in Settings.")">
+                                <MudText Typo="Typo.caption" Class="muted d-block">+@(context.ProblemCount - context.OfferedProblemCount) at other difficulties</MudText>
+                            </MudTooltip>
+                        }
                     }
                 </MudTd>
                 <MudTd DataLabel="Actions" Style="text-align: right; white-space: nowrap">

@@ -1,6 +1,7 @@
 using LeetCoach.Core.Attempts;
 using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
+using LeetCoach.Core.Workspace;
 using static LeetCoach.Core.Tests.PlannerScenario;
 
 namespace LeetCoach.Core.Tests;
@@ -322,14 +323,18 @@ public sealed class PlannerTests
         Assert.Equal([true, false, false], weak.Select(w => w.IsFlaggedWeak));
     }
 
-    [Fact]
-    public async Task Over_two_months_the_plan_keeps_its_promises_every_day()
+    [Theory]
+    [InlineData(Difficulties.All)]
+    [InlineData(Difficulties.Medium | Difficulties.Hard)]
+    [InlineData(Difficulties.Easy)]
+    public async Task Over_two_months_the_plan_keeps_its_promises_every_day(Difficulties difficulties)
     {
-        await _s.SaveSettingsAsync(s =>
+        Assert.True((await _s.SaveSettingsAsync(s =>
         {
             s.ProblemsPerDay = 2;
             s.NewPatternsPerDay = 1;
-        });
+            s.PracticeDifficulties = difficulties;
+        })).Succeeded);
         Outcome[] outcomes = [Outcome.Struggled, Outcome.Failed, Outcome.Clean, Outcome.Hinted, Outcome.Struggled, Outcome.Clean];
         var practised = 0;
         var failedYesterday = new HashSet<int>();
@@ -341,8 +346,9 @@ public sealed class PlannerTests
 
             Assert.True(plan.Items.Count <= plan.Slots);
             Assert.Equal(plan.Items.Count, plan.Items.Select(i => i.Pattern.Pattern.Id).Distinct().Count());
-            var offered = plan.Items.Where(i => i.Problem is not null).Select(i => i.Problem!.Id).ToList();
-            Assert.Equal(offered.Count, offered.Distinct().Count());
+            var offered = plan.Items.Where(i => i.Problem is not null).Select(i => i.Problem!).ToList();
+            Assert.Equal(offered.Count, offered.DistinctBy(p => p.Id).Count());
+            Assert.All(offered, p => Assert.True(difficulties.Includes(p.Difficulty), $"{p.Slug} is {p.Difficulty}"));
             Assert.True(plan.Items.Count(i => i.Kind == PlanItemKind.NewPattern) <= 1);
             Assert.All(plan.Items.Where(i => i.Kind == PlanItemKind.Review), i => Assert.NotNull(i.DaysOverdue));
             Assert.True(plan.DueReviewsNotPlanned == 0 || plan.Items.All(i => i.Kind == PlanItemKind.Review));
@@ -370,7 +376,200 @@ public sealed class PlannerTests
 
         Assert.True(practised >= 12, $"only {practised} items were practised");
         var final = await _s.SnapshotAsync();
-        Assert.All(final.Patterns.Where(p => p.ProblemCount > 0), p => Assert.True(p.IsStarted));
+        Assert.All(final.Patterns.Where(p => p.OfferedProblemCount > 0), p => Assert.True(p.IsStarted));
+        Assert.All(final.Patterns.Where(p => p.ProblemCount > 0 && p.OfferedProblemCount == 0), p => Assert.False(p.IsStarted));
+    }
+
+    // ---- Practice Difficulties (spec §5.6) ----
+
+    [Fact]
+    public async Task A_new_pattern_is_introduced_at_the_easiest_practice_difficulty()
+    {
+        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard)).Succeeded);
+
+        var item = Assert.Single((await _s.PlanAsync()).Items);
+
+        Assert.Equal(TwoPointers, item.Pattern.Pattern.Id);
+        Assert.Equal(TwoPointersMedium, item.Problem!.Id);
+        Assert.Equal(ProblemChoice.Unseen, item.Choice);
+    }
+
+    [Fact]
+    public async Task A_pattern_without_problems_at_the_practice_difficulties_is_not_introduced()
+    {
+        Assert.True((await _s.SaveSettingsAsync(s =>
+        {
+            s.PracticeDifficulties = Difficulties.Hard;
+            s.NewPatternsPerDay = 10;
+        })).Succeeded);
+
+        var snapshot = await _s.SnapshotAsync();
+
+        var item = Assert.Single(snapshot.Plan.Items);
+        Assert.Equal(TwoPointersHard, item.Problem!.Id);
+        Assert.Equal(2, snapshot.Plan.UnstartedOnlyAtOtherDifficulties);
+        Assert.Equal(1, snapshot.Plan.UnstartedWithoutProblems);
+        Assert.Equal(0, snapshot.Plan.NewPatternsWaiting);
+        Assert.True(snapshot.Find(HashMap)!.HasProblemsOnlyAtOtherDifficulties);
+        Assert.Equal((2, 2, 0, 0), Counts(snapshot.Find(HashMap)!));
+        Assert.Equal((3, 3, 1, 1), Counts(snapshot.Find(TwoPointers)!));
+        Assert.False(snapshot.Find(BinarySearch)!.HasProblemsOnlyAtOtherDifficulties);
+
+        static (int, int, int, int) Counts(PatternStatus s) => (s.ProblemCount, s.UnseenProblemCount, s.OfferedProblemCount, s.UnseenOfferedProblemCount);
+    }
+
+    [Fact]
+    public async Task A_problem_two_items_want_goes_to_the_one_with_no_other_choice()
+    {
+        // Snack run is sliding window's first Medium choice by title, but hash map's only Medium problem.
+        Assert.True((await _s.SaveSettingsAsync(s =>
+        {
+            s.PracticeDifficulties = Difficulties.Medium;
+            s.NewPatternsPerDay = 10;
+        })).Succeeded);
+
+        var plan = await _s.PlanAsync();
+
+        Assert.Equal(
+            [(TwoPointers, TwoPointersMedium), (SlidingWindow, SlidingWindowMedium), (HashMap, SnackRun)],
+            plan.Items.Select(i => (i.Pattern.Pattern.Id, i.Problem!.Id)));
+        Assert.All(plan.Items, i => Assert.Equal(ProblemChoice.Unseen, i.Choice));
+    }
+
+    [Fact]
+    public async Task A_review_repeats_a_problem_at_the_practice_difficulties_rather_than_offer_an_unseen_one_at_another()
+    {
+        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium)).Succeeded);
+        await _s.PractiseAsync(TwoPointersMedium, Outcome.Failed);
+        _s.AdvanceDays();
+
+        var item = Assert.Single((await _s.PlanAsync()).Items, i => i.Pattern.Pattern.Id == TwoPointers);
+
+        Assert.Equal(PlanItemKind.Review, item.Kind);
+        Assert.Equal(TwoPointersMedium, item.Problem!.Id);
+        Assert.Equal(ProblemChoice.Repeat, item.Choice);
+        Assert.True(item.NeedsNewProblem);
+    }
+
+    [Fact]
+    public async Task A_due_review_with_nothing_at_the_practice_difficulties_asks_for_a_problem_it_can_offer()
+    {
+        await _s.PractiseAsync(HashMapEasy, Outcome.Failed);
+        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+        _s.AdvanceDays();
+
+        var snapshot = await _s.SnapshotAsync();
+
+        // Its review stays in the plan: the schedule doesn't depend on which difficulties are offered.
+        var item = Assert.Single(snapshot.Plan.Items, i => i.Pattern.Pattern.Id == HashMap);
+        Assert.Equal(PlanItemKind.Review, item.Kind);
+        Assert.Null(item.Problem);
+        Assert.Equal(ProblemChoice.None, item.Choice);
+        Assert.True(item.NeedsNewProblem);
+        Assert.Equal(Difficulty.Hard, snapshot.PreferredDifficulty(item.Kind));
+    }
+
+    [Fact]
+    public async Task Changing_the_practice_difficulties_never_changes_a_schedule()
+    {
+        await _s.PractiseAsync(TwoPointersEasy, Outcome.Hinted);
+        await _s.PractiseAsync(SlidingWindowEasy, Outcome.Clean);
+        var before = (await _s.SnapshotAsync()).Patterns.Select(p => (p.Pattern.Id, p.Schedule.Due, p.Schedule.State)).ToList();
+
+        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+
+        Assert.Equal(before, (await _s.SnapshotAsync()).Patterns.Select(p => (p.Pattern.Id, p.Schedule.Due, p.Schedule.State)));
+    }
+
+    [Fact]
+    public async Task An_item_already_worked_on_today_stays_after_its_difficulty_is_no_longer_practised()
+    {
+        var started = await _s.StartAsync(TwoPointersEasy);
+
+        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+
+        var item = Assert.Single((await _s.PlanAsync()).Items);
+        Assert.Equal(PlanItemState.InProgress, item.State);
+        Assert.Equal(started.Id, item.Attempt!.Id);
+        Assert.Equal(TwoPointersEasy, item.Problem!.Id);
+    }
+
+    [Theory]
+    [InlineData(PlanItemKind.NewPattern, Difficulties.All, Difficulty.Easy)]
+    [InlineData(PlanItemKind.Review, Difficulties.All, Difficulty.Medium)]
+    [InlineData(PlanItemKind.NewPattern, Difficulties.Medium | Difficulties.Hard, Difficulty.Medium)]
+    [InlineData(PlanItemKind.Review, Difficulties.Easy | Difficulties.Hard, Difficulty.Easy)]
+    [InlineData(PlanItemKind.Review, Difficulties.Hard, Difficulty.Hard)]
+    [InlineData(PlanItemKind.NewPattern, Difficulties.None, Difficulty.Easy)]
+    [InlineData(PlanItemKind.Review, (Difficulties)64, Difficulty.Medium)]
+    public void The_preferred_difficulty_is_the_kinds_first_choice_among_the_practice_difficulties(
+        PlanItemKind kind, Difficulties difficulties, Difficulty expected)
+    {
+        Assert.Equal(expected, Planner.PreferredDifficulty(kind, difficulties));
+    }
+
+    [Theory]
+    [InlineData(Difficulties.None)]
+    [InlineData((Difficulties)8)]
+    [InlineData(Difficulties.Easy | (Difficulties)16)]
+    public async Task Practice_difficulties_need_at_least_one_known_level(Difficulties difficulties)
+    {
+        var saved = await _s.SaveSettingsAsync(s => s.PracticeDifficulties = difficulties);
+
+        Assert.False(saved.Succeeded);
+        Assert.Contains("difficulty", saved.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Difficulties.All, (await _s.Planner.GetSettingsAsync(Token)).PracticeDifficulties);
+    }
+
+    [Theory]
+    [InlineData(Difficulties.None, Difficulties.All)]
+    [InlineData((Difficulties)8, Difficulties.All)]
+    [InlineData(Difficulties.Hard | (Difficulties)8, Difficulties.Hard)]
+    public void Stored_practice_difficulties_that_are_not_valid_fall_back_rather_than_crashing_the_plan(Difficulties stored, Difficulties used)
+    {
+        var problems = new List<ProblemSummary>
+        {
+            new(1, "p", "P", Difficulty.Hard, 40, ["A"], [1]),
+            new(2, "q", "Q", (Difficulty)9, 40, ["A"], [1]),
+        };
+        var input = new PlannerInput(
+            [new Pattern { Id = 1, Slug = "a", Name = "A", TeachingOrder = 1 }], problems, [], new Settings { PracticeDifficulties = stored }, Start, TimeZoneInfo.Utc);
+
+        var snapshot = Planner.Build(input);
+
+        Assert.Equal(used, snapshot.PracticeDifficulties);
+        Assert.Equal(1, Assert.Single(snapshot.Plan.Items).Problem!.Id);
+        Assert.Equal(1, snapshot.Patterns.Single().OfferedProblemCount);
+    }
+
+    [Fact]
+    public async Task Coverage_counts_problems_by_difficulty_and_names_the_patterns_a_choice_leaves_out()
+    {
+        await _s.Planner.MergePatternsAsync(BinarySearch, TwoPointers, Token);
+
+        var coverage = await _s.Planner.GetDifficultyCoverageAsync(Token);
+
+        Assert.Equal(3, coverage.ProblemCount(Difficulty.Easy));
+        Assert.Equal(3, coverage.ProblemCount(Difficulty.Medium));
+        Assert.Equal(1, coverage.ProblemCount(Difficulty.Hard));
+        Assert.Equal([TwoPointers, SlidingWindow, HashMap], coverage.Patterns.Select(p => p.Pattern.Id));
+        Assert.Equal(Difficulties.Easy | Difficulties.Medium, coverage.Patterns.Single(p => p.Pattern.Id == HashMap).Available);
+        Assert.Equal([SlidingWindow, HashMap], coverage.PatternsLeftOut(Difficulties.Hard).Select(p => p.Id));
+        Assert.Empty(coverage.PatternsLeftOut(Difficulties.Medium));
+        Assert.Empty(coverage.PatternsLeftOut(Difficulties.All));
+    }
+
+    [Fact]
+    public void Difficulty_sets_add_remove_and_list_levels_easiest_first()
+    {
+        var set = Difficulties.None.With(Difficulty.Hard, true).With(Difficulty.Easy, true);
+
+        Assert.Equal([Difficulty.Easy, Difficulty.Hard], set.Levels());
+        Assert.Equal(Difficulties.Hard, set.With(Difficulty.Easy, false));
+        Assert.Equal(set, new[] { Difficulty.Hard, Difficulty.Easy, Difficulty.Hard }.ToSet());
+        Assert.False(set.Includes((Difficulty)7));
+        Assert.True(set.IsValid());
+        Assert.False(Difficulties.None.IsValid());
     }
 
     // ---- Editing Patterns (spec §5.1) and Settings ----

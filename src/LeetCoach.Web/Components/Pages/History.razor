@@ -35,7 +35,15 @@
             <RowTemplate>
                 <MudTd DataLabel="Problem">@context.Title</MudTd>
                 <MudTd DataLabel="Started">@Display.LocalTime(context.Attempt.StartedAt)</MudTd>
-                <MudTd DataLabel="Time">@Display.Duration(context.Attempt.TimeSpent)</MudTd>
+                <MudTd DataLabel="Time">
+                    @Display.Duration(context.Attempt.TimeSpent)
+                    @if (context.Attempt.Pauses.Count > 0 && context.Attempt.EndedAt is { } ended)
+                    {
+                        <MudTooltip Text="@($"Not counting {Display.Duration(context.Attempt.PausedTime(ended))} paused")">
+                            <MudIcon Icon="@Icons.Material.Outlined.PauseCircle" Size="Size.Small" Class="muted ml-1" Style="vertical-align: middle" aria-label="Paused" />
+                        </MudTooltip>
+                    }
+                </MudTd>
                 <MudTd DataLabel="Outcome">
                     @if (context.Attempt.IsOpen)
                     {

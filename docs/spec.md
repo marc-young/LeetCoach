@@ -81,13 +81,13 @@ Persisted entities. Scheduling state is **not** among them (see §5.5).
 
 **Attempt**:
 - What was attempted: `Id`, `ProblemId`, `TargetPatternId`.
-- Timing: `StartedAt`, `LastActivityAt`, `EndedAt?`.
+- Timing: `StartedAt`, `LastActivityAt`, `EndedAt?`, `Pauses` (each a `StartedAt` and an `EndedAt?`, §6.7).
 - How it ended: `EndReason?` (Passed / GaveUp / RevealedSolution / Abandoned), `Outcome?`.
 - Activity: `HintsRevealed` (0–3), `RunCount`, `SubmitCount`.
 - Code: `CurrentCode` (auto-saved), `LastSubmittedCode?`, `FinalCode?`.
 - `Notes?`
 
-**Settings**: `ProblemsPerDay` (default 3), `NewPatternsPerDay` (default 1), `DesiredRetention` (default 0.9), `AnthropicModel`.
+**Settings**: `ProblemsPerDay` (default 3), `NewPatternsPerDay` (default 1), `DesiredRetention` (default 0.9), `PracticeDifficulties` (one or more of Easy/Medium/Hard, default all three; §5.6), `AnthropicModel`.
 
 ## 5. Planner
 
@@ -132,12 +132,14 @@ The Daily Plan is computed on demand for the current local date and never stored
 The plan is decided from the schedules as they stood at the start of the day, so practising never reshuffles it.
 
 1. **Due Reviews**: started Patterns whose due date is today or earlier, sorted by lowest current retrievability first. Take at most `ProblemsPerDay`.
-2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`. A Pattern with no Accepted Problem can't be introduced, so it is skipped (and the plan says how many were).
+2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`. A Pattern with no Accepted Problem at one of the **Practice Difficulties** can't be introduced, so it is skipped (and the plan says how many were, and whether they have no Problems at all or only ones at other difficulties).
 3. Any slots still free stay empty. The plan shows "done for today", and the user can still practise anything they choose.
-4. **Choosing a Problem for each item**: pick an Accepted Problem linked to the item's Pattern that the user has **never attempted**.
-   - Prefer Easy for a new Pattern and Medium for a Review, then fall back to any difficulty.
-   - If the Pattern has no unseen Problems, suggest the Problem attempted longest ago **and** offer "Generate a new Problem for this Pattern" (§7).
-   - One Problem is never offered for two items on the same day, and a Problem with an open Attempt for another Pattern isn't offered.
+4. **Choosing a Problem for each item**: pick an Accepted Problem at one of the Practice Difficulties, linked to the item's Pattern, that the user has **never attempted**.
+   - Prefer Easy for a new Pattern and Medium for a Review, then fall back to the other Practice Difficulties (Easy before Hard).
+   - If the Pattern has no unseen Problems at the Practice Difficulties, suggest the one attempted longest ago **and** offer "Generate a new Problem for this Pattern" (§7), at the difficulty the plan would prefer.
+   - One Problem is never offered for two items on the same day, and a Problem with an open Attempt for another Pattern isn't offered. If that leaves an item with nothing because an earlier item took the only Problem it could use, the earlier item takes another one instead.
+
+**Practice Difficulties** only decide which Problems the plan offers. They never change a schedule, so a due Review stays in the plan even if its Pattern has nothing to offer at them. Problems at other difficulties can still be opened from anywhere in the app.
 5. Items already completed today stay in the plan, marked as done with their Outcome. An item counts as done when an Attempt **targeting** its Pattern ended today; an open one shows the item as in progress.
 
 ### 5.7 Weak Patterns
@@ -220,7 +222,18 @@ Each Problem chooses one comparison mode:
   - **Reveal Reference Solution**: the app asks for confirmation, then ends the Attempt as Failed and shows the solution.
   - **Abandoned**: no activity for 24 hours. The Attempt is closed as Failed, either lazily the next time the app loads or on a background check.
 - `FinalCode` stores the code as it was when the Attempt ended.
+- **Time spent** is the time from start to end, less any pauses (§6.7).
 - Ending an Attempt triggers a rebuild of the affected Patterns' schedules (§5.5).
+
+### 6.7 Pausing an Attempt
+
+An interruption shouldn't count as time spent solving, so an open Attempt can be **paused** from the workspace toolbar:
+
+- The Attempt's clock stops. Paused time doesn't count towards its time spent.
+- The Problem is hidden. The whole app is covered by a lock screen in every tab, so the statement, code, Test Cases and results can't be read while the clock is stopped. The lock holds through a page reload and a restart of the app.
+- The only action is **Resume**, which lifts the lock, shows the Problem again and restarts the clock. The lock screen shows the time spent so far and how long the pause has lasted.
+- Pausing and resuming count as activity, but a pause doesn't stop the 24-hour abandonment clock (§6.6). A pause that reaches 24 hours ends the Attempt as Failed, at the moment the pause began.
+- Pauses don't change the Outcome. The Outcome dialog shows the time spent against the Expected Time and how many times the user paused.
 
 ## 7. Code execution
 
@@ -371,6 +384,29 @@ These came up while building generation. They are reflected in the sections abov
 10. **Import fills in a missing Brute Force** on a Problem that already exists (§8.4). It only adds a field that was empty, so it can't undo an edit; without it, Problems imported before brute forces existed would lose theirs on the next export.
 11. **Long lists of numbers in the Catalogue file fill lines**, rather than one value per line, since a large case's computed output can be thousands of numbers.
 
+### Decisions made while building pausing
+
+These settle the questions that were left open when pausing was planned for v2 (§6.7). They are listed here for the author to confirm.
+
+1. **Pauses are stored as intervals on the Attempt** (`Pauses`, a JSON column), not as a running total. They are part of the Attempt under ADR 0004, and intervals keep the record auditable: time spent, paused time and every pause can all be derived from them. An unreadable value reads as no pauses, so one bad row can't stop Attempts loading.
+2. **A pause doesn't stop the 24-hour abandonment clock.** Pausing and resuming count as activity, but a pause that lasts 24 hours abandons the Attempt as Failed, ending it when the pause began. That makes 24 hours the longest pause, and it guarantees the lock can't outlive a forgotten pause. Trying to resume after that closes the Attempt instead and says why.
+3. **The lock covers every page in every tab**, dialogs included. It is read from the database, so it holds after a reload or a restart, and an in-process broadcast tells open tabs to look again straight away. The app stays rendered under the lock, hidden and inert, so Resume brings back the editor's undo history and the last results.
+4. **Pauses don't cap the Outcome.** The Outcome is self-reported anyway, and the lock hides the Problem in the app, though not elsewhere. The Outcome dialog shows the time spent against the Expected Time and how many times the user paused, so the choice between Struggled and Clean is an informed one.
+5. **Only one Attempt can be paused at a time**, since the lock leaves nothing else to pause. If two tabs race, the Attempt paused first holds the lock.
+6. **Pausing is offered only once an Attempt has started**: before the first action there is no clock to stop. Run and Submit are refused while paused, and the latest edits are saved before the pause takes effect.
+
+### Decisions made while building Practice Difficulties
+
+These came up while adding the choice of difficulties the plan offers (§5.6). They are listed here for the author to confirm.
+
+1. **A set, not a minimum or a range.** Easy, Medium and Hard are chosen independently (e.g. Easy and Hard only). At least one must be chosen; saving none is refused.
+2. **The difficulty preferences still apply within the set.** With Medium and Hard chosen, a new Pattern is introduced with Medium; with Easy and Hard, a Review gets Easy. A Problem generated from the Daily Plan or a Pattern's page defaults to that same difficulty, so the plan can offer it, and the generate dialog warns when the chosen difficulty isn't practised.
+3. **Filtering never changes schedules.** A due Review whose Pattern has nothing at the Practice Difficulties stays in the plan, with no Problem and the offer to generate one, rather than being dropped. Dropping it would hide a due Review just because of a display preference.
+4. **An item already worked on today stays**, even if its Problem's difficulty is no longer practised.
+5. **Items hand over a contested Problem.** Fewer difficulties make it likelier that a Problem linked to two Patterns is the only one one of them can use; choosing in plan order would leave that item empty, so the other item takes its next choice instead.
+6. **Stored as flags in one integer column.** A stored value outside the known levels keeps the levels it does name, and one naming none means every difficulty, so a hand-edited database can't empty the plan or crash it. Settings saved before this existed practise every difficulty.
+7. **Settings show what a choice leaves out**: the Problem count at each difficulty, and which Patterns would have nothing to offer.
+
 ## 12. Planned for v2
 
 ### Problem Sets
@@ -384,17 +420,4 @@ Questions to settle when v2 is designed:
 - **Workspace fit**: LINQ problems may call for more than a single `Solution` method, e.g. provided record types or seed collections. They may also need new comparison modes, or rules about *how* the answer is written (e.g. "must use query syntax", "no loops").
 - **Generation**: prompts and the verification rules become specific to each Problem Set.
 
-### Pausing an Attempt
-
-v1 measures an Attempt's time from its start to its end (§6.6), so an interruption counts as time spent solving. v2 lets the user **pause** an open Attempt:
-
-- The Attempt's timer stops, and paused time doesn't count towards its time spent.
-- The Problem is hidden: the statement, code, Test Cases and results are covered, so the user can't keep reading or thinking about it while the clock is stopped.
-- Nothing else in the app can be used until the user resumes. The only action is **Resume**, which shows the Problem again and restarts the timer.
-
-Questions to settle when v2 is designed:
-
-- **Storage**: time spent can no longer be `EndedAt - StartedAt`. The Attempt needs its pauses, or its paused total, recorded. Under ADR 0004 those are part of the Attempt, not cached state.
-- **Abandonment**: does a paused Attempt still close as Failed after 24 hours without activity, or does a pause stop that clock too? Should a pause have a maximum length?
-- **Scope of the lock**: whether "nothing else" means every page and every open tab, or only the workspace. The lock has to survive a page reload and a restart of the app.
-- **Outcome**: whether a pause should count against Clean ("recognised the Pattern quickly"), since the user could research the Problem elsewhere while paused.
+Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.

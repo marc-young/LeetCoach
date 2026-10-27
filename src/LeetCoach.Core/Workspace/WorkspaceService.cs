@@ -7,12 +7,16 @@ namespace LeetCoach.Core.Workspace;
 
 public sealed record RunOutcome(RunResult Result, Attempt Attempt);
 
+/// <summary>A paused Attempt and enough of its Problem to name it on the lock screen. <see cref="Slug"/> is null if the Problem has gone.</summary>
+public sealed record PausedAttempt(Attempt Attempt, string? Slug, string Title, int? ExpectedMinutes);
+
 /// <summary>
 /// The workspace's operations: starting and ending Attempts, revealing Hints, Run and Submit (spec §6).
 /// Every user-triggered operation returns an <see cref="OperationResult{T}"/> instead of throwing,
 /// so a stale tab or a double click shows a message rather than an error page.
 /// </summary>
-public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attempts, ICodeRunner runner, IClock clock)
+public sealed class WorkspaceService(
+    IProblemStore problems, IAttemptStore attempts, ICodeRunner runner, IClock clock, PauseBroadcast pauseBroadcast)
 {
     private const int MaxConcurrencyRetries = 3;
 
@@ -31,14 +35,118 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
         var latest = await attempts.GetLatestForProblemAsync(problemId, cancellationToken);
         if (latest is not null && latest.IsAbandonedAt(clock.UtcNow))
         {
+            var wasPaused = latest.IsPaused;
             latest.Abandon(clock.UtcNow);
             if (!await attempts.TryUpdateAsync(latest, cancellationToken))
             {
                 latest = await attempts.GetAsync(latest.Id, cancellationToken);
             }
+            else if (wasPaused)
+            {
+                pauseBroadcast.Notify();
+            }
         }
 
         return latest;
+    }
+
+    /// <summary>
+    /// The paused Attempt that locks the app, if there is one, after closing any pause that ran past the
+    /// abandonment limit. Should two be paused at once (two tabs racing), the one paused first wins.
+    /// </summary>
+    public async Task<PausedAttempt?> GetPausedAttemptAsync(CancellationToken cancellationToken)
+    {
+        var paused = (await attempts.ListOpenAsync(cancellationToken)).Where(a => a.IsPaused).ToList();
+        if (paused.Count == 0)
+        {
+            return null;
+        }
+
+        var stillPaused = new List<Attempt>();
+        var closed = false;
+        foreach (var attempt in paused)
+        {
+            if (!attempt.IsAbandonedAt(clock.UtcNow))
+            {
+                stillPaused.Add(attempt);
+                continue;
+            }
+
+            attempt.Abandon(clock.UtcNow);
+            if (await attempts.TryUpdateAsync(attempt, cancellationToken))
+            {
+                closed = true;
+            }
+            else if (await attempts.GetAsync(attempt.Id, cancellationToken) is { IsOpen: true, IsPaused: true } fresh)
+            {
+                // Changed elsewhere in the meantime; it is still paused, so it still locks.
+                stillPaused.Add(fresh);
+            }
+        }
+
+        if (closed)
+        {
+            pauseBroadcast.Notify();
+        }
+
+        var locking = stillPaused.OrderBy(a => a.PausedAt).ThenBy(a => a.Id).FirstOrDefault();
+        if (locking is null)
+        {
+            return null;
+        }
+
+        var problem = (await problems.ListAcceptedAsync(cancellationToken)).FirstOrDefault(p => p.Id == locking.ProblemId);
+        return new PausedAttempt(locking, problem?.Slug, problem?.Title ?? "A problem", problem?.ExpectedMinutes);
+    }
+
+    /// <summary>Pauses an open Attempt: its clock stops, and the app is locked until it is resumed (spec §12).</summary>
+    public async Task<OperationResult<Attempt>> PauseAsync(int attemptId, CancellationToken cancellationToken)
+    {
+        if (await GetPausedAttemptAsync(cancellationToken) is { } other && other.Attempt.Id != attemptId)
+        {
+            return OperationResult<Attempt>.Failure($"“{other.Title}” is already paused. Resume it first.");
+        }
+
+        var paused = await MutateAsync(attemptId, a => a.Pause(clock.UtcNow), cancellationToken);
+        if (paused.Succeeded)
+        {
+            pauseBroadcast.Notify();
+        }
+
+        return paused;
+    }
+
+    /// <summary>
+    /// Resumes a paused Attempt. A pause that ran past the abandonment limit can't be resumed: the Attempt
+    /// is closed as Failed instead, exactly as the sweep would have closed it.
+    /// </summary>
+    public async Task<OperationResult<Attempt>> ResumeAsync(int attemptId, CancellationToken cancellationToken)
+    {
+        var abandoned = false;
+        var resumed = await MutateAsync(
+            attemptId,
+            a =>
+            {
+                abandoned = a.IsAbandonedAt(clock.UtcNow);
+                if (abandoned)
+                {
+                    a.Abandon(clock.UtcNow);
+                }
+                else
+                {
+                    a.Resume(clock.UtcNow);
+                }
+            },
+            cancellationToken);
+
+        if (resumed.Succeeded)
+        {
+            pauseBroadcast.Notify();
+        }
+
+        return resumed.Succeeded && abandoned
+            ? OperationResult<Attempt>.Failure("This attempt was paused for more than 24 hours, so it was closed as Failed.")
+            : resumed;
     }
 
     /// <summary>
@@ -108,6 +216,11 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
             return OperationResult<RunOutcome>.Failure("This attempt has already ended.");
         }
 
+        if (current.IsPaused)
+        {
+            return OperationResult<RunOutcome>.Failure("This attempt is paused. Resume it to carry on.");
+        }
+
         var cases = VisibleCases(problem)
             .Concat(customInputs.Select((input, i) => RunCase.Custom($"Custom {i + 1}", input)))
             .ToList();
@@ -127,6 +240,11 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
         if (current is not { IsOpen: true })
         {
             return OperationResult<RunOutcome>.Failure("This attempt has already ended.");
+        }
+
+        if (current.IsPaused)
+        {
+            return OperationResult<RunOutcome>.Failure("This attempt is paused. Resume it to carry on.");
         }
 
         var result = await runner.RunAsync(Request(problem, code, AllCases(problem), RunMode.Submit), cancellationToken);
@@ -149,16 +267,24 @@ public sealed class WorkspaceService(IProblemStore problems, IAttemptStore attem
     public async Task<int> CloseAbandonedAttemptsAsync(CancellationToken cancellationToken)
     {
         var closed = 0;
+        var unlocked = false;
         foreach (var attempt in await attempts.ListOpenAsync(cancellationToken))
         {
             if (attempt.IsAbandonedAt(clock.UtcNow))
             {
+                var wasPaused = attempt.IsPaused;
                 attempt.Abandon(clock.UtcNow);
                 if (await attempts.TryUpdateAsync(attempt, cancellationToken))
                 {
                     closed++;
+                    unlocked |= wasPaused;
                 }
             }
+        }
+
+        if (unlocked)
+        {
+            pauseBroadcast.Notify();
         }
 
         return closed;

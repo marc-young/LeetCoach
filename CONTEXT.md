@@ -57,8 +57,12 @@ The Pattern a Problem was chosen to practise. An Attempt counts as a full Review
 _Avoid_: Primary pattern, main pattern
 
 **Attempt**:
-One effort at a Problem in the workspace, from the first action on it (an edit, a Run or a Hint; merely opening a Problem doesn't count) until a passing Submit, giving up, revealing the Reference Solution, or 24 hours without activity (the last three end as Failed). Records its Outcome, time spent and optional notes. Every Attempt updates its Patterns' schedules, whether or not a Review was due.
+One effort at a Problem in the workspace, from the first action on it (an edit, a Run or a Hint; merely opening a Problem doesn't count) until a passing Submit, giving up, revealing the Reference Solution, or 24 hours without activity (the last three end as Failed). Records its Outcome, time spent (not counting Pauses) and optional notes. Every Attempt updates its Patterns' schedules, whether or not a Review was due.
 _Avoid_: Submission, solve, session
+
+**Pause**:
+A stretch of an open Attempt during which its clock is stopped and the whole app is locked, with the Problem hidden, until the user resumes. Paused time isn't time spent. A Pause doesn't stop the 24 hours without activity that abandon an Attempt.
+_Avoid_: Break, suspend, hold
 
 **Outcome**:
 How an Attempt went: **Failed** (couldn't solve it, or read the solution), **Hinted** (solved with hints), **Struggled** (solved unaided but slowly or with false starts), or **Clean** (recognised the Pattern quickly and solved it). Failing tests decide Failed; if they pass, the user picks among the rest.
@@ -73,6 +77,10 @@ _Avoid_: Card, repetition, reminder
 **Daily Plan**:
 The day's set number of Problems: due Reviews first, with any remaining slots introducing a new Pattern in the Catalogue's teaching order.
 _Avoid_: Queue, session, agenda
+
+**Practice Difficulties**:
+The difficulty levels (Easy, Medium, Hard; at least one) that the Daily Plan offers Problems at. They decide only which Problems are offered, never when a Pattern is due.
+_Avoid_: Difficulty filter, level
 
 **Unstarted Pattern**:
 A Pattern with no Attempts yet. Never counted as weak.

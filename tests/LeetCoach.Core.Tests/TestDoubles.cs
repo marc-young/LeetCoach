@@ -82,6 +82,7 @@ internal sealed class InMemoryAttemptStore : IAttemptStore
         LastSubmittedCode = a.LastSubmittedCode,
         FinalCode = a.FinalCode,
         Notes = a.Notes,
+        Pauses = [.. a.Pauses],
         Version = a.Version,
     };
 }

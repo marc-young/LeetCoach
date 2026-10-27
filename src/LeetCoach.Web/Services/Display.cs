@@ -68,6 +68,18 @@ public static class Display
         _ => Color.Error,
     };
 
+    /// <summary>Practice Difficulties as words, e.g. "Medium and Hard", or "every difficulty".</summary>
+    public static string DifficultyList(Difficulties set)
+    {
+        var levels = set.OrAll().Levels().Select(d => d.ToString()).ToList();
+        return levels.Count == Enum.GetValues<Difficulty>().Length ? "every difficulty"
+            : levels.Count == 1 ? levels[0]
+            : string.Join(", ", levels[..^1]) + " and " + levels[^1];
+    }
+
+    /// <summary>"an Easy", "a Medium": the article for a difficulty in a sentence.</summary>
+    public static string WithArticle(Difficulty difficulty) => (difficulty == Difficulty.Easy ? "an " : "a ") + difficulty;
+
     /// <summary>The predicted chance of recalling a Pattern, e.g. "87%".</summary>
     public static string Recall(double? retrievability) =>
         retrievability is { } r && double.IsFinite(r) ? Math.Round(r * 100).ToString("0", CultureInfo.InvariantCulture) + "%" : "—";

@@ -51,6 +51,10 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.Property<string>("Outcome")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Pauses")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ProblemId")
                         .HasColumnType("INTEGER");
 
@@ -97,6 +101,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .HasColumnType("REAL");
 
                     b.Property<int>("NewPatternsPerDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PracticeDifficulties")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("ProblemsPerDay")

@@ -1,6 +1,7 @@
 @page "/problems/{Slug}"
 @implements IAsyncDisposable
 @inject WorkspaceService Workspace
+@inject PauseBroadcast PauseBroadcast
 @inject MarkdownRenderer Markdown
 @inject ThemeState ThemeState
 @inject IDialogService Dialogs
@@ -114,8 +115,11 @@ else
                     else if (_attempt.IsOpen)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Icon="@Icons.Material.Filled.Timer">
-                            <ElapsedTime Since="_attempt.StartedAt" />
+                            <ElapsedTime Attempt="_attempt" />
                         </MudChip>
+                        <MudTooltip Text="Pause: stops the clock and hides the problem until you resume">
+                            <MudIconButton Icon="@Icons.Material.Filled.Pause" Size="Size.Small" OnClick="PauseAsync" Disabled="_busy" aria-label="Pause this attempt" />
+                        </MudTooltip>
                         <MudText Typo="Typo.caption" Class="muted">@_attempt.RunCount run(s) · @_attempt.SubmitCount submit(s)</MudText>
                     }
                     else
@@ -275,6 +279,8 @@ else
     public int? TargetPatternId { get; set; }
 
     private bool IsReadOnly => _attempt is { IsOpen: false };
+
+    protected override void OnInitialized() => PauseBroadcast.Changed += OnPauseChanged;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -477,6 +483,8 @@ else
         }
         else
         {
+            // Unsaved, not lost: e.g. another tab paused the Attempt, and the edit is saved once it resumes.
+            _dirty = true;
             await ReloadAfterConflictAsync(saved.Error!);
         }
     }
@@ -557,7 +565,7 @@ else
 
     private async Task RunAsync()
     {
-        if (_busy || _problem is null || IsReadOnly)
+        if (_busy || _problem is null || IsReadOnly || _attempt is { IsPaused: true })
         {
             return;
         }
@@ -577,7 +585,7 @@ else
 
     private async Task SubmitAsync()
     {
-        if (_busy || _problem is null || IsReadOnly)
+        if (_busy || _problem is null || IsReadOnly || _attempt is { IsPaused: true })
         {
             return;
         }
@@ -664,6 +672,94 @@ else
         });
     }
 
+    /// <summary>Saves the code, then pauses: the lock screen covers the app (in every tab) until Resume.</summary>
+    private async Task PauseAsync()
+    {
+        if (_busy || _attempt is not { IsOpen: true, IsPaused: false })
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await SafelyAsync(async () =>
+            {
+                // A paused Attempt refuses saves, so the latest edits go in first.
+                _pendingSave?.Cancel();
+                await SaveNowAsync();
+                if (_attempt is not { IsOpen: true, IsPaused: false } attempt)
+                {
+                    return;
+                }
+
+                var paused = await Workspace.PauseAsync(attempt.Id, _lifetime.Token);
+                if (paused.Succeeded)
+                {
+                    _attempt = paused.Value;
+                }
+                else
+                {
+                    await ReloadAfterConflictAsync(paused.Error!);
+                }
+            });
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void OnPauseChanged() => _ = PauseChangedElsewhereAsync();
+
+    private async Task PauseChangedElsewhereAsync()
+    {
+        try
+        {
+            await InvokeAsync(RefreshPausedAttemptAsync);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            // The page closed between the change and the call.
+        }
+    }
+
+    /// <summary>
+    /// An Attempt was paused or resumed (here or in another tab), or a pause ran out. Pick up its real state,
+    /// so the timer is right on Resume and an Attempt that was closed as Failed shows as ended.
+    /// </summary>
+    private async Task RefreshPausedAttemptAsync()
+    {
+        if (_lifetime.IsCancellationRequested || _problem is null || _attempt is not { IsOpen: true } shown)
+        {
+            return;
+        }
+
+        await SafelyAsync(async () =>
+        {
+            var latest = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token);
+            if (latest is null || latest.Id != shown.Id || _attempt?.Id != shown.Id)
+            {
+                return;
+            }
+
+            _attempt = latest;
+            if (!latest.IsOpen)
+            {
+                _dirty = false;
+                await SetCodeAsync(latest.FinalCode ?? latest.CurrentCode);
+                await SetReadOnlyAsync(true);
+            }
+            else if (!latest.IsPaused && _dirty)
+            {
+                // Edits that couldn't be saved while it was paused.
+                ScheduleSave();
+            }
+
+            StateHasChanged();
+        });
+    }
+
     private async Task GiveUpAsync()
     {
         var confirmed = await Dialogs.ShowMessageBoxAsync(
@@ -732,7 +828,13 @@ else
             return;
         }
 
-        var parameters = new DialogParameters<OutcomeDialog> { { d => d.HintUsed, attempt.HintsRevealed > 0 } };
+        var parameters = new DialogParameters<OutcomeDialog>
+        {
+            { d => d.HintUsed, attempt.HintsRevealed > 0 },
+            { d => d.TimeSpent, attempt.TimeSpent },
+            { d => d.ExpectedMinutes, _problem?.ExpectedMinutes },
+            { d => d.PauseCount, attempt.Pauses.Count },
+        };
         var dialog = await Dialogs.ShowAsync<OutcomeDialog>("", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
         if (await dialog.Result is not { Canceled: false, Data: OutcomeDialog.Choice choice })
         {
@@ -941,6 +1043,7 @@ else
     public async ValueTask DisposeAsync()
     {
         ThemeState.Changed -= OnThemeChangedAsync;
+        PauseBroadcast.Changed -= OnPauseChanged;
         _pendingSave?.Cancel();
         _pendingSave?.Dispose();
 

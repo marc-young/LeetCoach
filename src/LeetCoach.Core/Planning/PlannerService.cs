@@ -12,6 +12,19 @@ public sealed record PatternDetail(
     IReadOnlySet<int> AttemptedProblemIds,
     PlannerSnapshot Snapshot);
 
+/// <summary>An active Pattern and the difficulties it has Accepted Problems at.</summary>
+public sealed record PatternDifficulties(Pattern Pattern, Difficulties Available);
+
+/// <summary>What the Catalogue holds at each difficulty, so Settings can show what a choice of Practice Difficulties leaves out.</summary>
+public sealed record DifficultyCoverage(IReadOnlyDictionary<Difficulty, int> ProblemCounts, IReadOnlyList<PatternDifficulties> Patterns)
+{
+    public int ProblemCount(Difficulty difficulty) => ProblemCounts.GetValueOrDefault(difficulty);
+
+    /// <summary>Patterns that have Problems, but none at the chosen difficulties, so the plan can't offer them an unseen one.</summary>
+    public IReadOnlyList<Pattern> PatternsLeftOut(Difficulties chosen) =>
+        Patterns.Where(p => p.Available != Difficulties.None && (p.Available & chosen) == Difficulties.None).Select(p => p.Pattern).ToList();
+}
+
 /// <summary>
 /// The planner's operations: the Daily Plan and Pattern states (spec §5), Pattern editing and merging, and Settings.
 /// Like <see cref="WorkspaceService"/>, user-triggered changes return an <see cref="OperationResult{T}"/> instead of throwing.
@@ -71,6 +84,31 @@ public sealed class PlannerService(
     }
 
     public Task<Settings> GetSettingsAsync(CancellationToken cancellationToken) => settings.GetAsync(cancellationToken);
+
+    /// <summary>How many Accepted Problems there are at each difficulty, and which difficulties each active Pattern has.</summary>
+    public async Task<DifficultyCoverage> GetDifficultyCoverageAsync(CancellationToken cancellationToken)
+    {
+        var all = await patterns.ListAsync(cancellationToken);
+        var resolve = Planner.PatternResolver(all);
+        var accepted = (await problems.ListAcceptedAsync(cancellationToken)).DistinctBy(p => p.Id).ToList();
+
+        var available = new Dictionary<int, Difficulties>();
+        foreach (var problem in accepted)
+        {
+            foreach (var id in problem.PatternIds.Select(resolve).Distinct())
+            {
+                available[id] = available.GetValueOrDefault(id) | problem.Difficulty.ToSet();
+            }
+        }
+
+        return new DifficultyCoverage(
+            accepted.GroupBy(p => p.Difficulty).ToDictionary(g => g.Key, g => g.Count()),
+            all.Where(p => p.MergedIntoId is null)
+                .OrderBy(p => p.TeachingOrder)
+                .ThenBy(p => p.Id)
+                .Select(p => new PatternDifficulties(p, available.GetValueOrDefault(p.Id)))
+                .ToList());
+    }
 
     public async Task<OperationResult<Settings>> SaveSettingsAsync(Settings changed, CancellationToken cancellationToken)
     {

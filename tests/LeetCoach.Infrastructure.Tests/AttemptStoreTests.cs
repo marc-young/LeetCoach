@@ -1,6 +1,7 @@
 using LeetCoach.Core.Attempts;
 using LeetCoach.Core.Problems;
 using LeetCoach.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace LeetCoach.Infrastructure.Tests;
 
@@ -55,6 +56,50 @@ public sealed class AttemptStoreTests
 
         Assert.Equal(DateTimeKind.Utc, stored.StartedAt.Kind);
         Assert.Equal(now, stored.StartedAt);
+    }
+
+    [Fact]
+    public async Task Pauses_round_trip_in_utc()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var (problemId, patternId) = await SeedAsync(database);
+        var store = new EfAttemptStore(database.Contexts);
+        var now = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+        var started = await store.AddOrGetOpenAsync(Attempt.Start(problemId, patternId, "", now), Token);
+
+        var attempt = (await store.GetAsync(started.Id, Token))!;
+        Assert.Empty(attempt.Pauses);
+        attempt.Pause(now.AddMinutes(5));
+        attempt.Resume(now.AddMinutes(15));
+        attempt.Pause(now.AddMinutes(20));
+        Assert.True(await store.TryUpdateAsync(attempt, Token));
+
+        var stored = (await store.GetAsync(started.Id, Token))!;
+        Assert.Equal(attempt.Pauses, stored.Pauses);
+        Assert.True(stored.IsPaused);
+        Assert.Equal(DateTimeKind.Utc, stored.PausedAt!.Value.Kind);
+        Assert.Equal(TimeSpan.FromMinutes(10), stored.ActiveTime(now.AddHours(1)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("null")]
+    public async Task An_unreadable_pauses_value_reads_as_no_pauses(string value)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var (problemId, patternId) = await SeedAsync(database);
+        var store = new EfAttemptStore(database.Contexts);
+        var started = await store.AddOrGetOpenAsync(Attempt.Start(problemId, patternId, "", DateTime.UtcNow), Token);
+        await using (var db = await database.Contexts.CreateDbContextAsync(Token))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE Attempts SET Pauses = {value} WHERE Id = {started.Id}", Token);
+        }
+
+        var stored = (await store.GetAsync(started.Id, Token))!;
+
+        Assert.Empty(stored.Pauses);
+        Assert.False(stored.IsPaused);
     }
 
     private static async Task<(int ProblemId, int PatternId)> SeedAsync(TestDatabase database)

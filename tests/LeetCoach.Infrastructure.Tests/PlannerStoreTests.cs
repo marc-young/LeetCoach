@@ -130,16 +130,20 @@ public sealed class PlannerStoreTests
         Assert.Equal(3, defaults.ProblemsPerDay);
         Assert.Equal(0.9, defaults.DesiredRetention);
 
+        Assert.Equal(Difficulties.All, defaults.PracticeDifficulties);
+
         defaults.ProblemsPerDay = 5;
         defaults.DesiredRetention = 0.85;
         await store.SaveAsync(defaults, Token);
         defaults.NewPatternsPerDay = 2;
+        defaults.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard;
         await store.SaveAsync(defaults, Token);
 
         var saved = await new EfSettingsStore(database.Contexts).GetAsync(Token);
         Assert.Equal(5, saved.ProblemsPerDay);
         Assert.Equal(2, saved.NewPatternsPerDay);
         Assert.Equal(0.85, saved.DesiredRetention);
+        Assert.Equal(Difficulties.Medium | Difficulties.Hard, saved.PracticeDifficulties);
     }
 
     [Fact]
@@ -151,7 +155,7 @@ public sealed class PlannerStoreTests
         var attempts = new EfAttemptStore(database.Contexts);
         var problems = new EfProblemStore(database.Contexts);
         using var runner = Runner.Create();
-        var workspace = new Core.Workspace.WorkspaceService(problems, attempts, runner, clock);
+        var workspace = new Core.Workspace.WorkspaceService(problems, attempts, runner, clock, new Core.Workspace.PauseBroadcast());
         var planner = new PlannerService(new EfPatternStore(database.Contexts), problems, attempts, new EfSettingsStore(database.Contexts), workspace, clock);
 
         var snapshot = await planner.GetSnapshotAsync(Token);

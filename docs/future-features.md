@@ -1,6 +1,6 @@
 # Possible future features
 
-Ideas that aren't scheduled yet. Nothing here is committed to; an idea moves into the spec (`spec.md`) once it is designed. Problem Sets and pausing an Attempt are already planned for v2 (spec §12) and aren't repeated here.
+Ideas that aren't scheduled yet. Nothing here is committed to; an idea moves into the spec (`spec.md`) once it is designed. Problem Sets are already planned for v2 (spec §12) and aren't repeated here. Pausing an Attempt, once planned there too, is built (spec §6.7).
 
 ## Hidden Patterns
 
