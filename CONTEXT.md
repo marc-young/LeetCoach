@@ -78,6 +78,10 @@ _Avoid_: Card, repetition, reminder
 The day's set number of Problems: due Reviews first, with any remaining slots introducing a new Pattern in the Catalogue's teaching order.
 _Avoid_: Queue, session, agenda
 
+**Practice Difficulties**:
+The difficulty levels (Easy, Medium, Hard; at least one) that the Daily Plan offers Problems at. They decide only which Problems are offered, never when a Pattern is due.
+_Avoid_: Difficulty filter, level
+
 **Unstarted Pattern**:
 A Pattern with no Attempts yet. Never counted as weak.
 _Avoid_: New card, locked pattern

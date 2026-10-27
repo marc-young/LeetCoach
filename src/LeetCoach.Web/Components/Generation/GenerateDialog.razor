@@ -16,6 +16,12 @@
                 <MudToggleItem Value="@difficulty" Text="@difficulty.ToString()" />
             }
         </MudToggleGroup>
+        @if (!PracticeDifficulties.OrAll().Includes(_difficulty))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                You don't practise @_difficulty problems, so the Daily Plan won't offer this one unless you change your practice difficulties in Settings.
+            </MudAlert>
+        }
 
         <MudTextField T="string" @bind-Value="_description" Label="Description (optional)" Variant="Variant.Outlined" Lines="3"
                       MaxLength="GenerationService.MaxDescriptionLength"
@@ -48,6 +54,10 @@
 
     [Parameter]
     public Difficulty Difficulty { get; set; } = Difficulty.Medium;
+
+    /// <summary>The user's Practice Difficulties, to warn when a Problem would be one the plan never offers.</summary>
+    [Parameter]
+    public Difficulties PracticeDifficulties { get; set; } = Difficulties.All;
 
     protected override void OnInitialized()
     {

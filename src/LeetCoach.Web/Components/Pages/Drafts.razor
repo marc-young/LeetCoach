@@ -190,8 +190,9 @@
     {
         try
         {
-            var patterns = (await Planner.GetSnapshotAsync(CancellationToken.None)).Patterns.Select(p => p.Pattern).ToList();
-            await Launcher.AskAndStartAsync(patterns, null, Difficulty.Medium);
+            var snapshot = await Planner.GetSnapshotAsync(CancellationToken.None);
+            var patterns = snapshot.Patterns.Select(p => p.Pattern).ToList();
+            await Launcher.AskAndStartAsync(patterns, null, snapshot.PreferredDifficulty(PlanItemKind.Review), snapshot.PracticeDifficulties);
             _jobs = Jobs.List();
         }
         catch (Exception ex)

@@ -87,7 +87,7 @@ Persisted entities. Scheduling state is **not** among them (see §5.5).
 - Code: `CurrentCode` (auto-saved), `LastSubmittedCode?`, `FinalCode?`.
 - `Notes?`
 
-**Settings**: `ProblemsPerDay` (default 3), `NewPatternsPerDay` (default 1), `DesiredRetention` (default 0.9), `AnthropicModel`.
+**Settings**: `ProblemsPerDay` (default 3), `NewPatternsPerDay` (default 1), `DesiredRetention` (default 0.9), `PracticeDifficulties` (one or more of Easy/Medium/Hard, default all three; §5.6), `AnthropicModel`.
 
 ## 5. Planner
 
@@ -132,12 +132,14 @@ The Daily Plan is computed on demand for the current local date and never stored
 The plan is decided from the schedules as they stood at the start of the day, so practising never reshuffles it.
 
 1. **Due Reviews**: started Patterns whose due date is today or earlier, sorted by lowest current retrievability first. Take at most `ProblemsPerDay`.
-2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`. A Pattern with no Accepted Problem can't be introduced, so it is skipped (and the plan says how many were).
+2. **New Patterns**: if slots remain, add Unstarted Patterns in `TeachingOrder`, up to `NewPatternsPerDay`. A Pattern with no Accepted Problem at one of the **Practice Difficulties** can't be introduced, so it is skipped (and the plan says how many were, and whether they have no Problems at all or only ones at other difficulties).
 3. Any slots still free stay empty. The plan shows "done for today", and the user can still practise anything they choose.
-4. **Choosing a Problem for each item**: pick an Accepted Problem linked to the item's Pattern that the user has **never attempted**.
-   - Prefer Easy for a new Pattern and Medium for a Review, then fall back to any difficulty.
-   - If the Pattern has no unseen Problems, suggest the Problem attempted longest ago **and** offer "Generate a new Problem for this Pattern" (§7).
-   - One Problem is never offered for two items on the same day, and a Problem with an open Attempt for another Pattern isn't offered.
+4. **Choosing a Problem for each item**: pick an Accepted Problem at one of the Practice Difficulties, linked to the item's Pattern, that the user has **never attempted**.
+   - Prefer Easy for a new Pattern and Medium for a Review, then fall back to the other Practice Difficulties (Easy before Hard).
+   - If the Pattern has no unseen Problems at the Practice Difficulties, suggest the one attempted longest ago **and** offer "Generate a new Problem for this Pattern" (§7), at the difficulty the plan would prefer.
+   - One Problem is never offered for two items on the same day, and a Problem with an open Attempt for another Pattern isn't offered. If that leaves an item with nothing because an earlier item took the only Problem it could use, the earlier item takes another one instead.
+
+**Practice Difficulties** only decide which Problems the plan offers. They never change a schedule, so a due Review stays in the plan even if its Pattern has nothing to offer at them. Problems at other difficulties can still be opened from anywhere in the app.
 5. Items already completed today stay in the plan, marked as done with their Outcome. An item counts as done when an Attempt **targeting** its Pattern ended today; an open one shows the item as in progress.
 
 ### 5.7 Weak Patterns
@@ -392,6 +394,18 @@ These settle the questions that were left open when pausing was planned for v2 (
 4. **Pauses don't cap the Outcome.** The Outcome is self-reported anyway, and the lock hides the Problem in the app, though not elsewhere. The Outcome dialog shows the time spent against the Expected Time and how many times the user paused, so the choice between Struggled and Clean is an informed one.
 5. **Only one Attempt can be paused at a time**, since the lock leaves nothing else to pause. If two tabs race, the Attempt paused first holds the lock.
 6. **Pausing is offered only once an Attempt has started**: before the first action there is no clock to stop. Run and Submit are refused while paused, and the latest edits are saved before the pause takes effect.
+
+### Decisions made while building Practice Difficulties
+
+These came up while adding the choice of difficulties the plan offers (§5.6). They are listed here for the author to confirm.
+
+1. **A set, not a minimum or a range.** Easy, Medium and Hard are chosen independently (e.g. Easy and Hard only). At least one must be chosen; saving none is refused.
+2. **The difficulty preferences still apply within the set.** With Medium and Hard chosen, a new Pattern is introduced with Medium; with Easy and Hard, a Review gets Easy. A Problem generated from the Daily Plan or a Pattern's page defaults to that same difficulty, so the plan can offer it, and the generate dialog warns when the chosen difficulty isn't practised.
+3. **Filtering never changes schedules.** A due Review whose Pattern has nothing at the Practice Difficulties stays in the plan, with no Problem and the offer to generate one, rather than being dropped. Dropping it would hide a due Review just because of a display preference.
+4. **An item already worked on today stays**, even if its Problem's difficulty is no longer practised.
+5. **Items hand over a contested Problem.** Fewer difficulties make it likelier that a Problem linked to two Patterns is the only one one of them can use; choosing in plan order would leave that item empty, so the other item takes its next choice instead.
+6. **Stored as flags in one integer column.** A stored value outside the known levels keeps the levels it does name, and one naming none means every difficulty, so a hand-edited database can't empty the plan or crash it. Settings saved before this existed practise every difficulty.
+7. **Settings show what a choice leaves out**: the Problem count at each difficulty, and which Patterns would have nothing to offer.
 
 ## 12. Planned for v2
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using LeetCoach.Core.Problems;
 using LeetCoach.Core.Scheduling;
 
 namespace LeetCoach.Core.Planning;
@@ -20,6 +21,9 @@ public sealed class Settings
 
     /// <summary>The chance of recalling a Pattern that FSRS schedules each Review for.</summary>
     public double DesiredRetention { get; set; } = 0.9;
+
+    /// <summary>The difficulties the Daily Plan offers Problems at (spec §5.6). At least one.</summary>
+    public Difficulties PracticeDifficulties { get; set; } = Difficulties.All;
 
     /// <summary>The Claude model used to generate Problems.</summary>
     public string AnthropicModel { get; set; } = DefaultAnthropicModel;
@@ -45,6 +49,11 @@ public sealed class Settings
             errors.Add(string.Create(
                 CultureInfo.InvariantCulture,
                 $"Desired retention must be between {Fsrs.MinDesiredRetention:P0} and {Fsrs.MaxDesiredRetention:P0}."));
+        }
+
+        if (!PracticeDifficulties.IsValid())
+        {
+            errors.Add("Choose at least one difficulty to practise.");
         }
 
         if (string.IsNullOrWhiteSpace(AnthropicModel) || AnthropicModel.Length > 100)

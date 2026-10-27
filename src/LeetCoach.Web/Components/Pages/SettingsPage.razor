@@ -30,6 +30,36 @@
                              Min="0" Max="Settings.MaxNewPatternsPerDay" Class="mb-4"
                              HelperText="At most this many unstarted patterns are introduced each day, in teaching order. 0 pauses new patterns." />
 
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Practice difficulties</MudText>
+            <MudToggleGroup T="Difficulty" SelectionMode="SelectionMode.MultiSelection" Values="_settings.PracticeDifficulties.Levels()"
+                            ValuesChanged="DifficultiesChanged" Color="Color.Primary" Size="Size.Small" CheckMark="true" aria-label="Practice difficulties">
+                @foreach (var difficulty in Enum.GetValues<Difficulty>())
+                {
+                    <MudToggleItem Value="@difficulty" Text="@DifficultyLabel(difficulty)" />
+                }
+            </MudToggleGroup>
+            <MudText Typo="Typo.caption" Class="muted d-block mt-1 mb-2">
+                The plan only offers problems at these difficulties. Within them it still prefers Easy to introduce a pattern and
+                Medium for a review, and new problems it suggests generating are at a difficulty you practise.
+                You can still open any problem from Problems.
+            </MudText>
+            @if (_settings.PracticeDifficulties == Difficulties.None)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">Choose at least one difficulty to practise.</MudAlert>
+            }
+            else if (_coverage?.PatternsLeftOut(_settings.PracticeDifficulties) is { Count: > 0 } leftOut)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
+                    @leftOut.Count pattern@(leftOut.Count == 1 ? " has" : "s have") no @Display.DifficultyList(_settings.PracticeDifficulties) problems:
+                    @string.Join(", ", leftOut.Take(MaxNamesShown).Select(p => p.Name))@(leftOut.Count > MaxNamesShown ? $" and {leftOut.Count - MaxNamesShown} more" : "").
+                    The plan can't introduce @(leftOut.Count == 1 ? "it" : "them"), and @(leftOut.Count == 1 ? "its" : "their") reviews will ask you to generate a new problem.
+                </MudAlert>
+            }
+            else
+            {
+                <div class="mb-4"></div>
+            }
+
             <MudText Typo="Typo.subtitle2">Desired retention: @Display.Recall(_settings.DesiredRetention)</MudText>
             <MudSlider T="double" @bind-Value="_settings.DesiredRetention" Min="Fsrs.MinDesiredRetention" Max="Fsrs.MaxDesiredRetention" Step="0.01"
                        Color="Color.Primary" aria-label="Desired retention" />
@@ -53,7 +83,7 @@
             }
 
             <div class="d-flex gap-2 mt-5">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_busy">Save</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_busy || _settings.PracticeDifficulties == Difficulties.None)">Save</MudButton>
                 <MudButton Variant="Variant.Text" OnClick="ResetAsync" Disabled="_busy">Restore defaults</MudButton>
             </div>
         </MudPaper>
@@ -61,7 +91,10 @@
 </MudContainer>
 
 @code {
+    private const int MaxNamesShown = 5;
+
     private Settings? _settings;
+    private DifficultyCoverage? _coverage;
     private string? _error;
     private bool _busy;
 
@@ -70,11 +103,36 @@
         try
         {
             _settings = await Planner.GetSettingsAsync(CancellationToken.None);
+
+            // A value saved by hand outside the known levels shows as what the plan actually uses.
+            _settings.PracticeDifficulties = _settings.PracticeDifficulties.OrAll();
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Couldn't load the settings");
             _error = "Couldn't load the settings.";
+            return;
+        }
+
+        try
+        {
+            _coverage = await Planner.GetDifficultyCoverageAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Only the counts and the warning depend on it; the settings still work without.
+            Logger.LogWarning(ex, "Couldn't count the problems at each difficulty");
+        }
+    }
+
+    private string DifficultyLabel(Difficulty difficulty) =>
+        _coverage is null ? difficulty.ToString() : $"{difficulty} · {_coverage.ProblemCount(difficulty)}";
+
+    private void DifficultiesChanged(IEnumerable<Difficulty>? levels)
+    {
+        if (_settings is not null)
+        {
+            _settings.PracticeDifficulties = (levels ?? []).ToSet();
         }
     }
 
