@@ -29,6 +29,22 @@ public sealed class DraftReviewTests
     }
 
     [Fact]
+    public async Task Accepting_a_draft_moves_it_out_of_the_drafts()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateAsync(world);
+        var review = world.Review();
+
+        var accepted = await review.AcceptAsync(draft.Id, Token);
+
+        Assert.True(accepted.Succeeded, accepted.Error);
+        var listing = (await review.ListAsync(Token)).Single(l => l.Id == draft.Id);
+        Assert.Equal(ProblemStatus.Accepted, listing.Status);
+        Assert.Equal(world.Clock.UtcNow, listing.ReviewedAt);
+        Assert.Equal(ProblemStatus.Accepted, (await review.GetAsync(draft.Slug, Token))!.Status);
+    }
+
+    [Fact]
     public async Task Editing_only_the_wording_saves_without_running_the_judge_and_can_accept()
     {
         await using var world = await GenerationWorld.CreateAsync();

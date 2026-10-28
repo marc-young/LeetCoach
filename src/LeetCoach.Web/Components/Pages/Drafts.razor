@@ -44,11 +44,11 @@
         </MudAlert>
     }
 
-    @if (_jobs.Count > 0)
+    @if (VisibleJobs() is { Count: > 0 } jobs)
     {
         <section aria-label="Generations" class="mb-4">
             <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Generating</MudText>
-            @foreach (var job in _jobs)
+            @foreach (var job in jobs)
             {
                 <JobCard @key="job.Id" Job="job" OnCancel="Cancel" OnDismiss="Dismiss" />
             }
@@ -154,6 +154,16 @@
             Logger.LogError(ex, "Couldn't load the drafts");
             _error = "Couldn't load the drafts.";
         }
+    }
+
+    /// <summary>
+    /// The jobs worth showing. A succeeded job's draft that has since been accepted or rejected is done with, so its
+    /// "Review draft" card would only make it look like it is still waiting.
+    /// </summary>
+    private List<GenerationJob> VisibleJobs()
+    {
+        var reviewed = _listings?.Where(l => l.Status != ProblemStatus.Draft).Select(l => l.Slug).ToHashSet(StringComparer.Ordinal) ?? [];
+        return _jobs.Where(j => !(j.State == GenerationJobState.Succeeded && j.ProblemSlug is { } slug && reviewed.Contains(slug))).ToList();
     }
 
     /// <summary>Called on a background thread; a newly stored draft also refreshes the list below.</summary>
