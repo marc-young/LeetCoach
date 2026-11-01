@@ -5,8 +5,12 @@ A practice planner and workspace for coding-interview preparation: it decides wh
 ## Language
 
 **Pattern**:
-A reusable problem-solving technique (e.g. sliding window, two pointers, topological sort). Patterns are what LeetCoach schedules and measures mastery of.
+The recognisable idea a Problem Set schedules: in Algorithms a problem-solving technique (e.g. sliding window, two pointers, topological sort), in LINQ a choice of operators (e.g. a left join). Patterns are what LeetCoach schedules and measures mastery of. Each belongs to one Problem Set.
 _Avoid_: Topic, tag, category (LeetCode's "topics" are data structures, not techniques)
+
+**Problem Set**:
+A separate collection of Patterns and Problems testing one kind of knowledge, with its own teaching order, its own section of the Daily Plan and its own Verification Profile. **Algorithms** is everything in v1; **LINQ** is planned (spec §12). A Problem's Patterns are all in one Problem Set.
+_Avoid_: Track, course, module, deck
 
 **Problem**:
 An original coding challenge with a statement, a function signature, Test Cases and a Reference Solution, linked to one or more Patterns. It may cite a similar LeetCode problem, but never copies its text. Problems are the evidence for a Pattern's mastery, not the unit of scheduling.
@@ -35,6 +39,22 @@ _Avoid_: Answer, model solution
 **Brute Force**:
 An obviously correct but deliberately slow solution stored with a Problem. Verification checks that it agrees with every small Test Case and exceeds the Time Limit on a large one, which cross-checks the expected outputs and proves the large cases need the intended technique. Never shown while practising.
 _Avoid_: Naive solution, slow solution
+
+**Verification Profile**:
+The rules a Problem Set's Problems are verified by. **Algorithmic** requires large Test Cases and a Brute Force; **Fluency** requires Answer Rules and a Plain Solution instead (ADR 0008).
+_Avoid_: Mode, validation type
+
+**Plain Solution**:
+In a Fluency Problem Set, an obviously correct solution that ignores the Answer Rules, usually written with loops. Verification checks that it passes every Test Case and breaks at least one Answer Rule. Never shown while practising.
+_Avoid_: Loop solution, Brute Force (that one must be slow)
+
+**Answer Rule**:
+A constraint on how a Fluency Problem's answer is written (e.g. no loops, a single expression, query syntax), checked from the code before any Test Case runs and reported like a compile error.
+_Avoid_: Style rule, restriction, lint
+
+**Provided Type**:
+A record declared by a Problem and compiled alongside the user's code, so the signature can use domain data such as `Employee`.
+_Avoid_: Model, helper class
 
 **Draft Problem**:
 A generated Problem whose Reference Solution has passed all its Test Cases but that hasn't been accepted by hand yet. Never offered for a Review.
