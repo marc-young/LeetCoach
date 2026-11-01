@@ -411,13 +411,164 @@ These came up while adding the choice of difficulties the plan offers (§5.6). T
 
 ### Problem Sets
 
-v1 is entirely about data structures and algorithms. v2 adds **Problem Sets**: separate collections of Patterns and Problems, each testing a different kind of knowledge. The first example is a **LINQ** Problem Set that tests C# language and library features (e.g. `GroupBy`, `Join`, `SelectMany`, `Aggregate`, deferred execution) rather than algorithmic techniques.
+v1 is entirely about data structures and algorithms. v2 adds **Problem Sets**: separate collections of Patterns and Problems, each testing a different kind of knowledge. The first new one is **LINQ**, which tests fluency with C#'s query operators (`GroupBy`, `Join`, `SelectMany`, `Aggregate`, deferred execution) rather than algorithmic technique. Everything in v1 becomes the **Algorithms** Problem Set, and works exactly as before.
 
-Questions to settle when v2 is designed:
+The design below settles the questions that were left open here. Its decisions are listed in §12.12 for the author to confirm, and the change to verification is recorded in [ADR 0008](adr/0008-verification-depends-on-the-problem-set.md).
 
-- **Language**: a Pattern is currently defined as a problem-solving technique. LINQ "Patterns" would be language skills, so either the definition widens or the Problem Set gets its own term.
-- **Planning**: does the Daily Plan mix Problem Sets, or does the user choose which ones are active, with a share of the day's Problems for each?
-- **Workspace fit**: LINQ problems may call for more than a single `Solution` method, e.g. provided record types or seed collections. They may also need new comparison modes, or rules about *how* the answer is written (e.g. "must use query syntax", "no loops").
-- **Generation**: prompts and the verification rules become specific to each Problem Set.
+#### 12.1 Model
+
+**ProblemSet** (new entity): `Id`, `Slug` (stable, unique: `algorithms`, `linq`), `Name`, `Description`, `Order`, `IsActive`, `Verification` (a Verification Profile, §12.3), `ProblemsPerDay`, `NewPatternsPerDay`, `PracticeDifficulties`, and the default Expected Time for each difficulty.
+
+- **Pattern** gains `ProblemSetId`. The Pattern's definition widens from "problem-solving technique" to "the recognisable idea a Problem Set schedules": a technique in Algorithms, a choice of operators in LINQ (e.g. a left join is `GroupJoin` with `DefaultIfEmpty`). ADR 0003 applies unchanged: LINQ schedules Patterns, not Problems.
+- `TeachingOrder` is ordered **within** a Problem Set.
+- A Problem belongs to the Problem Set of its Patterns. All of a Problem's Patterns must be in one Problem Set, and the validator refuses a Problem that mixes them.
+- Two Patterns can be merged only if they are in the same Problem Set.
+- **Problem** gains `ProvidedTypes?` (§12.4), `AnswerRules` (§12.6) and `PlainSolution?` (§12.3).
+- **Settings** loses `ProblemsPerDay`, `NewPatternsPerDay` and `PracticeDifficulties`. They move to each Problem Set, and a migration copies the current values to Algorithms. `DesiredRetention` and `AnthropicModel` stay global.
+
+#### 12.2 Planning
+
+- The Daily Plan is one section per **active** Problem Set, in `Order`. Each section is built by §5.6 on its own, with that Problem Set's Patterns, slots, new-Pattern limit and Practice Difficulties. A Problem Set's sections never compete for slots, so adding LINQ can't push out an Algorithms Review, and the reverse.
+- LINQ defaults to 1 Problem a day and 1 new Pattern a day, and starts **inactive**, so upgrading changes nothing until the user turns it on.
+- **Deactivating** a Problem Set hides its section and its Weak Patterns. It changes no schedule (ADR 0004): its Reviews keep falling due, and when it is turned on again §5.6 takes the most overdue first, at most that Problem Set's `ProblemsPerDay`.
+- Weak Patterns (§5.7) are ranked within each Problem Set, since stabilities from different kinds of knowledge aren't comparable.
+- Problems from inactive Problem Sets can still be opened and practised from anywhere in the app, as with Practice Difficulties. Attempts at them update schedules as usual.
+
+#### 12.3 Verification Profiles
+
+Each Problem Set has one **Verification Profile**, which decides what §8.2 step 3 checks and what a Problem must contain (ADR 0008).
+
+**Algorithmic** (Algorithms): §7.3 and §8.2 exactly as in v1. Large Test Cases with generators, a Brute Force that exceeds the Time Limit on a large case, and the Time Limit taken from the Reference Solution's slowest case.
+
+**Fluency** (LINQ): the question is whether the user can express an answer idiomatically, not whether it's fast.
+- **No large Test Cases and no Brute Force.** Most LINQ Problems are linear whichever way they are written, so a Brute Force that times out can't exist. Requiring one would make the Problem Set impossible to verify.
+- **At least one Answer Rule** (§12.6), so a Problem can't be solved with a loop that ignores the operators it is about.
+- **A Plain Solution** takes the Brute Force's place as the independent cross-check: an obviously correct solution that **ignores the Answer Rules**, usually with loops. It must pass every Test Case and **break at least one Answer Rule**. Agreeing proves the expected values are right; breaking a rule proves the rules really constrain the answer. This matches what the Brute Force proves about large cases.
+- The Reference Solution must pass every Test Case and satisfy every Answer Rule.
+- The Time Limit is 2000 ms (the §7.3 minimum, since nothing is large). It only stops runaway code, such as an eager solution reading an endless sequence (§12.5).
+- Test Cases: 2–3 visible and 6–12 hidden, as in v1. The hidden ones must cover the cases LINQ makes easy to get wrong: empty input, ties, duplicates, `null` elements and case sensitivity.
+
+Expected Time defaults for LINQ are Easy 5, Medium 10 and Hard 20 minutes.
+
+#### 12.4 Signatures and Provided Types
+
+Supported types (§6.1) gain:
+
+| Type | Test Case encoding | Notes |
+| --- | --- | --- |
+| `decimal` | JSON number | Compared by value, so `150` equals `150.00`. The comparer already does this for non-integers, within `double` precision. |
+| `IEnumerable<T>` | as a parameter, a JSON array or a sequence object (§12.5); as a return value, a JSON array | `T` is a scalar, an array of scalars, or a Provided Type. A returned sequence is enumerated once by the harness, after the method returns, so exceptions raised lazily inside a lambda are reported against that case and line. |
+| `Dictionary<K, V>` | JSON object | `K` is `string`, `int`, `long` or `char`, written as the key's invariant string form. `V` is any supported type. Key order never matters (objects already compare that way). |
+| Provided Types | JSON object, one property per record member, camelCase | see below |
+
+**Provided Types**: a Problem may carry `ProvidedTypes`, C# source declaring **positional records only** (e.g. `public record Employee(string Name, string Department, decimal Salary);`), with members of supported types.
+- They are compiled into the same assembly as the user's code, and shown above the stub as "Provided for you", as `ListNode` and `TreeNode` are now (`StarterCode`).
+- The harness builds a record from a JSON object through its positional constructor, matching parameter names case-insensitively, and writes a record back as an object of its public properties.
+- The validator refuses anything but record declarations, a member type outside the supported set, and a name clashing with `Solution`, `ListNode` or `TreeNode`.
+- Value tuples aren't supported. A Problem returns a Provided Type instead, which also reads better in test feedback (`{"name":"Ann","department":"IT"}` rather than `{"item1":…}`).
+
+#### 12.5 Sequence inputs
+
+An `IEnumerable<T>` parameter isn't passed as an array. The harness passes an **instrumented sequence** that records how the solution consumed it. A Test Case can then check the behaviour LINQ is really about, not only the answer. In `InputJson`, the parameter's value is either:
+
+- a plain array: an ordinary sequence, with nothing checked; or
+- a **sequence object** with some of these properties:
+
+| Property | Meaning | Fails when |
+| --- | --- | --- |
+| `items` | the elements | — |
+| `cycle` | elements repeated forever, instead of `items` | (see `maxRead`) |
+| `maxPasses` | how many times the sequence may be enumerated | `GetEnumerator` is called more often, e.g. `Count()` then `Where(...)` |
+| `maxRead` | how many elements may be pulled in total | more are read, e.g. `ToList()` before `First`. Required with `cycle`. |
+| `deferred` | `true`: the method must not read the sequence until its result is enumerated | an element is read before the method returns |
+
+- A violation is a new verdict, **Sequence Misuse**, reported like a wrong answer with a plain explanation: "`numbers` was enumerated 2 times; at most 1 is allowed" or "`numbers` was read before the result was enumerated, so the query isn't deferred". The case counts as failed.
+- A `cycle` sequence with `maxRead` makes "stops early" testable without waiting for the Time Limit: an eager solution fails as soon as it reads one element too many.
+- Test feedback shows a sequence object's input as its elements followed by its limits (`[1, 2, 3, …] repeating · read at most 10`).
+
+These checks make the **Deferred execution** Pattern (§12.9) possible.
+
+#### 12.6 Answer Rules
+
+`AnswerRules` is a set chosen from a fixed list. Each rule is checked by a Roslyn syntax walker over the user's whole code, helper methods included, after compiling and before any case runs:
+
+| Rule | Refuses |
+| --- | --- |
+| `NoLoops` | `for`, `foreach`, `while`, `do` and `goto` |
+| `SingleExpression` | a method body other than one expression (an expression-bodied member or a single `return`), in the method being solved |
+| `QuerySyntax` | an answer without a query expression (`from … select …`) |
+| `MethodSyntax` | an answer with a query expression |
+
+- A broken rule is reported as a compile error with inline markers (§6.5), with IDs `LC0001`–`LC0004` and a message naming the rule, so the existing compile-error feedback shows it unchanged. A Run or Submit that breaks a rule runs no cases, and the Submit still counts in `SubmitCount`.
+- The statement lists the Problem's rules under **Rules**, generated from `AnswerRules`, so the text and the check can't disagree.
+- Rules are only for the Fluency profile. An Algorithmic Problem has none.
+
+#### 12.7 Generation
+
+- `IProblemGenerator.GenerateAsync` is unchanged. The Pattern decides the Problem Set, and the Problem Set's Verification Profile chooses the prompt, the draft schema and the checks.
+- The Fluency draft schema drops the large-case generators and the Brute Force, and adds `providedTypes`, `answerRules`, `plainSolution` and sequence objects in Test Case inputs.
+- `DraftValidator` checks the profile's requirements (§12.3), and `ProblemVerifier` runs the profile's checks. Repair (at most 2) and the Drafts view are unchanged.
+- The LINQ prompt asks for scenarios that need the Pattern's operators, rather than "use `GroupBy`" exercises. It asks for Hints that get more specific, with only the last one naming the operator.
+- `SimilarLeetCodeUrl` doesn't apply to LINQ and is always dropped (§11, slice 3, item 3).
+
+#### 12.8 Catalogue
+
+- `catalogue.json` gains a `problemSets` array (slug, name, description, order, Verification Profile and default settings). Each Pattern gains `problemSet`, a slug; a Pattern without one belongs to `algorithms`, so the current file stays valid.
+- Problems gain `providedTypes`, `answerRules` and `plainSolution`, each left out when empty, so export still reproduces an unchanged file byte for byte (§11, slice 3, item 8).
+- Import stays idempotent (§8.4): a missing Problem Set is inserted, and an existing one, including the user's settings for it, is never touched.
+- `CatalogueTests` runs each Problem through its own profile's checks: Brute Force and large cases for Algorithms; Plain Solution and Answer Rules for LINQ.
+
+#### 12.9 The LINQ Problem Set
+
+Patterns, in teaching order:
+
+| # | Pattern | Operators |
+| --- | --- | --- |
+| 1 | Filtering and projection | `Where`, `Select`, `OfType` |
+| 2 | Flattening | `SelectMany` |
+| 3 | Ordering and partitioning | `OrderBy`/`ThenBy`, `Skip`, `Take`, `TakeWhile`, `Chunk` |
+| 4 | Element operators | `First`, `Last`, `Single` and their `OrDefault` forms, `ElementAt` |
+| 5 | Set operations | `Distinct`, `DistinctBy`, `Union`, `Intersect`, `Except`, comparers |
+| 6 | Indexed and paired sequences | indexed `Select`/`Where`, `Zip`, `Index` |
+| 7 | Aggregation | `Sum`, `Count`, `MinBy`/`MaxBy`, `Aggregate` with a seed |
+| 8 | Grouping | `GroupBy`, `ToLookup`, `ToDictionary`, `CountBy`, `AggregateBy` |
+| 9 | Joins | `Join`, `GroupJoin`, left joins with `DefaultIfEmpty` |
+| 10 | Deferred execution | lazy pipelines, single enumeration, early exit, `yield return` |
+
+**Seed content.** The author's local LINQ exercise collection (40 exercises adapted from PYnative's C# LINQ exercises) is the syllabus, not the source text. ADR 0005 applies: each Problem is rewritten as an original scenario, with new examples, 2–3 graded Hints and the full Test Case set, and passes Fluency verification. The initial target is 2 hand-written Problems per Pattern (one Easy, one Medium); generation fills in the rest, to 3–5 per Pattern as in §8.4. The collection's 33 Easy exercises are mostly single-operator warm-ups. They suit a newly introduced Pattern, but a Review needs a Problem where the operator has to be recognised, so Medium Problems matter more here.
+
+No Attempts are created from progress made outside LeetCoach. Under ADR 0004 they would be invented history.
+
+#### 12.10 Not included
+
+- Problems that span Problem Sets, and Problem Sets in languages other than C#.
+- `IQueryable` and translation to SQL (EF Core). That would need a database inside the harness, which is a different Problem Set.
+- `ILookup`, `IGrouping` and value tuples as signature types. Problems use `Dictionary` and Provided Types instead.
+- Answer Rules beyond the four in §12.6, such as "no `ToList`". `maxPasses` and `deferred` (§12.5) test what such a rule would be for, and test it by behaviour.
+
+#### 12.11 Building it
+
+Build in vertical slices, as in §10: each one adds LINQ practice that can be used before the next starts. Each slice adds the next Patterns in teaching order (§12.9) with their hand-written seed Problems (2 per Pattern, one Easy and one Medium), so the Daily Plan never has to skip a Pattern for lack of Problems (§5.6).
+
+1. **Thinnest LINQ**: Problem Sets (§12.1–12.2: the entity, Pattern membership, the migration, per-Problem-Set planning and settings) and the Catalogue format (§12.8). The Fluency profile (§12.3) with the `NoLoops` rule and the Plain Solution. Signatures use only the v1 types (§6.1). Patterns 1–6: Filtering and projection, Flattening, Ordering and partitioning, Element operators, Set operations, and Indexed and paired sequences.
+   **Done when** the Algorithms plan, its tests and the exported Catalogue are unchanged; the LINQ section can be turned on and introduces Pattern 1; a looping answer is refused with an inline marker; and every seed Problem passes `CatalogueTests`.
+   This is the largest slice, because Problem Sets have to come first. It can be split if needed: first Problem Sets with only Algorithms (no visible change, proven by the existing tests), then the Fluency profile and the Patterns.
+2. **Domain data**: `decimal`, `Dictionary<K, V>`, Provided Types, and `IEnumerable<T>` as an ordinary parameter and return type (§12.4). The `SingleExpression`, `QuerySyntax` and `MethodSyntax` rules (§12.6). Patterns 7–9: Aggregation, Grouping and Joins.
+   **Done when** each new type round-trips in the runner tests; a record-based Problem shows its Provided Types above the stub; and the slice's seed Problems pass `CatalogueTests`.
+3. **Sequence checks**: sequence objects, the Sequence Misuse verdict and how test feedback shows them (§12.5). Pattern 10: Deferred execution. Sequence checks can also be added to Test Cases of the earlier Patterns' Problems.
+   **Done when** each check (`maxPasses`, `maxRead` with `items` and with `cycle`, and `deferred`) has a failing and a passing runner test, and the Deferred execution seed Problems pass `CatalogueTests`.
+4. **Generation**: the Fluency prompt and draft schema, and the Drafts view fields (§12.7). It comes last because the draft schema follows the types and sequence checks, so building it earlier would mean rewriting it in slices 2 and 3.
+   **Done when** a LINQ Problem is generated, verified, accepted, offered in the LINQ section of the Daily Plan and exported.
+
+#### 12.12 Decisions to confirm
+
+1. **Planning settings move to each Problem Set**, rather than one daily total shared between them. Separate counts need no rule for dividing slots, and one Problem Set can never crowd out another's Reviews.
+2. **LINQ starts inactive**, so upgrading leaves the plan as it was.
+3. **The Pattern's definition widens** rather than LINQ getting its own term. Everything that works on Patterns (FSRS, merging, Weak Patterns, Target Patterns) applies to LINQ unchanged.
+4. **Fluency Problems have no large cases and no Brute Force**, and a Plain Solution that breaks an Answer Rule takes its place (ADR 0008).
+5. **Answer Rules are reported as compile errors**, so they reuse the inline-marker feedback and don't spend a Test Case.
+6. **Sequence checks are per Test Case**, not per Problem. A Problem can have ordinary cases for the answer and a few strict ones for laziness, and the strict ones are visible in the input.
+7. **Provided Types are positional records declared per Problem**, not shared across a Problem Set, so every Problem stays self-contained in the Catalogue and in a generated draft.
+8. **The LINQ exercise collection is a syllabus only**; its text isn't copied (ADR 0005).
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.
