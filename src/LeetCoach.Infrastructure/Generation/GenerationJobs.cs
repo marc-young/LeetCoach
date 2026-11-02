@@ -108,6 +108,12 @@ public sealed partial class GenerationJobs : IDisposable
             return OperationResult<GenerationJob>.Failure("That pattern no longer exists.");
         }
 
+        // Refused here rather than as a job that fails at once, so the user is told where they asked (spec §12.11).
+        if (GenerationService.CanGenerateFor(pattern, await _patterns.ListProblemSetsAsync(cancellationToken)) is { } refused)
+        {
+            return OperationResult<GenerationJob>.Failure(refused);
+        }
+
         order = order with { PatternId = pattern.Id };
         Entry entry;
         lock (_gate)

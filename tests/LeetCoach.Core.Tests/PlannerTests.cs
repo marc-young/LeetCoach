@@ -136,7 +136,7 @@ public sealed class PlannerTests
 
         var snapshot = await _s.SnapshotAsync();
         Assert.False(snapshot.Find(TwoPointers)!.IsStarted);
-        Assert.Equal(PlanItemState.AwaitingOutcome, Assert.Single(snapshot.Plan.Items).State);
+        Assert.Equal(PlanItemState.AwaitingOutcome, Assert.Single(snapshot.Plans.Single().Items).State);
     }
 
     [Fact]
@@ -172,12 +172,12 @@ public sealed class PlannerTests
     [Fact]
     public async Task New_patterns_are_limited_per_day_and_by_the_slots()
     {
-        Assert.True((await _s.SaveSettingsAsync(s => s.NewPatternsPerDay = 2)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.NewPatternsPerDay = 2)).Succeeded);
         var limited = await _s.PlanAsync();
         Assert.Equal([TwoPointers, SlidingWindow], limited.Items.Select(i => i.Pattern.Pattern.Id));
         Assert.Equal(1, limited.NewPatternsWaiting);
 
-        Assert.True((await _s.SaveSettingsAsync(s => s.NewPatternsPerDay = 10)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.NewPatternsPerDay = 10)).Succeeded);
         var plan = await _s.PlanAsync();
         Assert.Equal([TwoPointers, SlidingWindow, HashMap], plan.Items.Select(i => i.Pattern.Pattern.Id));
 
@@ -185,14 +185,14 @@ public sealed class PlannerTests
         Assert.Equal(1, plan.UnstartedWithoutProblems);
         Assert.Equal(0, plan.NewPatternsWaiting);
 
-        Assert.True((await _s.SaveSettingsAsync(s => s.ProblemsPerDay = 2)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.ProblemsPerDay = 2)).Succeeded);
         Assert.Equal(2, (await _s.PlanAsync()).Items.Count);
     }
 
     [Fact]
     public async Task Due_reviews_come_first_lowest_retrievability_first_and_fill_the_slots()
     {
-        await _s.SaveSettingsAsync(s => s.ProblemsPerDay = 2);
+        await _s.SavePlanSettingsAsync(s => s.ProblemsPerDay = 2);
         await _s.PractiseAsync(HashMapEasy, Outcome.Struggled);
         await _s.PractiseAsync(SlidingWindowEasy, Outcome.Hinted);
         await _s.PractiseAsync(TwoPointersEasy, Outcome.Failed);
@@ -329,7 +329,7 @@ public sealed class PlannerTests
     [InlineData(Difficulties.Easy)]
     public async Task Over_two_months_the_plan_keeps_its_promises_every_day(Difficulties difficulties)
     {
-        Assert.True((await _s.SaveSettingsAsync(s =>
+        Assert.True((await _s.SavePlanSettingsAsync(s =>
         {
             s.ProblemsPerDay = 2;
             s.NewPatternsPerDay = 1;
@@ -342,7 +342,7 @@ public sealed class PlannerTests
         for (var day = 0; day < 60; day++)
         {
             var snapshot = await _s.SnapshotAsync();
-            var plan = snapshot.Plan;
+            var plan = snapshot.Plans.Single();
 
             Assert.True(plan.Items.Count <= plan.Slots);
             Assert.Equal(plan.Items.Count, plan.Items.Select(i => i.Pattern.Pattern.Id).Distinct().Count());
@@ -367,7 +367,7 @@ public sealed class PlannerTests
                 }
             }
 
-            var after = (await _s.SnapshotAsync()).Plan;
+            var after = (await _s.SnapshotAsync()).Plans.Single();
             Assert.Equal(plan.Items.Select(i => i.Pattern.Pattern.Id), after.Items.Select(i => i.Pattern.Pattern.Id));
             Assert.True(after.IsComplete);
 
@@ -385,7 +385,7 @@ public sealed class PlannerTests
     [Fact]
     public async Task A_new_pattern_is_introduced_at_the_easiest_practice_difficulty()
     {
-        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard)).Succeeded);
 
         var item = Assert.Single((await _s.PlanAsync()).Items);
 
@@ -397,7 +397,7 @@ public sealed class PlannerTests
     [Fact]
     public async Task A_pattern_without_problems_at_the_practice_difficulties_is_not_introduced()
     {
-        Assert.True((await _s.SaveSettingsAsync(s =>
+        Assert.True((await _s.SavePlanSettingsAsync(s =>
         {
             s.PracticeDifficulties = Difficulties.Hard;
             s.NewPatternsPerDay = 10;
@@ -405,11 +405,11 @@ public sealed class PlannerTests
 
         var snapshot = await _s.SnapshotAsync();
 
-        var item = Assert.Single(snapshot.Plan.Items);
+        var item = Assert.Single(snapshot.Plans.Single().Items);
         Assert.Equal(TwoPointersHard, item.Problem!.Id);
-        Assert.Equal(2, snapshot.Plan.UnstartedOnlyAtOtherDifficulties);
-        Assert.Equal(1, snapshot.Plan.UnstartedWithoutProblems);
-        Assert.Equal(0, snapshot.Plan.NewPatternsWaiting);
+        Assert.Equal(2, snapshot.Plans.Single().UnstartedOnlyAtOtherDifficulties);
+        Assert.Equal(1, snapshot.Plans.Single().UnstartedWithoutProblems);
+        Assert.Equal(0, snapshot.Plans.Single().NewPatternsWaiting);
         Assert.True(snapshot.Find(HashMap)!.HasProblemsOnlyAtOtherDifficulties);
         Assert.Equal((2, 2, 0, 0), Counts(snapshot.Find(HashMap)!));
         Assert.Equal((3, 3, 1, 1), Counts(snapshot.Find(TwoPointers)!));
@@ -422,7 +422,7 @@ public sealed class PlannerTests
     public async Task A_problem_two_items_want_goes_to_the_one_with_no_other_choice()
     {
         // Snack run is sliding window's first Medium choice by title, but hash map's only Medium problem.
-        Assert.True((await _s.SaveSettingsAsync(s =>
+        Assert.True((await _s.SavePlanSettingsAsync(s =>
         {
             s.PracticeDifficulties = Difficulties.Medium;
             s.NewPatternsPerDay = 10;
@@ -439,7 +439,7 @@ public sealed class PlannerTests
     [Fact]
     public async Task A_review_repeats_a_problem_at_the_practice_difficulties_rather_than_offer_an_unseen_one_at_another()
     {
-        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = Difficulties.Medium)).Succeeded);
         await _s.PractiseAsync(TwoPointersMedium, Outcome.Failed);
         _s.AdvanceDays();
 
@@ -455,18 +455,18 @@ public sealed class PlannerTests
     public async Task A_due_review_with_nothing_at_the_practice_difficulties_asks_for_a_problem_it_can_offer()
     {
         await _s.PractiseAsync(HashMapEasy, Outcome.Failed);
-        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
         _s.AdvanceDays();
 
         var snapshot = await _s.SnapshotAsync();
 
         // Its review stays in the plan: the schedule doesn't depend on which difficulties are offered.
-        var item = Assert.Single(snapshot.Plan.Items, i => i.Pattern.Pattern.Id == HashMap);
+        var item = Assert.Single(snapshot.Plans.Single().Items, i => i.Pattern.Pattern.Id == HashMap);
         Assert.Equal(PlanItemKind.Review, item.Kind);
         Assert.Null(item.Problem);
         Assert.Equal(ProblemChoice.None, item.Choice);
         Assert.True(item.NeedsNewProblem);
-        Assert.Equal(Difficulty.Hard, snapshot.PreferredDifficulty(item.Kind));
+        Assert.Equal(Difficulty.Hard, PlannerSnapshot.PreferredDifficulty(item.Kind, item.Pattern.ProblemSet));
     }
 
     [Fact]
@@ -476,7 +476,7 @@ public sealed class PlannerTests
         await _s.PractiseAsync(SlidingWindowEasy, Outcome.Clean);
         var before = (await _s.SnapshotAsync()).Patterns.Select(p => (p.Pattern.Id, p.Schedule.Due, p.Schedule.State)).ToList();
 
-        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
 
         Assert.Equal(before, (await _s.SnapshotAsync()).Patterns.Select(p => (p.Pattern.Id, p.Schedule.Due, p.Schedule.State)));
     }
@@ -486,7 +486,7 @@ public sealed class PlannerTests
     {
         var started = await _s.StartAsync(TwoPointersEasy);
 
-        Assert.True((await _s.SaveSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
+        Assert.True((await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = Difficulties.Hard)).Succeeded);
 
         var item = Assert.Single((await _s.PlanAsync()).Items);
         Assert.Equal(PlanItemState.InProgress, item.State);
@@ -514,11 +514,11 @@ public sealed class PlannerTests
     [InlineData(Difficulties.Easy | (Difficulties)16)]
     public async Task Practice_difficulties_need_at_least_one_known_level(Difficulties difficulties)
     {
-        var saved = await _s.SaveSettingsAsync(s => s.PracticeDifficulties = difficulties);
+        var saved = await _s.SavePlanSettingsAsync(s => s.PracticeDifficulties = difficulties);
 
         Assert.False(saved.Succeeded);
         Assert.Contains("difficulty", saved.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(Difficulties.All, (await _s.Planner.GetSettingsAsync(Token)).PracticeDifficulties);
+        Assert.Equal(Difficulties.All, (await _s.AlgorithmsAsync()).PracticeDifficulties);
     }
 
     [Theory]
@@ -533,12 +533,13 @@ public sealed class PlannerTests
             new(2, "q", "Q", (Difficulty)9, 40, ["A"], [1]),
         };
         var input = new PlannerInput(
-            [new Pattern { Id = 1, Slug = "a", Name = "A", TeachingOrder = 1 }], problems, [], new Settings { PracticeDifficulties = stored }, Start, TimeZoneInfo.Utc);
+            [new Pattern { Id = 1, Slug = "a", Name = "A", TeachingOrder = 1 }], problems, [], new Settings(), Start, TimeZoneInfo.Utc,
+            [new ProblemSet { Id = ProblemSet.AlgorithmsId, Slug = "algorithms", Name = "Algorithms", PracticeDifficulties = stored }]);
 
         var snapshot = Planner.Build(input);
 
-        Assert.Equal(used, snapshot.PracticeDifficulties);
-        Assert.Equal(1, Assert.Single(snapshot.Plan.Items).Problem!.Id);
+        Assert.Equal(used, snapshot.Plans.Single().ProblemSet.PracticeDifficulties.OrAll());
+        Assert.Equal(1, Assert.Single(snapshot.Plans.Single().Items).Problem!.Id);
         Assert.Equal(1, snapshot.Patterns.Single().OfferedProblemCount);
     }
 
@@ -547,7 +548,7 @@ public sealed class PlannerTests
     {
         await _s.Planner.MergePatternsAsync(BinarySearch, TwoPointers, Token);
 
-        var coverage = await _s.Planner.GetDifficultyCoverageAsync(Token);
+        var coverage = await _s.Planner.GetDifficultyCoverageAsync(ProblemSet.AlgorithmsId, Token);
 
         Assert.Equal(3, coverage.ProblemCount(Difficulty.Easy));
         Assert.Equal(3, coverage.ProblemCount(Difficulty.Medium));
@@ -577,9 +578,9 @@ public sealed class PlannerTests
     [Fact]
     public async Task Added_patterns_get_a_unique_slug_and_go_last_in_teaching_order()
     {
-        var added = await _s.Planner.AddPatternAsync("  Two Pointers II ", "  more  ", Token);
-        var again = await _s.Planner.AddPatternAsync("two pointers ii", "", Token);
-        var blank = await _s.Planner.AddPatternAsync("   ", "", Token);
+        var added = await _s.Planner.AddPatternAsync(ProblemSet.AlgorithmsId, "  Two Pointers II ", "  more  ", Token);
+        var again = await _s.Planner.AddPatternAsync(ProblemSet.AlgorithmsId, "two pointers ii", "", Token);
+        var blank = await _s.Planner.AddPatternAsync(ProblemSet.AlgorithmsId, "   ", "", Token);
 
         Assert.True(added.Succeeded);
         Assert.Equal("two-pointers-ii", added.Value.Slug);
@@ -608,7 +609,7 @@ public sealed class PlannerTests
         Assert.Equal("Hashing", snapshot.Find(HashMap)!.Pattern.Name);
 
         // The new teaching order decides which Pattern is introduced next.
-        Assert.Equal(HashMap, Assert.Single(snapshot.Plan.Items).Pattern.Pattern.Id);
+        Assert.Equal(HashMap, Assert.Single(snapshot.Plans.Single().Items).Pattern.Pattern.Id);
     }
 
     [Fact]
@@ -637,24 +638,32 @@ public sealed class PlannerTests
     }
 
     [Theory]
-    [InlineData(0, 1, 0.9)]
-    [InlineData(21, 1, 0.9)]
-    [InlineData(3, -1, 0.9)]
-    [InlineData(3, 11, 0.9)]
-    [InlineData(3, 1, 0.5)]
-    [InlineData(3, 1, 0.99)]
-    [InlineData(3, 1, double.NaN)]
-    public async Task Settings_outside_their_ranges_are_refused(int problemsPerDay, int newPerDay, double retention)
+    [InlineData(0, 1)]
+    [InlineData(21, 1)]
+    [InlineData(3, -1)]
+    [InlineData(3, 11)]
+    public async Task Plan_settings_outside_their_ranges_are_refused(int problemsPerDay, int newPerDay)
     {
-        var saved = await _s.SaveSettingsAsync(s =>
+        var saved = await _s.SavePlanSettingsAsync(s =>
         {
             s.ProblemsPerDay = problemsPerDay;
             s.NewPatternsPerDay = newPerDay;
-            s.DesiredRetention = retention;
         });
 
         Assert.False(saved.Succeeded);
-        Assert.Equal(3, (await _s.Planner.GetSettingsAsync(Token)).ProblemsPerDay);
+        Assert.Equal(3, (await _s.AlgorithmsAsync()).ProblemsPerDay);
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.99)]
+    [InlineData(double.NaN)]
+    public async Task A_desired_retention_outside_its_range_is_refused(double retention)
+    {
+        var saved = await _s.SaveSettingsAsync(s => s.DesiredRetention = retention);
+
+        Assert.False(saved.Succeeded);
+        Assert.Equal(0.9, (await _s.Planner.GetSettingsAsync(Token)).DesiredRetention);
     }
 
     [Fact]
@@ -672,14 +681,15 @@ public sealed class PlannerTests
     [Fact]
     public void A_stored_retention_out_of_range_is_clamped_rather_than_crashing_the_plan()
     {
-        var input = new PlannerInput([], [], [], new Settings { DesiredRetention = 5, ProblemsPerDay = 0 }, Start, TimeZoneInfo.Utc);
+        var input = new PlannerInput([], [], [], new Settings { DesiredRetention = 5 }, Start, TimeZoneInfo.Utc,
+            [new ProblemSet { Id = ProblemSet.AlgorithmsId, Slug = "algorithms", Name = "Algorithms", ProblemsPerDay = 0 }]);
 
         var snapshot = Planner.Build(input);
 
         Assert.Equal(0.97, snapshot.Fsrs.DesiredRetention);
-        Assert.Equal(1, snapshot.Plan.Slots);
-        Assert.Empty(snapshot.Plan.Items);
-        Assert.True(snapshot.Plan.IsComplete);
+        Assert.Equal(1, snapshot.Plans.Single().Slots);
+        Assert.Empty(snapshot.Plans.Single().Items);
+        Assert.True(snapshot.Plans.Single().IsComplete);
     }
 
     [Fact]

@@ -20,6 +20,11 @@ public sealed class ProblemVerifierTests
         }
 
         Assert.NotEmpty(problems);
+
+        // Each Problem by its own Problem Set's profile (spec §12.3); the LINQ ones are covered by CatalogueTests.
+        var algorithmic = (await world.Patterns.ListAsync(Token)).Where(p => p.ProblemSetId == ProblemSet.AlgorithmsId).Select(p => p.Id).ToHashSet();
+        problems = problems.Where(p => p.Patterns.All(l => algorithmic.Contains(l.PatternId))).ToList();
+        Assert.NotEmpty(problems);
         foreach (var problem in problems)
         {
             // Forget the stored outputs, as a fresh draft has none, and let verification compute them again.

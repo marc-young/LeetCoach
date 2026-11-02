@@ -12,6 +12,8 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
 {
     private static readonly JsonSerializerOptions SignatureJson = new(JsonSerializerDefaults.Web);
 
+    public DbSet<ProblemSet> ProblemSets => Set<ProblemSet>();
+
     public DbSet<Pattern> Patterns => Set<Pattern>();
 
     public DbSet<Problem> Problems => Set<Problem>();
@@ -29,10 +31,22 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ProblemSet>(problemSet =>
+        {
+            problemSet.HasIndex(s => s.Slug).IsUnique();
+            problemSet.Property(s => s.Slug).HasMaxLength(60);
+            problemSet.Property(s => s.Name).HasMaxLength(ProblemSet.MaxNameLength);
+            problemSet.Property(s => s.Verification).HasConversion<string>();
+        });
+
         modelBuilder.Entity<Pattern>(pattern =>
         {
             pattern.HasIndex(p => p.Slug).IsUnique();
             pattern.HasOne<Pattern>().WithMany().HasForeignKey(p => p.MergedIntoId).OnDelete(DeleteBehavior.Restrict);
+
+            // Existing rows belong to Algorithms, which the migration creates with this id (spec §12.1).
+            pattern.Property(p => p.ProblemSetId).HasDefaultValue(ProblemSet.AlgorithmsId);
+            pattern.HasOne<ProblemSet>().WithMany().HasForeignKey(p => p.ProblemSetId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Problem>(problem =>

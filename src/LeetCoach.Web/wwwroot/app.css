@@ -159,6 +159,18 @@ code, pre {
     margin: 0;
 }
 
+/* A Fluency Problem's Answer Rules (spec §12.6), rendered from Markdown, one short line each. */
+.answer-rule p {
+    margin: 0;
+}
+
+.answer-rule code {
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: var(--mud-palette-action-default-hover);
+    font-size: 0.92em;
+}
+
 .example pre, .case-details pre, .code-view {
     margin: 4px 0 12px;
     padding: 10px 12px;
@@ -362,6 +374,19 @@ code, pre {
 
 .plan-item.done {
     opacity: 0.75;
+}
+
+/* One section of the Daily Plan per active Problem Set (spec §12.2). */
+.plan-section + .plan-section {
+    margin-top: 24px;
+}
+
+.plan-section-heading {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 8px;
 }
 
 .plan-pattern {

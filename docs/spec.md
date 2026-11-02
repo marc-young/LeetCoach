@@ -499,7 +499,7 @@ These checks make the **Deferred execution** Pattern (§12.9) possible.
 | `QuerySyntax` | an answer without a query expression (`from … select …`) |
 | `MethodSyntax` | an answer with a query expression |
 
-- A broken rule is reported as a compile error with inline markers (§6.5), with IDs `LC0001`–`LC0004` and a message naming the rule, so the existing compile-error feedback shows it unchanged. A Run or Submit that breaks a rule runs no cases, and the Submit still counts in `SubmitCount`.
+- A broken rule is reported as a compile error with inline markers (§6.5), with IDs `LC0101`–`LC0104` (`LC0001`–`LC0003` already report a missing `Solution`, a missing method and a slow compile) and a message naming the rule, so the existing compile-error feedback shows it unchanged. A Run or Submit that breaks a rule runs no cases, and the Submit still counts in `SubmitCount`.
 - The statement lists the Problem's rules under **Rules**, generated from `AnswerRules`, so the text and the check can't disagree.
 - Rules are only for the Fluency profile. An Algorithmic Problem has none.
 
@@ -513,7 +513,7 @@ These checks make the **Deferred execution** Pattern (§12.9) possible.
 
 #### 12.8 Catalogue
 
-- `catalogue.json` gains a `problemSets` array (slug, name, description, order, Verification Profile and default settings). Each Pattern gains `problemSet`, a slug; a Pattern without one belongs to `algorithms`, so the current file stays valid.
+- `catalogue.json` gains a `problemSets` array: slug, name, description, order, Verification Profile and the default Expected Time at each difficulty. Planning settings aren't in it: they are the user's, and a Problem Set new to the database starts inactive with 1 Problem and 1 new Pattern a day. Each Pattern gains `problemSet`, a slug; a Pattern without one belongs to `algorithms`, so the current file stays valid.
 - Problems gain `providedTypes`, `answerRules` and `plainSolution`, each left out when empty, so export still reproduces an unchanged file byte for byte (§11, slice 3, item 8).
 - Import stays idempotent (§8.4): a missing Problem Set is inserted, and an existing one, including the user's settings for it, is never touched.
 - `CatalogueTests` runs each Problem through its own profile's checks: Brute Force and large cases for Algorithms; Plain Solution and Answer Rules for LINQ.
@@ -570,5 +570,18 @@ Build in vertical slices, as in §10: each one adds LINQ practice that can be us
 6. **Sequence checks are per Test Case**, not per Problem. A Problem can have ordinary cases for the answer and a few strict ones for laziness, and the strict ones are visible in the input.
 7. **Provided Types are positional records declared per Problem**, not shared across a Problem Set, so every Problem stays self-contained in the Catalogue and in a generated draft.
 8. **The LINQ exercise collection is a syllabus only**; its text isn't copied (ADR 0005).
+
+#### 12.13 Decisions made while building slice 1
+
+These came up while building Problem Sets, the Fluency profile and the first LINQ Patterns. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **Planning settings stay out of the Catalogue** (§12.8). Exporting them would write the user's choices into the seed file, and importing them would override a new user's. A new Problem Set starts inactive with 1 Problem and 1 new Pattern a day; Algorithms keeps the settings it had before Problem Sets existed, which the migration copies across.
+2. **Answer Rule ids are `LC0101` onwards** (§12.6), since `LC0001`–`LC0003` were already in use. Rules are checked only once the code compiles, so the first thing to fix is always a real compile error, and at most 10 markers are shown per rule.
+3. **Generation is refused for LINQ Patterns until slice 4**, with an explanation, rather than drafting a LINQ Problem under the Algorithmic schema. The generate dialog only lists Patterns that can be generated for, and the model is only told about Patterns in the same Problem Set.
+4. **Bad data can't empty the plan.** A Pattern pointing at a Problem Set that isn't stored joins the first Problem Set; no stored Problem Sets at all means Algorithms with its defaults; and a stored default Expected Time outside 1–180 minutes falls back to v1's.
+5. **A Catalogue Pattern reuses a hand-made one of the same name only within its own Problem Set**, so LINQ's "Filtering and projection" can never be folded into an Algorithms Pattern the user happened to name the same.
+6. **The Today page shows section headings only once a second Problem Set exists**, so with Algorithms alone it looks as it did in v1. Weak Patterns shows a few from each active Problem Set, so one can't crowd out the other.
+7. **Settings saves each Problem Set separately.** An inactive Problem Set keeps its stored numbers if its hidden fields are out of range, and "Restore defaults" resets the numbers but leaves which Problem Sets are on alone.
+8. **The LINQ seed Problems use only v1's signature types** (arrays of scalars), as slice 1 planned; the Patterns that need records, dictionaries or `decimal` (Aggregation, Grouping, Joins) come with slice 2.
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.

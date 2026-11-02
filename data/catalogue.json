@@ -1,4 +1,26 @@
 {
+  "problemSets": [
+    {
+      "slug": "algorithms",
+      "name": "Algorithms",
+      "order": 1,
+      "verification": "Algorithmic",
+      "easyMinutes": 15,
+      "mediumMinutes": 25,
+      "hardMinutes": 40,
+      "description": "Data structures and algorithms: recognising which technique solves an unseen problem."
+    },
+    {
+      "slug": "linq",
+      "name": "LINQ",
+      "order": 2,
+      "verification": "Fluency",
+      "easyMinutes": 5,
+      "mediumMinutes": 10,
+      "hardMinutes": 20,
+      "description": "Fluency with C#'s query operators: recognising which operators express an answer, and writing it without loops."
+    }
+  ],
   "patterns": [
     {
       "slug": "two-pointers",
@@ -101,6 +123,48 @@
       "name": "Greedy",
       "teachingOrder": 17,
       "description": "Make the locally best choice at each step, and convince yourself (often by an exchange argument) that it never loses."
+    },
+    {
+      "slug": "linq-filtering-projection",
+      "name": "Filtering and projection",
+      "problemSet": "linq",
+      "teachingOrder": 1,
+      "description": "Keeping the elements that pass a test and reshaping each one: `Where`, `Select`, `OfType`. Usually the first two steps of any query, and the order they come in matters."
+    },
+    {
+      "slug": "linq-flattening",
+      "name": "Flattening",
+      "problemSet": "linq",
+      "teachingOrder": 2,
+      "description": "Turning a sequence of sequences into one sequence with `SelectMany`, including its second form, which builds each result from an outer and an inner element (a cross join)."
+    },
+    {
+      "slug": "linq-ordering-partitioning",
+      "name": "Ordering and partitioning",
+      "problemSet": "linq",
+      "teachingOrder": 3,
+      "description": "Sorting by several keys with `OrderBy` and `ThenBy`, and taking pieces of a sequence: `Skip`, `Take`, `SkipWhile`, `TakeWhile`, `Chunk`."
+    },
+    {
+      "slug": "linq-element-operators",
+      "name": "Element operators",
+      "problemSet": "linq",
+      "teachingOrder": 4,
+      "description": "Picking single elements: `First`, `Last`, `Single`, their `OrDefault` forms and `ElementAt`. Knowing which ones throw, and stopping as soon as the answer is known."
+    },
+    {
+      "slug": "linq-set-operations",
+      "name": "Set operations",
+      "problemSet": "linq",
+      "teachingOrder": 5,
+      "description": "`Distinct`, `DistinctBy`, `Union`, `Intersect` and `Except`, with an equality comparer when two values should count as the same. They keep the first sequence's order and spelling."
+    },
+    {
+      "slug": "linq-indexed-paired",
+      "name": "Indexed and paired sequences",
+      "problemSet": "linq",
+      "teachingOrder": 6,
+      "description": "Using an element's position (the indexed forms of `Select` and `Where`, `Index`) and walking two sequences side by side with `Zip`, including a sequence paired with itself shifted by one."
     }
   ],
   "problems": [
@@ -39562,6 +39626,955 @@
           "hidden": true,
           "large": true
         }
+      ]
+    },
+    {
+      "slug": "banner-words",
+      "title": "Banner Words",
+      "difficulty": "Easy",
+      "patterns": [ "linq-filtering-projection" ],
+      "statement": [
+        "A sign shop prints banners from a list of words. A banner keeps only the words that are at least `minLength` characters long, and prints each of them in capital letters.",
+        "",
+        "Return the banner's words, in their original order. Words that appear more than once are printed each time.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= words.length <= 100`",
+        "- `0 <= words[i].length <= 30`; words contain only English letters, and may be empty",
+        "- `0 <= minLength <= 30`"
+      ],
+      "signature": {
+        "methodName": "BannerWords",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "words", "type": "string[]" },
+          { "name": "minLength", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] BannerWords(string[] words, int minLength)",
+        "    {",
+        "        return words.Where(word => word.Length >= minLength).Select(word => word.ToUpperInvariant()).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] BannerWords(string[] words, int minLength)",
+        "    {",
+        "        var banner = new List<string>();",
+        "        foreach (var word in words)",
+        "        {",
+        "            if (word.Length >= minLength)",
+        "            {",
+        "                banner.Add(word.ToUpperInvariant());",
+        "            }",
+        "        }",
+        "",
+        "        return banner.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "There are two separate jobs here: deciding which words stay, and changing how each one looks.",
+        "Do them as two steps of one pipeline: first keep the long enough words, then transform each word that survived. The order of the words never changes.",
+        "`Where` with a length test, then `Select` with `ToUpperInvariant`."
+      ],
+      "testCases": [
+        { "input": [ [ "sale", "on", "all", "winter", "coats" ], 4 ], "expected": [ "SALE", "WINTER", "COATS" ] },
+        { "input": [ [ "Grand", "opening", "today" ], 6 ], "expected": [ "OPENING" ] },
+        { "input": [ [], 3 ], "expected": [], "hidden": true },
+        { "input": [ [ "a", "to", "be" ], 3 ], "expected": [], "hidden": true },
+        { "input": [ [ "MiXeD", "case" ], 1 ], "expected": [ "MIXED", "CASE" ], "hidden": true },
+        { "input": [ [ "exact", "fit" ], 5 ], "expected": [ "EXACT" ], "hidden": true },
+        { "input": [ [ "one", "one", "two" ], 3 ], "expected": [ "ONE", "ONE", "TWO" ], "hidden": true },
+        { "input": [ [ "", "x" ], 0 ], "expected": [ "", "X" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "readings-for-a-key",
+      "title": "Readings for a Key",
+      "difficulty": "Medium",
+      "patterns": [ "linq-filtering-projection" ],
+      "statement": [
+        "A weather station writes its log as entries of the form `name=value`, such as `temp=21`. The log is messy: some entries have no `=`, some values aren't numbers, and some belong to other measurements.",
+        "",
+        "Given the log `entries` and a measurement name `key`, return the values of that measurement, in log order, as integers. For each entry:",
+        "",
+        "- the **name** is the text before the first `=`, and the **value** is everything after it;",
+        "- skip the entry if it has no `=`, if its name isn't exactly `key` (names are case-sensitive), or if its value isn't a whole number that fits in an `int`. A value may start with `+` or `-`, and may have leading zeros.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= entries.length <= 200`",
+        "- Entries contain no spaces.",
+        "- `key` is non-empty and contains no `=`."
+      ],
+      "signature": {
+        "methodName": "ReadingsFor",
+        "returnType": "int[]",
+        "parameters": [
+          { "name": "entries", "type": "string[]" },
+          { "name": "key", "type": "string" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "using System.Globalization;",
+        "",
+        "public class Solution",
+        "{",
+        "    public int[] ReadingsFor(string[] entries, string key)",
+        "    {",
+        "        return entries",
+        "            .Select(entry => entry.Split('=', 2))",
+        "            .Where(parts => parts.Length == 2 && parts[0] == key)",
+        "            .Select(parts => int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : (int?)null)",
+        "            .OfType<int>()",
+        "            .ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "using System.Globalization;",
+        "",
+        "public class Solution",
+        "{",
+        "    public int[] ReadingsFor(string[] entries, string key)",
+        "    {",
+        "        var values = new List<int>();",
+        "        foreach (var entry in entries)",
+        "        {",
+        "            var equals = entry.IndexOf('=');",
+        "            if (equals < 0 || entry.Substring(0, equals) != key)",
+        "            {",
+        "                continue;",
+        "            }",
+        "",
+        "            if (int.TryParse(entry.Substring(equals + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))",
+        "            {",
+        "                values.Add(value);",
+        "            }",
+        "        }",
+        "",
+        "        return values.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Treat it as a pipeline: break each entry into its name and value, keep the entries for this key, turn each value into a number, and drop the ones that didn't become one.",
+        "`Split('=', 2)` splits at the first `=` only. A value that fails to parse can become `null`, so a single later step can throw away every failure.",
+        "`Select` each value into an `int?` using `int.TryParse`, then `OfType<int>()` keeps only the values that parsed."
+      ],
+      "testCases": [
+        { "input": [ [ "temp=21", "hum=40", "temp=19" ], "temp" ], "expected": [ 21, 19 ] },
+        { "input": [ [ "temp=abc", "temp=-3", "door=open", "temp=7" ], "temp" ], "expected": [ -3, 7 ] },
+        { "input": [ [], "temp" ], "expected": [], "hidden": true },
+        { "input": [ [ "temp", "temp=", "=5", "Temp=4" ], "temp" ], "expected": [], "hidden": true },
+        { "input": [ [ "temp=7=8", "temp=8" ], "temp" ], "expected": [ 8 ], "hidden": true },
+        {
+          "input": [ [ "temp=2147483647", "temp=2147483648", "temp=-2147483648" ], "temp" ],
+          "expected": [ 2147483647, -2147483648 ],
+          "hidden": true
+        },
+        {
+          "input": [ [ "a=1", "b=2", "a=3", "a=x", "a=+5", "a=007" ], "a" ],
+          "expected": [ 1, 3, 5, 7 ],
+          "hidden": true
+        },
+        { "input": [ [ "temp=1", "temp=1" ], "temp" ], "expected": [ 1, 1 ], "hidden": true },
+        { "input": [ [ "x=12", "y=5", "x=-0" ], "x" ], "expected": [ 12, 0 ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "seating-roll-call",
+      "title": "Seating Roll Call",
+      "difficulty": "Easy",
+      "patterns": [ "linq-flattening" ],
+      "statement": [
+        "A theatre's seating chart lists its rows from the front of the hall to the back. Each row lists its seats from left to right, giving the name of whoever sits there, or `\"\"` for an empty seat.",
+        "",
+        "Return the names of everyone seated, front row first and left to right within each row.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= rows.length <= 50`",
+        "- `0 <= rows[i].length <= 50`"
+      ],
+      "signature": {
+        "methodName": "RollCall",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "rows", "type": "string[][]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] RollCall(string[][] rows)",
+        "    {",
+        "        return rows.SelectMany(row => row).Where(name => name.Length > 0).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] RollCall(string[][] rows)",
+        "    {",
+        "        var names = new List<string>();",
+        "        foreach (var row in rows)",
+        "        {",
+        "            foreach (var name in row)",
+        "            {",
+        "                if (name.Length > 0)",
+        "                {",
+        "                    names.Add(name);",
+        "                }",
+        "            }",
+        "        }",
+        "",
+        "        return names.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Rows don't matter to the answer: think of the chart as one long line of seats.",
+        "First turn the rows into a single sequence of seats, then drop the empty ones.",
+        "`SelectMany(row => row)`, then `Where`."
+      ],
+      "testCases": [
+        { "input": [ [ [ "Ana", "Ben" ], [ "Cy" ] ] ], "expected": [ "Ana", "Ben", "Cy" ] },
+        { "input": [ [ [ "Dee", "", "Eli" ], [ "", "Fay" ] ] ], "expected": [ "Dee", "Eli", "Fay" ] },
+        { "input": [ [] ], "expected": [], "hidden": true },
+        { "input": [ [ [], [] ] ], "expected": [], "hidden": true },
+        { "input": [ [ [ "", "" ] ] ], "expected": [], "hidden": true },
+        { "input": [ [ [ "Gus" ] ] ], "expected": [ "Gus" ], "hidden": true },
+        { "input": [ [ [], [ "Hal", "Ivy" ], [], [ "Jo" ] ] ], "expected": [ "Hal", "Ivy", "Jo" ], "hidden": true },
+        { "input": [ [ [ "Kim", "Kim" ], [ "Kim" ] ] ], "expected": [ "Kim", "Kim", "Kim" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "menu-pairings",
+      "title": "Menu Pairings",
+      "difficulty": "Medium",
+      "patterns": [ "linq-flattening" ],
+      "statement": [
+        "A canteen serves every main dish with every side dish, except that a dish can't be paired with itself: some dishes, such as a salad, appear on both lists. Two dish names are the same dish if they match ignoring case.",
+        "",
+        "Return `\"main + side\"` for every allowed pairing: mains in their order, and for each main, sides in their order. Write each name as it appears in its own list.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= mains.length, sides.length <= 30`",
+        "- Names are non-empty and may repeat."
+      ],
+      "signature": {
+        "methodName": "Pairings",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "mains", "type": "string[]" },
+          { "name": "sides", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Pairings(string[] mains, string[] sides)",
+        "    {",
+        "        return mains",
+        "            .SelectMany(main => sides, (main, side) => (Main: main, Side: side))",
+        "            .Where(pair => !string.Equals(pair.Main, pair.Side, StringComparison.OrdinalIgnoreCase))",
+        "            .Select(pair => $\"{pair.Main} + {pair.Side}\")",
+        "            .ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Pairings(string[] mains, string[] sides)",
+        "    {",
+        "        var pairings = new List<string>();",
+        "        foreach (var main in mains)",
+        "        {",
+        "            foreach (var side in sides)",
+        "            {",
+        "                if (!string.Equals(main, side, StringComparison.OrdinalIgnoreCase))",
+        "                {",
+        "                    pairings.Add(main + \" + \" + side);",
+        "                }",
+        "            }",
+        "        }",
+        "",
+        "        return pairings.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Every combination of two lists is a walk over one list inside a walk over the other, but the answer is a single flat list.",
+        "Flattening can take a second function that builds each result from the outer element and the inner one, so you keep both the main and the side.",
+        "`SelectMany(main => sides, (main, side) => ...)`, then `Where` with `string.Equals(..., StringComparison.OrdinalIgnoreCase)`."
+      ],
+      "testCases": [
+        {
+          "input": [ [ "Fish", "Pie" ], [ "Chips", "Peas" ] ],
+          "expected": [ "Fish + Chips", "Fish + Peas", "Pie + Chips", "Pie + Peas" ]
+        },
+        {
+          "input": [ [ "Salad", "Soup" ], [ "salad", "Bread" ] ],
+          "expected": [ "Salad + Bread", "Soup + salad", "Soup + Bread" ]
+        },
+        { "input": [ [], [ "Rice" ] ], "expected": [], "hidden": true },
+        { "input": [ [ "Rice" ], [] ], "expected": [], "hidden": true },
+        { "input": [ [ "Rice" ], [ "RICE" ] ], "expected": [], "hidden": true },
+        { "input": [ [ "A", "B", "C" ], [ "x" ] ], "expected": [ "A + x", "B + x", "C + x" ], "hidden": true },
+        {
+          "input": [ [ "Tofu", "Tofu" ], [ "Greens" ] ],
+          "expected": [ "Tofu + Greens", "Tofu + Greens" ],
+          "hidden": true
+        },
+        {
+          "input": [ [ "Beans" ], [ "Toast", "beans", "Eggs" ] ],
+          "expected": [ "Beans + Toast", "Beans + Eggs" ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "shortest-first",
+      "title": "Shortest First",
+      "difficulty": "Easy",
+      "patterns": [ "linq-ordering-partitioning" ],
+      "statement": [
+        "A crossword setter wants a word list sorted with the shortest words first. Words of the same length go in alphabetical order by character code (ordinal order), so every capital letter comes before every lower-case one: `\"B\"` sorts before `\"a\"`.",
+        "",
+        "Return the words in that order. Duplicates are kept.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= words.length <= 200`",
+        "- Words contain only English letters, and may be empty."
+      ],
+      "signature": {
+        "methodName": "ShortestFirst",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "words", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] ShortestFirst(string[] words)",
+        "    {",
+        "        return words.OrderBy(word => word.Length).ThenBy(word => word, StringComparer.Ordinal).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] ShortestFirst(string[] words)",
+        "    {",
+        "        // Insertion sort: each word goes after every word that sorts before or with it.",
+        "        var sorted = new List<string>();",
+        "        foreach (var word in words)",
+        "        {",
+        "            var at = 0;",
+        "            while (at < sorted.Count && Compare(sorted[at], word) <= 0)",
+        "            {",
+        "                at++;",
+        "            }",
+        "",
+        "            sorted.Insert(at, word);",
+        "        }",
+        "",
+        "        return sorted.ToArray();",
+        "    }",
+        "",
+        "    private static int Compare(string a, string b) =>",
+        "        a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "There are two sorting rules: one decides the order, and the other only breaks ties.",
+        "Sort by the first rule, then add the second rule without undoing the first. For the second, think about which string comparison gives character-code order.",
+        "`OrderBy(word => word.Length).ThenBy(word => word, StringComparer.Ordinal)`."
+      ],
+      "testCases": [
+        { "input": [ [ "pear", "fig", "apple", "kiwi" ] ], "expected": [ "fig", "kiwi", "pear", "apple" ] },
+        { "input": [ [ "bb", "a", "B", "aa" ] ], "expected": [ "B", "a", "aa", "bb" ] },
+        { "input": [ [] ], "expected": [], "hidden": true },
+        { "input": [ [ "solo" ] ], "expected": [ "solo" ], "hidden": true },
+        { "input": [ [ "dd", "cc", "bb", "aa" ] ], "expected": [ "aa", "bb", "cc", "dd" ], "hidden": true },
+        { "input": [ [ "same", "same", "abc" ] ], "expected": [ "abc", "same", "same" ], "hidden": true },
+        { "input": [ [ "Zeta", "alpha", "Beta" ] ], "expected": [ "Beta", "Zeta", "alpha" ], "hidden": true },
+        { "input": [ [ "", "a", "" ] ], "expected": [ "", "", "a" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "sensor-batches",
+      "title": "Sensor Batches",
+      "difficulty": "Medium",
+      "patterns": [ "linq-ordering-partitioning" ],
+      "statement": [
+        "A sensor reports zeros while it warms up, then starts sending real readings. Once the first non-zero reading has arrived, every reading is real, including any later zeros.",
+        "",
+        "Ignore the warm-up zeros at the start, then split the real readings into batches of `size` readings each, in order. The last batch may be shorter. Return the batches.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= readings.length <= 1000`",
+        "- `-1000 <= readings[i] <= 1000`",
+        "- `1 <= size <= 1000`"
+      ],
+      "signature": {
+        "methodName": "Batches",
+        "returnType": "int[][]",
+        "parameters": [
+          { "name": "readings", "type": "int[]" },
+          { "name": "size", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public int[][] Batches(int[] readings, int size)",
+        "    {",
+        "        return readings.SkipWhile(reading => reading == 0).Chunk(size).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public int[][] Batches(int[] readings, int size)",
+        "    {",
+        "        var start = 0;",
+        "        while (start < readings.Length && readings[start] == 0)",
+        "        {",
+        "            start++;",
+        "        }",
+        "",
+        "        var batches = new List<int[]>();",
+        "        for (var i = start; i < readings.Length; i += size)",
+        "        {",
+        "            var length = Math.Min(size, readings.Length - i);",
+        "            var batch = new int[length];",
+        "            Array.Copy(readings, i, batch, 0, length);",
+        "            batches.Add(batch);",
+        "        }",
+        "",
+        "        return batches.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Two jobs: drop a stretch at the start, then cut what's left into equal pieces.",
+        "Dropping readings while a condition holds isn't the same as filtering: it stops for good at the first reading that fails the test, so later zeros survive.",
+        "`SkipWhile(reading => reading == 0)`, then `Chunk(size)`."
+      ],
+      "testCases": [
+        { "input": [ [ 0, 0, 5, 0, 7, 8, 1 ], 2 ], "expected": [ [ 5, 0 ], [ 7, 8 ], [ 1 ] ] },
+        { "input": [ [ 3, 4, 5, 6 ], 2 ], "expected": [ [ 3, 4 ], [ 5, 6 ] ] },
+        { "input": [ [], 3 ], "expected": [], "hidden": true },
+        { "input": [ [ 0, 0, 0 ], 1 ], "expected": [], "hidden": true },
+        { "input": [ [ 0, 9 ], 5 ], "expected": [ [ 9 ] ], "hidden": true },
+        { "input": [ [ 1, 2, 3 ], 1 ], "expected": [ [ 1 ], [ 2 ], [ 3 ] ], "hidden": true },
+        { "input": [ [ 0, -1, 0, 0 ], 3 ], "expected": [ [ -1, 0, 0 ] ], "hidden": true },
+        { "input": [ [ 2, 0, 0, 0, 0 ], 2 ], "expected": [ [ 2, 0 ], [ 0, 0 ], [ 0 ] ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "first-late-train",
+      "title": "First Late Train",
+      "difficulty": "Easy",
+      "patterns": [ "linq-element-operators" ],
+      "statement": [
+        "A station board lists how many minutes late each of the day's trains was, in departure order.",
+        "",
+        "Return the delay of the first train that was **more than** `threshold` minutes late. If no train was, return `-1`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= delays.length <= 500`",
+        "- `0 <= delays[i] <= 1000`",
+        "- `0 <= threshold <= 1000`"
+      ],
+      "signature": {
+        "methodName": "FirstLate",
+        "returnType": "int",
+        "parameters": [
+          { "name": "delays", "type": "int[]" },
+          { "name": "threshold", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public int FirstLate(int[] delays, int threshold)",
+        "    {",
+        "        return delays.FirstOrDefault(delay => delay > threshold, -1);",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public int FirstLate(int[] delays, int threshold)",
+        "    {",
+        "        foreach (var delay in delays)",
+        "        {",
+        "            if (delay > threshold)",
+        "            {",
+        "                return delay;",
+        "            }",
+        "        }",
+        "",
+        "        return -1;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Only the first match matters; nothing after it changes the answer.",
+        "Ask for the first element that passes a test, and say what to return when none does.",
+        "`FirstOrDefault(delay => delay > threshold, -1)`."
+      ],
+      "testCases": [
+        { "input": [ [ 0, 2, 7, 12 ], 5 ], "expected": 7 },
+        { "input": [ [ 1, 0, 3 ], 5 ], "expected": -1 },
+        { "input": [ [], 0 ], "expected": -1, "hidden": true },
+        { "input": [ [ 0, 0, 1 ], 0 ], "expected": 1, "hidden": true },
+        { "input": [ [ 9 ], 8 ], "expected": 9, "hidden": true },
+        { "input": [ [ 8 ], 8 ], "expected": -1, "hidden": true },
+        { "input": [ [ 6, 20, 30 ], 5 ], "expected": 6, "hidden": true },
+        { "input": [ [ 0, 4, 4, 100, 5 ], 4 ], "expected": 100, "hidden": true }
+      ]
+    },
+    {
+      "slug": "badge-lookup",
+      "title": "Badge Lookup",
+      "difficulty": "Medium",
+      "patterns": [ "linq-element-operators" ],
+      "statement": [
+        "A door scanner logs the id of every badge it reads, so the same badge can appear many times. Security wants to find a badge from the start of its id.",
+        "",
+        "Return the one badge whose id starts with `prefix` (case-sensitive). If no badge in the log starts with `prefix`, return `\"none\"`. If two or more **different** badges do, return `\"ambiguous\"`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= scans.length <= 500`",
+        "- Ids and `prefix` are non-empty and contain no spaces."
+      ],
+      "signature": {
+        "methodName": "Lookup",
+        "returnType": "string",
+        "parameters": [
+          { "name": "scans", "type": "string[]" },
+          { "name": "prefix", "type": "string" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string Lookup(string[] scans, string prefix)",
+        "    {",
+        "        var matches = scans.Where(id => id.StartsWith(prefix, StringComparison.Ordinal)).Distinct().Take(2).ToArray();",
+        "        return matches.Length switch",
+        "        {",
+        "            0 => \"none\",",
+        "            1 => matches[0],",
+        "            _ => \"ambiguous\",",
+        "        };",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string Lookup(string[] scans, string prefix)",
+        "    {",
+        "        string? found = null;",
+        "        foreach (var id in scans)",
+        "        {",
+        "            if (!id.StartsWith(prefix, StringComparison.Ordinal))",
+        "            {",
+        "                continue;",
+        "            }",
+        "",
+        "            if (found is null)",
+        "            {",
+        "                found = id;",
+        "            }",
+        "            else if (found != id)",
+        "            {",
+        "                return \"ambiguous\";",
+        "            }",
+        "        }",
+        "",
+        "        return found ?? \"none\";",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "The same badge scanned twice is still one badge, so it mustn't count as a second match.",
+        "To tell \"exactly one\" from \"more than one\" you never need to find more than two different matches.",
+        "`Where(...).Distinct().Take(2).ToArray()`, then decide by its length. `SingleOrDefault` throws when there are two matches, so it doesn't fit here."
+      ],
+      "testCases": [
+        { "input": [ [ "A-100", "B-200", "A-100" ], "B" ], "expected": "B-200" },
+        { "input": [ [ "A-100", "A-101" ], "A-" ], "expected": "ambiguous" },
+        { "input": [ [], "A" ], "expected": "none", "hidden": true },
+        { "input": [ [ "C-1" ], "A" ], "expected": "none", "hidden": true },
+        { "input": [ [ "A-100", "A-100", "A-100" ], "A" ], "expected": "A-100", "hidden": true },
+        { "input": [ [ "a-1", "A-1" ], "A" ], "expected": "A-1", "hidden": true },
+        { "input": [ [ "X-1", "X-12" ], "X-1" ], "expected": "ambiguous", "hidden": true },
+        { "input": [ [ "X-1", "X-12" ], "X-12" ], "expected": "X-12", "hidden": true },
+        { "input": [ [ "Q-9", "R-9", "Q-9", "S-9" ], "Q-9" ], "expected": "Q-9", "hidden": true }
+      ]
+    },
+    {
+      "slug": "missing-volunteers",
+      "title": "Missing Volunteers",
+      "difficulty": "Easy",
+      "patterns": [ "linq-set-operations" ],
+      "statement": [
+        "Volunteers write their names on a sign-up sheet, and again on an arrivals sheet when they turn up. People aren't careful about capitals, so two names are the same person if they match ignoring case. Some people signed up twice.",
+        "",
+        "Return everyone who signed up but didn't arrive, in sign-up order, each person once, spelled as they first wrote their name on the sign-up sheet.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= signedUp.length, arrived.length <= 200`",
+        "- Names are non-empty and contain only English letters."
+      ],
+      "signature": {
+        "methodName": "Missing",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "signedUp", "type": "string[]" },
+          { "name": "arrived", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Missing(string[] signedUp, string[] arrived)",
+        "    {",
+        "        return signedUp.Except(arrived, StringComparer.OrdinalIgnoreCase).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Missing(string[] signedUp, string[] arrived)",
+        "    {",
+        "        var here = new HashSet<string>(arrived, StringComparer.OrdinalIgnoreCase);",
+        "        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);",
+        "        var missing = new List<string>();",
+        "        foreach (var name in signedUp)",
+        "        {",
+        "            if (!here.Contains(name) && listed.Add(name))",
+        "            {",
+        "                missing.Add(name);",
+        "            }",
+        "        }",
+        "",
+        "        return missing.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "This is the difference between two collections, with duplicates removed.",
+        "Set operations can take a comparer that decides when two names count as the same.",
+        "`signedUp.Except(arrived, StringComparer.OrdinalIgnoreCase)`."
+      ],
+      "testCases": [
+        { "input": [ [ "Ana", "Ben", "Cy" ], [ "ben" ] ], "expected": [ "Ana", "Cy" ] },
+        { "input": [ [ "Dee", "dee", "Eli" ], [] ], "expected": [ "Dee", "Eli" ] },
+        { "input": [ [], [ "Ana" ] ], "expected": [], "hidden": true },
+        { "input": [ [ "Ana" ], [ "ANA", "Ben" ] ], "expected": [], "hidden": true },
+        { "input": [ [ "Fay", "Gus", "Fay" ], [ "gus" ] ], "expected": [ "Fay" ], "hidden": true },
+        { "input": [ [ "Hal" ], [ "Ivy" ] ], "expected": [ "Hal" ], "hidden": true },
+        { "input": [ [ "jo", "Jo", "JO" ], [ "Kim" ] ], "expected": [ "jo" ], "hidden": true },
+        { "input": [ [ "Lu", "Mo", "Ned", "Lu" ], [ "Ned", "Mo" ] ], "expected": [ "Lu" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "shared-interests",
+      "title": "Shared Interests",
+      "difficulty": "Medium",
+      "patterns": [ "linq-set-operations" ],
+      "statement": [
+        "A club is planning an event that every one of its groups will enjoy. Each group has sent a list of its interests; lists may repeat an interest, and interests match if they are equal ignoring case.",
+        "",
+        "Return the interests that appear in **every** group's list: in the order they first appear in the first group's list, spelled as there, each once. If there are no groups, return an empty list.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= groups.length <= 20`",
+        "- `0 <= groups[i].length <= 50`",
+        "- Interests are non-empty and contain only English letters."
+      ],
+      "signature": {
+        "methodName": "Shared",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "groups", "type": "string[][]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Shared(string[][] groups)",
+        "    {",
+        "        var comparer = StringComparer.OrdinalIgnoreCase;",
+        "        return groups.Length == 0",
+        "            ? Array.Empty<string>()",
+        "            : groups.Skip(1).Aggregate(groups[0].Distinct(comparer), (common, group) => common.Intersect(group, comparer)).ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Shared(string[][] groups)",
+        "    {",
+        "        if (groups.Length == 0)",
+        "        {",
+        "            return Array.Empty<string>();",
+        "        }",
+        "",
+        "        var shared = new List<string>();",
+        "        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);",
+        "        foreach (var interest in groups[0])",
+        "        {",
+        "            if (!seen.Add(interest))",
+        "            {",
+        "                continue;",
+        "            }",
+        "",
+        "            var everywhere = true;",
+        "            for (var g = 1; g < groups.Length; g++)",
+        "            {",
+        "                if (!groups[g].Contains(interest, StringComparer.OrdinalIgnoreCase))",
+        "                {",
+        "                    everywhere = false;",
+        "                    break;",
+        "                }",
+        "            }",
+        "",
+        "            if (everywhere)",
+        "            {",
+        "                shared.Add(interest);",
+        "            }",
+        "        }",
+        "",
+        "        return shared.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Start from the first group's interests and narrow them down one group at a time.",
+        "The intersection of two collections keeps the first one's order and spelling, and a comparer makes it ignore case. Folding the groups together applies it to each in turn.",
+        "Handle no groups first; then `groups.Skip(1).Aggregate(groups[0].Distinct(comparer), (common, group) => common.Intersect(group, comparer))` with `StringComparer.OrdinalIgnoreCase`."
+      ],
+      "testCases": [
+        {
+          "input": [ [ [ "chess", "Go", "art" ], [ "go", "Chess" ], [ "CHESS", "GO", "tea" ] ] ],
+          "expected": [ "chess", "Go" ]
+        },
+        { "input": [ [ [ "art", "art", "film" ] ] ], "expected": [ "art", "film" ] },
+        { "input": [ [] ], "expected": [], "hidden": true },
+        { "input": [ [ [ "a" ], [] ] ], "expected": [], "hidden": true },
+        { "input": [ [ [], [ "a" ] ] ], "expected": [], "hidden": true },
+        {
+          "input": [ [ [ "Run", "Swim" ], [ "swim", "run" ], [ "RUN", "SWIM" ] ] ],
+          "expected": [ "Run", "Swim" ],
+          "hidden": true
+        },
+        { "input": [ [ [ "x", "y", "z" ], [ "z", "y" ], [ "y" ] ] ], "expected": [ "y" ], "hidden": true },
+        { "input": [ [ [ "Yoga", "yoga" ], [ "YOGA" ] ] ], "expected": [ "Yoga" ], "hidden": true },
+        { "input": [ [ [ "p", "q" ], [ "q", "p" ], [ "r" ] ] ], "expected": [], "hidden": true }
+      ]
+    },
+    {
+      "slug": "numbered-steps",
+      "title": "Numbered Steps",
+      "difficulty": "Easy",
+      "patterns": [ "linq-indexed-paired" ],
+      "statement": [
+        "A recipe app shows each step of a method with its number in front: the first step becomes `\"1. Boil water\"`.",
+        "",
+        "Return the steps, each prefixed with its 1-based position, a full stop and a space.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= steps.length <= 100`",
+        "- Steps may be empty."
+      ],
+      "signature": {
+        "methodName": "Number",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "steps", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Number(string[] steps)",
+        "    {",
+        "        return steps.Select((step, index) => $\"{index + 1}. {step}\").ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Number(string[] steps)",
+        "    {",
+        "        var numbered = new string[steps.Length];",
+        "        for (var i = 0; i < steps.Length; i++)",
+        "        {",
+        "            numbered[i] = (i + 1) + \". \" + steps[i];",
+        "        }",
+        "",
+        "        return numbered;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Each line of the answer depends on the step and on where it is in the list.",
+        "Projection can give you each element's position as well as the element.",
+        "`Select((step, index) => $\"{index + 1}. {step}\")`."
+      ],
+      "testCases": [
+        { "input": [ [ "Boil water", "Add tea" ] ], "expected": [ "1. Boil water", "2. Add tea" ] },
+        { "input": [ [ "Only step" ] ], "expected": [ "1. Only step" ] },
+        { "input": [ [] ], "expected": [], "hidden": true },
+        { "input": [ [ "a", "b", "c" ] ], "expected": [ "1. a", "2. b", "3. c" ], "hidden": true },
+        { "input": [ [ "", "" ] ], "expected": [ "1. ", "2. " ], "hidden": true },
+        { "input": [ [ "x", "x" ] ], "expected": [ "1. x", "2. x" ], "hidden": true },
+        {
+          "input": [ [ "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10" ] ],
+          "expected": [ "1. s1", "2. s2", "3. s3", "4. s4", "5. s5", "6. s6", "7. s7", "8. s8", "9. s9", "10. s10" ],
+          "hidden": true
+        },
+        { "input": [ [ "Step 1. already numbered" ] ], "expected": [ "1. Step 1. already numbered" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "price-rises",
+      "title": "Price Rises",
+      "difficulty": "Medium",
+      "patterns": [ "linq-indexed-paired" ],
+      "statement": [
+        "A market tracker records one closing price per trading day: `days[i]` is the name of day `i` and `prices[i]` its closing price. Both lists have the same length.",
+        "",
+        "For every day after the first whose price is higher than the day before, return `\"day (+rise)\"`, where `rise` is how much the price went up. Keep the days in order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= days.length == prices.length <= 500`",
+        "- `-1000000 <= prices[i] <= 1000000`"
+      ],
+      "signature": {
+        "methodName": "Rises",
+        "returnType": "string[]",
+        "parameters": [
+          { "name": "days", "type": "string[]" },
+          { "name": "prices", "type": "int[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Rises(string[] days, int[] prices)",
+        "    {",
+        "        return prices",
+        "            .Zip(prices.Skip(1), (before, after) => after - before)",
+        "            .Zip(days.Skip(1), (rise, day) => (Rise: rise, Day: day))",
+        "            .Where(change => change.Rise > 0)",
+        "            .Select(change => $\"{change.Day} (+{change.Rise})\")",
+        "            .ToArray();",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string[] Rises(string[] days, int[] prices)",
+        "    {",
+        "        var rises = new List<string>();",
+        "        for (var i = 1; i < prices.Length; i++)",
+        "        {",
+        "            var rise = prices[i] - prices[i - 1];",
+        "            if (rise > 0)",
+        "            {",
+        "                rises.Add(days[i] + \" (+\" + rise + \")\");",
+        "            }",
+        "        }",
+        "",
+        "        return rises.ToArray();",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Each answer compares a day with the day before it, so pair every price with its predecessor.",
+        "Pairing a sequence with itself shifted by one place lines up neighbours. Pair the result with the day names, shifted the same way.",
+        "`prices.Zip(prices.Skip(1), (before, after) => after - before)` gives the changes; `Zip` those with `days.Skip(1)`, then keep the positive ones."
+      ],
+      "testCases": [
+        { "input": [ [ "Mon", "Tue", "Wed" ], [ 10, 12, 11 ] ], "expected": [ "Tue (+2)" ] },
+        { "input": [ [ "d1", "d2", "d3", "d4" ], [ 5, 6, 7, 7 ] ], "expected": [ "d2 (+1)", "d3 (+1)" ] },
+        { "input": [ [], [] ], "expected": [], "hidden": true },
+        { "input": [ [ "Mon" ], [ 100 ] ], "expected": [], "hidden": true },
+        { "input": [ [ "a", "b" ], [ 3, 1 ] ], "expected": [], "hidden": true },
+        { "input": [ [ "a", "b", "c" ], [ -5, 0, 10 ] ], "expected": [ "b (+5)", "c (+10)" ], "hidden": true },
+        { "input": [ [ "x", "y", "z", "w" ], [ 1, 3, 2, 4 ] ], "expected": [ "y (+2)", "w (+2)" ], "hidden": true },
+        { "input": [ [ "p", "q" ], [ 0, 1000000 ] ], "expected": [ "q (+1000000)" ], "hidden": true }
       ]
     }
   ]

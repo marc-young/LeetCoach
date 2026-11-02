@@ -201,8 +201,7 @@
         try
         {
             var snapshot = await Planner.GetSnapshotAsync(CancellationToken.None);
-            var patterns = snapshot.Patterns.Select(p => p.Pattern).ToList();
-            await Launcher.AskAndStartAsync(patterns, null, snapshot.PreferredDifficulty(PlanItemKind.Review), snapshot.PracticeDifficulties);
+            await Launcher.AskAndStartAsync(snapshot, null, PlanItemKind.Review);
             _jobs = Jobs.List();
         }
         catch (Exception ex)

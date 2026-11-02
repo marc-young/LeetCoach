@@ -20,6 +20,8 @@ public enum RunMode
     Submit,
 }
 
+/// <param name="AnswerRules">Checked from the code after it compiles and before any case runs (spec §12.6); a broken
+/// rule is reported as a compile error.</param>
 public sealed record RunRequest(
     ProblemSignature Signature,
     ComparisonMode Comparison,
@@ -27,7 +29,8 @@ public sealed record RunRequest(
     int TimeLimitMs,
     string UserCode,
     IReadOnlyList<RunCase> Cases,
-    RunMode Mode);
+    RunMode Mode,
+    AnswerRules AnswerRules = AnswerRules.None);
 
 /// <summary>One case to execute. Exactly one of <see cref="InputJson"/> and <see cref="GeneratorCode"/> is set.</summary>
 public sealed record RunCase(

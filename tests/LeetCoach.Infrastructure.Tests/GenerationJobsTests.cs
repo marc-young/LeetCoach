@@ -61,7 +61,7 @@ public sealed class GenerationJobsTests
         await using var world = await GenerationWorld.CreateAsync();
         var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun())) { Gate = new TaskCompletionSource() };
         using var jobs = Jobs(world, generator);
-        var patterns = (await world.Patterns.ListAsync(Token)).Take(GenerationJobs.MaxRunning + 1).ToList();
+        var patterns = (await world.Patterns.ListAsync(Token)).Where(p => p.ProblemSetId == ProblemSet.AlgorithmsId).Take(GenerationJobs.MaxRunning + 1).ToList();
 
         var results = new List<bool>();
         foreach (var pattern in patterns)
@@ -76,6 +76,21 @@ public sealed class GenerationJobsTests
             jobs.Cancel(job.Id);
             await WaitAsync(jobs, job.Id);
         }
+    }
+
+    [Fact]
+    public async Task A_linq_pattern_is_refused_before_a_job_starts()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun()));
+        using var jobs = Jobs(world, generator);
+
+        var started = await jobs.StartAsync(new GenerationOrder((await world.PatternAsync("linq-flattening")).Id, Difficulty.Easy, null), Token);
+
+        Assert.False(started.Succeeded);
+        Assert.Contains("LINQ", started.Error, StringComparison.Ordinal);
+        Assert.Empty(jobs.List());
+        Assert.Empty(generator.Calls);
     }
 
     [Fact]

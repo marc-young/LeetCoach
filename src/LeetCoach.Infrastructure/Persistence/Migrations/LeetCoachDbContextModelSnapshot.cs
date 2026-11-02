@@ -100,15 +100,6 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.Property<double>("DesiredRetention")
                         .HasColumnType("REAL");
 
-                    b.Property<int>("NewPatternsPerDay")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("PracticeDifficulties")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("ProblemsPerDay")
-                        .HasColumnType("INTEGER");
-
                     b.HasKey("Id");
 
                     b.ToTable("Settings");
@@ -155,6 +146,11 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("ProblemSetId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -166,6 +162,8 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MergedIntoId");
 
+                    b.HasIndex("ProblemSetId");
+
                     b.HasIndex("Slug")
                         .IsUnique();
 
@@ -176,6 +174,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AnswerRules")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("BruteForceSolution")
@@ -197,6 +198,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("ExpectedMinutes")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlainSolution")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("ReferenceSolution")
                         .IsRequired()
@@ -262,6 +266,62 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.HasIndex("PatternId");
 
                     b.ToTable("ProblemPattern");
+                });
+
+            modelBuilder.Entity("LeetCoach.Core.Problems.ProblemSet", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EasyMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HardMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MediumMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NewPatternsPerDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PracticeDifficulties")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProblemsPerDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Verification")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("ProblemSets");
                 });
 
             modelBuilder.Entity("LeetCoach.Core.Problems.TestCase", b =>
@@ -330,6 +390,12 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("MergedIntoId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("LeetCoach.Core.Problems.ProblemSet", null)
+                        .WithMany()
+                        .HasForeignKey("ProblemSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("LeetCoach.Core.Problems.ProblemPattern", b =>

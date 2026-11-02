@@ -127,23 +127,40 @@ public sealed class PlannerStoreTests
         var store = new EfSettingsStore(database.Contexts);
 
         var defaults = await store.GetAsync(Token);
-        Assert.Equal(3, defaults.ProblemsPerDay);
         Assert.Equal(0.9, defaults.DesiredRetention);
 
-        Assert.Equal(Difficulties.All, defaults.PracticeDifficulties);
-
-        defaults.ProblemsPerDay = 5;
         defaults.DesiredRetention = 0.85;
         await store.SaveAsync(defaults, Token);
-        defaults.NewPatternsPerDay = 2;
-        defaults.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard;
+        defaults.AnthropicModel = "another-model";
         await store.SaveAsync(defaults, Token);
 
         var saved = await new EfSettingsStore(database.Contexts).GetAsync(Token);
-        Assert.Equal(5, saved.ProblemsPerDay);
-        Assert.Equal(2, saved.NewPatternsPerDay);
         Assert.Equal(0.85, saved.DesiredRetention);
-        Assert.Equal(Difficulties.Medium | Difficulties.Hard, saved.PracticeDifficulties);
+        Assert.Equal("another-model", saved.AnthropicModel);
+    }
+
+    [Fact]
+    public async Task A_problem_sets_plan_settings_round_trip_and_nothing_else_about_it_changes()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var store = new EfPatternStore(database.Contexts);
+
+        var algorithms = Assert.Single(await store.ListProblemSetsAsync(Token));
+        Assert.Equal((3, 1, Difficulties.All, true), (algorithms.ProblemsPerDay, algorithms.NewPatternsPerDay, algorithms.PracticeDifficulties, algorithms.IsActive));
+
+        var changed = algorithms.Copy();
+        changed.ProblemsPerDay = 5;
+        changed.NewPatternsPerDay = 2;
+        changed.PracticeDifficulties = Difficulties.Medium | Difficulties.Hard;
+        changed.IsActive = false;
+        changed.Name = "Renamed";
+        changed.Verification = VerificationProfile.Fluency;
+        Assert.True(await store.UpdateProblemSetSettingsAsync(changed, Token));
+        Assert.False(await store.UpdateProblemSetSettingsAsync(new ProblemSet { Id = 99, Slug = "none", Name = "None" }, Token));
+
+        var saved = Assert.Single(await store.ListProblemSetsAsync(Token));
+        Assert.Equal((5, 2, Difficulties.Medium | Difficulties.Hard, false), (saved.ProblemsPerDay, saved.NewPatternsPerDay, saved.PracticeDifficulties, saved.IsActive));
+        Assert.Equal(("Algorithms", VerificationProfile.Algorithmic), (saved.Name, saved.Verification));
     }
 
     [Fact]
@@ -160,11 +177,14 @@ public sealed class PlannerStoreTests
 
         var snapshot = await planner.GetSnapshotAsync(Token);
 
-        var item = Assert.Single(snapshot.Plan.Items);
+        // LINQ starts switched off (spec §12.2), so the first day is v1's: one Algorithms section.
+        var plan = Assert.Single(snapshot.Plans);
+        Assert.Equal(ProblemSet.AlgorithmsSlug, plan.ProblemSet.Slug);
+        var item = Assert.Single(plan.Items);
         Assert.Equal("two-pointers", item.Pattern.Pattern.Slug);
         Assert.Equal("gift-pairs", item.Problem!.Slug);
-        Assert.Equal(17, snapshot.Patterns.Count);
-        Assert.Equal(0, snapshot.Plan.UnstartedWithoutProblems); // The Catalogue has problems for every Pattern.
+        Assert.Equal(17, snapshot.Patterns.Count(p => p.ProblemSet.Slug == ProblemSet.AlgorithmsSlug));
+        Assert.Equal(0, plan.UnstartedWithoutProblems); // The Catalogue has problems for every Pattern.
     }
 
     [Fact]

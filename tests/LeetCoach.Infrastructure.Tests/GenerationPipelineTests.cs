@@ -16,6 +16,33 @@ public sealed class GenerationPipelineTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Generating_for_a_linq_pattern_is_refused_without_asking_the_model()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun()));
+        var linq = await world.PatternAsync("linq-set-operations");
+
+        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(linq.Id, Difficulty.Easy, null), null, Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("LINQ", result.Error, StringComparison.Ordinal);
+        Assert.Empty(generator.Calls);
+    }
+
+    [Fact]
+    public async Task The_model_is_only_offered_patterns_from_the_same_problem_set()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun()));
+
+        await world.Service(generator).GenerateAsync(new GenerationOrder((await world.PatternAsync("sliding-window")).Id, Difficulty.Easy, null), null, Token);
+
+        var offered = Assert.Single(generator.Calls).Request.OtherPatterns;
+        Assert.NotEmpty(offered);
+        Assert.All(offered, p => Assert.Equal(ProblemSet.AlgorithmsId, p.ProblemSetId));
+    }
+
+    [Fact]
     public async Task A_generated_problem_is_verified_accepted_planned_and_exported()
     {
         await using var world = await GenerationWorld.CreateAsync();
@@ -41,11 +68,11 @@ public sealed class GenerationPipelineTests
         Assert.DoesNotContain(await world.Problems.ListAcceptedAsync(Token), p => p.Id == draft.Id);
 
         var planner = await PlannerAsync(world);
-        Assert.DoesNotContain((await planner.GetSnapshotAsync(Token)).Plan.Items, i => i.Problem?.Id == draft.Id);
+        Assert.DoesNotContain((await planner.GetSnapshotAsync(Token)).PlanFor(ProblemSet.AlgorithmsId)!.Items, i => i.Problem?.Id == draft.Id);
 
         // Accepted: it joins the Catalogue, so the plan introduces its Pattern with it.
         Assert.True((await world.Review().AcceptAsync(draft.Id, Token)).Succeeded);
-        var plan = (await planner.GetSnapshotAsync(Token)).Plan;
+        var plan = (await planner.GetSnapshotAsync(Token)).PlanFor(ProblemSet.AlgorithmsId)!;
         var item = Assert.Single(plan.Items, i => i.Pattern.Pattern.Id == fresh.Id);
         Assert.Equal(draft.Id, item.Problem!.Id);
         Assert.Equal(ProblemChoice.Unseen, item.Choice);
@@ -172,8 +199,10 @@ public sealed class GenerationPipelineTests
     private static async Task<PlannerService> PlannerAsync(GenerationWorld world)
     {
         // Room to introduce every practicable Pattern today.
-        var settings = new Settings { ProblemsPerDay = Settings.MaxProblemsPerDay, NewPatternsPerDay = Settings.MaxNewPatternsPerDay };
-        await world.Settings.SaveAsync(settings, Token);
+        var algorithms = (await world.Patterns.ListProblemSetsAsync(Token)).Single(s => s.Id == ProblemSet.AlgorithmsId);
+        algorithms.ProblemsPerDay = ProblemSet.MaxProblemsPerDay;
+        algorithms.NewPatternsPerDay = ProblemSet.MaxNewPatternsPerDay;
+        Assert.True(await world.Patterns.UpdateProblemSetSettingsAsync(algorithms, Token));
         var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock, new PauseBroadcast());
         return new PlannerService(world.Patterns, world.Problems, world.Attempts, world.Settings, workspace, world.Clock);
     }

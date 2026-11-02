@@ -7,6 +7,9 @@ namespace LeetCoach.Infrastructure.Catalogue;
 /// <summary>The shape of <c>data/catalogue.json</c> (spec §8.4).</summary>
 internal sealed class CatalogueFile
 {
+    /// <summary>Left out of older files, whose Patterns all belong to Algorithms (spec §12.8).</summary>
+    public List<CatalogueProblemSet> ProblemSets { get; set; } = [];
+
     public List<CataloguePattern> Patterns { get; set; } = [];
 
     public List<CatalogueProblem> Problems { get; set; } = [];
@@ -20,11 +23,38 @@ internal sealed class CatalogueFile
     };
 }
 
+/// <summary>
+/// A Problem Set's identity and verification rules (spec §12.8). The planning settings aren't part of the Catalogue: they
+/// are the user's, and a Problem Set new to the database starts inactive with one Problem a day (spec §12.2).
+/// </summary>
+internal sealed class CatalogueProblemSet
+{
+    public string Slug { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    public string Description { get; set; } = "";
+
+    public int Order { get; set; }
+
+    public VerificationProfile Verification { get; set; }
+
+    /// <summary>The default Expected Time at each difficulty, for Problems that leave theirs out.</summary>
+    public int EasyMinutes { get; set; } = 15;
+
+    public int MediumMinutes { get; set; } = 25;
+
+    public int HardMinutes { get; set; } = 40;
+}
+
 internal sealed class CataloguePattern
 {
     public string Slug { get; set; } = "";
 
     public string Name { get; set; } = "";
+
+    /// <summary>The Problem Set's slug; left out for Algorithms.</summary>
+    public string? ProblemSet { get; set; }
 
     public string Description { get; set; } = "";
 
@@ -57,6 +87,12 @@ internal sealed class CatalogueProblem
 
     /// <summary>A slower, independent solution that verification cross-checks the Test Cases with (spec §8.2).</summary>
     public MultilineText? BruteForceSolution { get; set; }
+
+    /// <summary>For a Fluency Problem: the names of its Answer Rules (spec §12.6), e.g. <c>["NoLoops"]</c>.</summary>
+    public List<string> AnswerRules { get; set; } = [];
+
+    /// <summary>For a Fluency Problem: a solution that ignores the Answer Rules and must break one (spec §12.3).</summary>
+    public MultilineText? PlainSolution { get; set; }
 
     public int TimeLimitMs { get; set; } = 2000;
 
