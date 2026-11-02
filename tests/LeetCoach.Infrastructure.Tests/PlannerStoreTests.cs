@@ -182,7 +182,9 @@ public sealed class PlannerStoreTests
         Assert.Equal(ProblemSet.AlgorithmsSlug, plan.ProblemSet.Slug);
         var item = Assert.Single(plan.Items);
         Assert.Equal("two-pointers", item.Pattern.Pattern.Slug);
-        Assert.Equal("gift-pairs", item.Problem!.Slug);
+        // An Unseen Problem of the preferred difficulty, primary-linked, then by title: Badge Overlap Log is the first
+        // Easy Two Pointers title, so the ten-Easy-Problems Catalogue moved it ahead of Gift Pairs.
+        Assert.Equal("badge-overlap-log", item.Problem!.Slug);
         Assert.Equal(17, snapshot.Patterns.Count(p => p.ProblemSet.Slug == ProblemSet.AlgorithmsSlug));
         Assert.Equal(0, plan.UnstartedWithoutProblems); // The Catalogue has problems for every Pattern.
     }
