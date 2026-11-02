@@ -4,6 +4,7 @@ using LeetCoach.Core.Problems;
 using LeetCoach.Harness;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
 
 namespace LeetCoach.Infrastructure.Judging;
@@ -24,6 +25,7 @@ internal sealed class SolutionCompiler
     private const string GlobalUsingsFile = "GlobalUsings.g.cs";
     private const string GeneratorsFile = "Generators.g.cs";
     private const string CheckerFile = "Checker.g.cs";
+    private const string ProvidedTypesFile = "ProvidedTypes.g.cs";
 
     private const string GlobalUsings = """
         global using System;
@@ -65,6 +67,17 @@ internal sealed class SolutionCompiler
             trees.Add(Parse($"namespace LeetCoach.ProblemChecker\n{{\nusing System.Text.Json;\n{checkerCode}\n}}\n", CheckerFile));
         }
 
+        // Provided Types go in the global namespace beside Solution, so the signature can name them (spec §12.4).
+        var provided = string.IsNullOrWhiteSpace(request.ProvidedTypes) ? null : Parse("#nullable enable\n" + request.ProvidedTypes, ProvidedTypesFile);
+        if (provided is not null)
+        {
+            trees.Add(provided);
+            if (Redeclared(trees[0], provided, cancellationToken) is { Count: > 0 } redeclared)
+            {
+                return new CompileOutcome(null, redeclared, null);
+            }
+        }
+
         var compilation = CSharpCompilation.Create(AssemblyName, trees, _references.Value, Options);
         using var peStream = new MemoryStream();
         using var pdbStream = new MemoryStream();
@@ -86,9 +99,13 @@ internal sealed class SolutionCompiler
             // Errors only in generated code: either the Problem's data is broken, or the solution clashes with
             // the global usings (e.g. by declaring a type named System). Explain both without a line number.
             var first = errors[0];
-            return first.Location.SourceTree?.FilePath == GlobalUsingsFile
-                ? new CompileOutcome(null, [new CompileDiagnostic(first.Id, first.GetMessage(System.Globalization.CultureInfo.InvariantCulture), 1, 1, 1, 1)], null)
-                : new CompileOutcome(null, [], $"This problem's test data failed to compile: {first.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}");
+            var message = first.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+            return first.Location.SourceTree?.FilePath switch
+            {
+                GlobalUsingsFile => new CompileOutcome(null, [new CompileDiagnostic(first.Id, message, 1, 1, 1, 1)], null),
+                ProvidedTypesFile => new CompileOutcome(null, [], $"This problem's Provided Types failed to compile: {message}"),
+                _ => new CompileOutcome(null, [], $"This problem's test data failed to compile: {message}"),
+            };
         }
 
         var shapeErrors = CheckSolutionShape(compilation, request.Signature);
@@ -98,7 +115,7 @@ internal sealed class SolutionCompiler
         }
 
         // Answer Rules are checked only once the code compiles, so the first thing to fix is always a real compile error (spec §12.6).
-        var brokenRules = AnswerRuleChecker.Check(trees[0], request.AnswerRules, cancellationToken);
+        var brokenRules = AnswerRuleChecker.Check(trees[0], request.AnswerRules, request.Signature, cancellationToken);
         return brokenRules.Count > 0
             ? new CompileOutcome(null, brokenRules, null)
             : new CompileOutcome(new CompiledSolution(peStream.ToArray(), pdbStream.ToArray(), generatorNames), [], null);
@@ -125,6 +142,33 @@ internal sealed class SolutionCompiler
         var location = solution.Locations.FirstOrDefault(l => l.IsInSource)?.GetLineSpan();
         var line = (location?.StartLinePosition.Line ?? 0) + 1;
         return [new CompileDiagnostic("LC0002", $"Solution needs the method `{expected}`.", line, 1, line, 1)];
+    }
+
+    /// <summary>
+    /// A type of the user's with the name of a Provided Type. Roslyn would report the clash in whichever file it read
+    /// second, the Provided Types' one, where the user can't see it; this reports it in the user's code instead.
+    /// </summary>
+    private static List<CompileDiagnostic> Redeclared(SyntaxTree userCode, SyntaxTree provided, CancellationToken cancellationToken)
+    {
+        var names = provided.GetRoot(cancellationToken).DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
+            .Select(t => t.Identifier.ValueText)
+            .ToHashSet(StringComparer.Ordinal);
+        // Only top-level types clash: one inside a namespace, or nested in Solution, is a different type.
+        return userCode.GetRoot(cancellationToken).ChildNodes()
+            .OfType<BaseTypeDeclarationSyntax>()
+            .Where(t => names.Contains(t.Identifier.ValueText))
+            .Select(t =>
+            {
+                var span = t.Identifier.GetLocation().GetLineSpan();
+                return new CompileDiagnostic(
+                    "LC0004",
+                    $"`{t.Identifier.ValueText}` is provided for you, so your code can't declare it again. Use the provided one, or rename yours.",
+                    span.StartLinePosition.Line + 1,
+                    span.StartLinePosition.Character + 1,
+                    span.EndLinePosition.Line + 1,
+                    span.EndLinePosition.Character + 1);
+            })
+            .ToList();
     }
 
     private static string GeneratorsSource(RunRequest request, IReadOnlyDictionary<int, string> generatorNames)

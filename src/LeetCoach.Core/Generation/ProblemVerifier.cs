@@ -216,6 +216,11 @@ public sealed class ProblemVerifier(ICodeRunner runner)
             return Verification.Failed("A Fluency problem needs at least one Answer Rule, so it can't be solved without the operators it is about.");
         }
 
+        if (AnswerRuleCatalog.AreContradictory(rules))
+        {
+            return Verification.Failed("Query syntax and Method syntax can't both be required: no answer could satisfy them.");
+        }
+
         if (string.IsNullOrWhiteSpace(problem.PlainSolution))
         {
             return Verification.Failed("A Fluency problem needs a `plainSolution`: an obviously correct solution that ignores the Answer Rules, usually with loops.");
@@ -353,7 +358,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
                 c.TestCase.IsHidden,
                 IsCustom: false))
             .ToList();
-        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode, rules);
+        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode, rules, problem.ProvidedTypes);
         return runner.RunAsync(request, cancellationToken);
     }
 

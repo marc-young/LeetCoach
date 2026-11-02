@@ -25,15 +25,19 @@ public sealed record ProblemSignature
     public override int GetHashCode() => HashCode.Combine(MethodName, ReturnType, OutputParameterIndex, Parameters.Count);
 
     /// <summary>Returns what is wrong with this signature, or an empty list when it is valid.</summary>
-    public IReadOnlyList<string> Validate()
+    public IReadOnlyList<string> Validate() => Validate(new HashSet<string>());
+
+    /// <param name="providedTypes">The names of the Problem's Provided Types, which the signature may use (spec §12.4).</param>
+    public IReadOnlyList<string> Validate(IReadOnlySet<string> providedTypes)
     {
+        ArgumentNullException.ThrowIfNull(providedTypes);
         var errors = new List<string>();
         if (!IsIdentifier(MethodName))
         {
             errors.Add($"'{MethodName}' is not a valid method name.");
         }
 
-        if (ReturnType != "void" && !SignatureTypes.IsSupported(ReturnType))
+        if (ReturnType != "void" && !SignatureTypes.IsSupported(ReturnType, providedTypes))
         {
             errors.Add($"Return type '{ReturnType}' is not supported.");
         }
@@ -45,7 +49,7 @@ public sealed record ProblemSignature
                 errors.Add($"'{parameter.Name}' is not a valid parameter name.");
             }
 
-            if (!SignatureTypes.IsSupported(parameter.Type))
+            if (!SignatureTypes.IsSupported(parameter.Type, providedTypes))
             {
                 errors.Add($"Parameter type '{parameter.Type}' is not supported.");
             }

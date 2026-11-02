@@ -123,7 +123,9 @@ public static class HarnessHost
         capture.Take();
         object? returned = null;
         Exception? error = null;
+        HarnessMessage? written = null;
         var elapsed = 0.0;
+        var writeOnSolutionThread = !ValueConverter.IsBuiltOnReturn(OutputOf(job, method, arguments, null).Type);
         var thread = new Thread(
             () =>
             {
@@ -132,6 +134,13 @@ public static class HarnessHost
                 {
                     var instance = method.IsStatic ? null : Activator.CreateInstance(solutionType);
                     returned = method.Invoke(instance, BindingFlags.DoNotWrapExceptions, null, arguments, CultureInfo.InvariantCulture);
+
+                    // A lazy result runs the solution's lambdas as it is read, so it is read here, timed and under the
+                    // Time Limit, and an exception from inside it is reported against this case and line (spec §12.4).
+                    if (writeOnSolutionThread)
+                    {
+                        written = Written(testCase, OutputOf(job, method, arguments, returned).Value, onSolutionThread: true);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -171,7 +180,7 @@ public static class HarnessHost
         }
         else
         {
-            message = Output(job, testCase, method, arguments, returned, elapsed, checker, originalInputJson);
+            message = Output(job, testCase, method, arguments, returned, elapsed, checker, originalInputJson, written);
         }
 
         message.InputDisplay = inputDisplay;
@@ -188,35 +197,17 @@ public static class HarnessHost
         object? returned,
         double elapsed,
         MethodInfo? checker,
-        string? inputJson)
+        string? inputJson,
+        HarnessMessage? written)
     {
-        var (output, outputType) = method.ReturnType == typeof(void) && job.OutputParameterIndex is { } index
-            ? (arguments[index], method.GetParameters()[index].ParameterType)
-            : (returned, method.ReturnType);
-
-        // LeetCode writes an empty linked list or tree as [], not null.
-        if (output is null && (outputType == typeof(ListNode) || outputType == typeof(TreeNode)))
+        var message = written ?? Written(testCase, OutputOf(job, method, arguments, returned).Value, onSolutionThread: false);
+        message.ElapsedMs = elapsed;
+        if (message.Status != CaseStatuses.Ok)
         {
-            output = Array.Empty<int>();
+            return message;
         }
 
-        string actualJson;
-        try
-        {
-            actualJson = ValueConverter.ToJson(output, MaxOutputBytes);
-        }
-        catch (HarnessOutputException ex)
-        {
-            return Result(testCase, CaseStatuses.Exception, elapsed, errorType: "InvalidOutput", errorMessage: ex.Message);
-        }
-        catch (Exception ex)
-        {
-            // The solution returned a lazy sequence that threw while being read.
-            return Result(testCase, CaseStatuses.Exception, elapsed, errorType: ex.GetType().Name, errorMessage: ex.Message, errorLine: SolutionLine(ex));
-        }
-
-        var message = Result(testCase, CaseStatuses.Ok, elapsed);
-        message.ActualJson = actualJson;
+        var actualJson = message.ActualJson!;
         // No expected output means there's nothing to check against: verification is computing it (spec §8.2).
         if (checker is not null && testCase.ExpectedJson is not null)
         {
@@ -235,6 +226,43 @@ public static class HarnessHost
         }
 
         return message;
+    }
+
+    /// <summary>The value the case is judged on, and its declared type: the result, or the argument a void method modifies.</summary>
+    private static (object? Value, Type Type) OutputOf(HarnessJob job, MethodInfo method, object?[] arguments, object? returned)
+    {
+        var (output, outputType) = method.ReturnType == typeof(void) && job.OutputParameterIndex is { } index && index >= 0 && index < arguments.Length
+            ? (arguments[index], method.GetParameters()[index].ParameterType)
+            : (returned, method.ReturnType);
+
+        // LeetCode writes an empty linked list or tree as [], not null.
+        if (output is null && (outputType == typeof(ListNode) || outputType == typeof(TreeNode)))
+        {
+            output = Array.Empty<int>();
+        }
+
+        return (output, outputType);
+    }
+
+    /// <summary>Writes the output as JSON: an Ok result carrying it, or the reason it couldn't be written.</summary>
+    private static HarnessMessage Written(HarnessCase testCase, object? output, bool onSolutionThread)
+    {
+        try
+        {
+            var message = Result(testCase, CaseStatuses.Ok);
+            message.ActualJson = ValueConverter.ToJson(output, MaxOutputBytes);
+            return message;
+        }
+        catch (HarnessOutputException ex)
+        {
+            return Result(testCase, CaseStatuses.Exception, errorType: "InvalidOutput", errorMessage: ex.Message);
+        }
+        // On the solution thread, running out of memory is left to its handler, which reports Memory Limit Exceeded.
+        catch (Exception ex) when (ex is not OutOfMemoryException || !onSolutionThread)
+        {
+            // The solution returned a lazy sequence that threw while being read.
+            return Result(testCase, CaseStatuses.Exception, errorType: ex.GetType().Name, errorMessage: ex.Message, errorLine: SolutionLine(ex));
+        }
     }
 
     private static object?[] Generate(Type? generators, string name, int index, ParameterInfo[] parameters)

@@ -159,6 +159,10 @@ public sealed partial class CatalogueExporter(
             .Distinct(StringComparer.Ordinal)
             .Select(s => (JsonNode)JsonValue.Create(s)!)]);
         json["statement"] = CatalogueWriter.Multiline(problem.StatementMarkdown);
+        if (!string.IsNullOrWhiteSpace(problem.ProvidedTypes))
+        {
+            json["providedTypes"] = CatalogueWriter.Multiline(problem.ProvidedTypes);
+        }
 
         var signature = new JsonObject
         {

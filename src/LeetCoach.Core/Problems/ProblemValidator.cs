@@ -36,7 +36,9 @@ public static class ProblemValidator
             problem.Comparison != ComparisonMode.Checker || !string.IsNullOrWhiteSpace(problem.CheckerCode),
             "Checker comparison needs CheckerCode.");
 
-        errors.AddRange(problem.Signature.Validate());
+        var provided = ProvidedTypes.Parse(problem.ProvidedTypes);
+        errors.AddRange(provided.Errors);
+        errors.AddRange(problem.Signature.Validate(provided.Names));
 
         foreach (var testCase in problem.TestCases.OrderBy(t => t.Order))
         {
@@ -80,6 +82,7 @@ public static class ProblemValidator
                 // ADR 0008: no large cases and no Brute Force; Answer Rules and a Plain Solution instead.
                 Require(errors, problem.AnswerRules.KnownOnly() != AnswerRules.None, "A Fluency problem needs at least one Answer Rule.");
                 Require(errors, problem.AnswerRules.KnownOnly() == problem.AnswerRules, "The problem has an Answer Rule this version doesn't know.");
+                Require(errors, !AnswerRuleCatalog.AreContradictory(problem.AnswerRules), "Query syntax and Method syntax can't both be required.");
                 Require(errors, !string.IsNullOrWhiteSpace(problem.PlainSolution), "A Fluency problem needs a Plain Solution.");
                 Require(errors, string.IsNullOrWhiteSpace(problem.BruteForceSolution), "A Fluency problem has no Brute Force; its Plain Solution cross-checks it.");
                 Require(errors, problem.TestCases.All(t => !t.IsLarge && t.GeneratorCode is null), "A Fluency problem has no large or generated Test Cases.");

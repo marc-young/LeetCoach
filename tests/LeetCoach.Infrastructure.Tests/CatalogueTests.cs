@@ -60,7 +60,7 @@ public sealed class CatalogueTests
         var linq = (await store.ListProblemSetsAsync(Token)).Single(s => s.Slug == "linq");
         Assert.Equal((VerificationProfile.Fluency, false, 1, 1), (linq.Verification, linq.IsActive, linq.ProblemsPerDay, linq.NewPatternsPerDay));
         Assert.Equal(
-            ["linq-filtering-projection", "linq-flattening", "linq-ordering-partitioning", "linq-element-operators", "linq-set-operations", "linq-indexed-paired"],
+            ["linq-filtering-projection", "linq-flattening", "linq-ordering-partitioning", "linq-element-operators", "linq-set-operations", "linq-indexed-paired", "linq-aggregation", "linq-grouping", "linq-joins"],
             (await store.ListAsync(Token)).Where(p => p.ProblemSetId == linq.Id).OrderBy(p => p.TeachingOrder).Select(p => p.Slug));
     }
 
@@ -73,7 +73,7 @@ public sealed class CatalogueTests
             // With the Problem's own Answer Rules, as a Submit would judge it.
             var request = new RunRequest(
                 problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs,
-                problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules);
+                problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules, problem.ProvidedTypes);
 
             var result = await runner.RunAsync(request, Token);
 
@@ -123,14 +123,14 @@ public sealed class CatalogueTests
     }
 
     [Fact]
-    public void The_catalogue_has_two_linq_problems_for_each_of_the_first_six_patterns()
+    public void The_catalogue_has_two_linq_problems_for_each_of_the_first_nine_patterns()
     {
         using var stream = File.OpenRead(Repo.CataloguePath);
         var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
         var linqPatterns = file.Patterns.Where(p => p.ProblemSet == "linq").Select(p => p.Slug).ToList();
         var linqProblems = file.Problems.Where(p => linqPatterns.Contains(p.Patterns[0])).ToList();
 
-        Assert.Equal(6, linqPatterns.Count);
+        Assert.Equal(9, linqPatterns.Count);
         Assert.All(linqPatterns, pattern =>
             Assert.Equal([Difficulty.Easy, Difficulty.Medium], linqProblems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).Order()));
     }
@@ -157,16 +157,20 @@ public sealed class CatalogueTests
         using var runner = Runner.Create();
 
         var result = await runner.RunAsync(
-            new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, problem.PlainSolution!, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules),
+            new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, problem.PlainSolution!, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules, problem.ProvidedTypes),
             Token);
 
         Assert.Equal(RunStatus.CompileError, result.Status);
         var lines = problem.PlainSolution!.Split('\n');
+        Assert.Contains(result.Diagnostics, d => d.Id == "LC0101");
         Assert.All(result.Diagnostics, d =>
         {
-            Assert.Equal("LC0101", d.Id);
-            // The marker sits on the loop's keyword itself.
-            Assert.Matches(@"^(for|foreach|while|do|goto)\b", lines[d.Line - 1][(d.Column - 1)..]);
+            Assert.True(AnswerRuleCatalog.IsAnswerRuleDiagnostic(d.Id), $"{slug}: {d.Id} {d.Message}");
+            if (d.Id == "LC0101")
+            {
+                // The marker sits on the loop's keyword itself.
+                Assert.Matches(@"^(for|foreach|while|do|goto)\b", lines[d.Line - 1][(d.Column - 1)..]);
+            }
         });
     }
 

@@ -217,6 +217,7 @@ public sealed partial class CatalogueImporter(
             Difficulty = entry.Difficulty,
             ExpectedMinutes = entry.ExpectedMinutes ?? problemSet.DefaultExpectedMinutes(entry.Difficulty),
             StatementMarkdown = entry.Statement?.Value ?? "",
+            ProvidedTypes = string.IsNullOrWhiteSpace(entry.ProvidedTypes?.Value) ? null : entry.ProvidedTypes.Value,
             Signature = entry.Signature,
             Comparison = entry.Comparison,
             CheckerCode = entry.CheckerCode?.Value,

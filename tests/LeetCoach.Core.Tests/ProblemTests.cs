@@ -22,7 +22,7 @@ public sealed class ProblemTests
     [InlineData("ListNode", true)]
     [InlineData("TreeNode", true)]
     [InlineData("int[][][]", false)]
-    [InlineData("Dictionary<int,int>", false)]
+    [InlineData("HashSet<int>", false)]
     [InlineData("IList<IList<IList<int>>>", false)]
     [InlineData("float", false)]
     [InlineData("", false)]
