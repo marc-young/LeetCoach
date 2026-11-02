@@ -56,17 +56,20 @@ public sealed class WorkspaceServiceTests
     }
 
     [Fact]
-    public async Task Run_and_submit_hand_the_judge_the_problems_answer_rules()
+    public async Task Run_and_submit_hand_the_judge_the_problems_answer_rules_and_provided_types()
     {
         _problem.AnswerRules = AnswerRules.NoLoops;
+        _problem.ProvidedTypes = "public record Employee(string Name);";
         var service = Service();
         var attempt = (await service.StartAttemptAsync(_problem, null, "a", Token)).Value;
 
         await service.RunAsync(_problem, attempt.Id, "code", [], Token);
-        var run = _runner.LastRequest!.AnswerRules;
+        var run = _runner.LastRequest!;
         await service.SubmitAsync(_problem, attempt.Id, "code", Token);
+        var submit = _runner.LastRequest!;
 
-        Assert.Equal((AnswerRules.NoLoops, AnswerRules.NoLoops), (run, _runner.LastRequest!.AnswerRules));
+        Assert.Equal((AnswerRules.NoLoops, AnswerRules.NoLoops), (run.AnswerRules, submit.AnswerRules));
+        Assert.Equal((_problem.ProvidedTypes, _problem.ProvidedTypes), (run.ProvidedTypes, submit.ProvidedTypes));
     }
 
     [Fact]

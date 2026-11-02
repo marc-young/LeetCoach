@@ -308,7 +308,7 @@ public sealed class WorkspaceService(
     }
 
     private static RunRequest Request(Problem problem, string code, IReadOnlyList<RunCase> cases, RunMode mode) =>
-        new(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, code, cases, mode, problem.AnswerRules);
+        new(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, code, cases, mode, problem.AnswerRules, problem.ProvidedTypes);
 
     private async Task<OperationResult<Attempt>> MutateAsync(
         int attemptId, Action<Attempt> change, CancellationToken cancellationToken)

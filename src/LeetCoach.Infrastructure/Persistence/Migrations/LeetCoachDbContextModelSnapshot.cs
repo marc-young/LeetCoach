@@ -202,6 +202,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.Property<string>("PlainSolution")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProvidedTypes")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ReferenceSolution")
                         .IsRequired()
                         .HasColumnType("TEXT");

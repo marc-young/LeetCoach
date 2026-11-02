@@ -457,14 +457,15 @@ Supported types (§6.1) gain:
 | Type | Test Case encoding | Notes |
 | --- | --- | --- |
 | `decimal` | JSON number | Compared by value, so `150` equals `150.00`. The comparer already does this for non-integers, within `double` precision. |
-| `IEnumerable<T>` | as a parameter, a JSON array or a sequence object (§12.5); as a return value, a JSON array | `T` is a scalar, an array of scalars, or a Provided Type. A returned sequence is enumerated once by the harness, after the method returns, so exceptions raised lazily inside a lambda are reported against that case and line. |
+| `IEnumerable<T>` | as a parameter, a JSON array or a sequence object (§12.5); as a return value, a JSON array | `T` is any supported type except `ListNode` and `TreeNode`. A returned sequence is enumerated once by the harness, after the method returns and on the solution's thread, so the work it does lazily counts against the Time Limit and exceptions raised inside a lambda are reported against that case and line. |
 | `Dictionary<K, V>` | JSON object | `K` is `string`, `int`, `long` or `char`, written as the key's invariant string form. `V` is any supported type. Key order never matters (objects already compare that way). |
 | Provided Types | JSON object, one property per record member, camelCase | see below |
 
 **Provided Types**: a Problem may carry `ProvidedTypes`, C# source declaring **positional records only** (e.g. `public record Employee(string Name, string Department, decimal Salary);`), with members of supported types.
 - They are compiled into the same assembly as the user's code, and shown above the stub as "Provided for you", as `ListNode` and `TreeNode` are now (`StarterCode`).
 - The harness builds a record from a JSON object through its positional constructor, matching parameter names case-insensitively, and writes a record back as an object of its public properties.
-- The validator refuses anything but record declarations, a member type outside the supported set, and a name clashing with `Solution`, `ListNode` or `TreeNode`.
+- The validator refuses anything but `public` record declarations, a member type outside the supported set, and a name clashing with `Solution`, `ListNode`, `TreeNode` or a type in the namespaces every solution imports (`System`, `System.Collections.Generic`, `System.Linq`, `System.Text`).
+- In a Test Case, a record's object must give every member (`null` is allowed for a reference type or a `T?`), and a property the record doesn't have is an error, so a typo can't silently test something else.
 - Value tuples aren't supported. A Problem returns a Provided Type instead, which also reads better in test feedback (`{"name":"Ann","department":"IT"}` rather than `{"item1":…}`).
 
 #### 12.5 Sequence inputs
@@ -583,5 +584,16 @@ These came up while building Problem Sets, the Fluency profile and the first LIN
 6. **The Today page shows section headings only once a second Problem Set exists**, so with Algorithms alone it looks as it did in v1. Weak Patterns shows a few from each active Problem Set, so one can't crowd out the other.
 7. **Settings saves each Problem Set separately.** An inactive Problem Set keeps its stored numbers if its hidden fields are out of range, and "Restore defaults" resets the numbers but leaves which Problem Sets are on alone.
 8. **The LINQ seed Problems use only v1's signature types** (arrays of scalars), as slice 1 planned; the Patterns that need records, dictionaries or `decimal` (Aggregation, Grouping, Joins) come with slice 2.
+
+#### 12.14 Decisions made while building slice 2
+
+These came up while building `decimal`, `Dictionary<K, V>`, Provided Types, `IEnumerable<T>`, the three syntax rules and Patterns 7–9. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **Signature types compose.** A type is a scalar (`decimal` included), a nullable scalar or Provided Type (`int?`, `Employee?`), a Provided Type, or an array, `IList<T>`, `IEnumerable<T>` or `Dictionary<K, V>` of a type, nesting at most two levels as v1 did (`int[][]` yes, `int[][][]` no). `ListNode` and `TreeNode` still only stand alone. This is a little wider than §12.4's table (e.g. `IEnumerable<int?>` or `Dictionary<string, Employee[]>`), at no extra cost, since the converter is recursive anyway.
+2. **Provided Types are checked by Core's own strict parser**, not Roslyn, which Core doesn't reference. It accepts only `public [sealed] record Name(Type Member, …);` and `//` comments, so a mistake is explained when the Problem is imported, not as "the test data failed to compile" when it is run. `public` is required because C# refuses a public method whose parameter type is less accessible (CS0051), and the user would see that as an error in their own code.
+3. **A solution that declares a Provided Type again gets `LC0004`** at its own declaration. Roslyn would report the clash in the Provided Types' file, where the user can't see it. A type of the same name nested in `Solution` or inside a namespace is a different type, and is fine.
+4. **Only results that may still run the solution's code are written on its thread**: anything other than v1's scalars, arrays, lists, linked lists and trees. A lazy `IEnumerable<T>` result, or one inside a record or dictionary, is read under the Time Limit, so an endless sequence can't hang the judge. v1's types are written as before, so Algorithms timings and Time Limits don't move.
+5. **`SingleExpression` looks only at the method being solved**, so helpers may have bodies; `QuerySyntax` is satisfied by a query anywhere in the user's code, helpers included; `MethodSyntax` marks every query's `from`. A Problem requiring both `QuerySyntax` and `MethodSyntax` is refused, since no answer could keep both.
+6. **Statements don't restate the Answer Rules**; the Rules box under the statement lists them, generated from `AnswerRules` (§12.6).
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.

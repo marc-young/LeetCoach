@@ -26,8 +26,17 @@ public static class StarterCode
 
         """;
 
-    public static string For(ProblemSignature signature)
+    public static string For(Problem problem)
     {
+        ArgumentNullException.ThrowIfNull(problem);
+        return For(problem.Signature, problem.ProvidedTypes);
+    }
+
+    /// <param name="providedTypes">The Problem's Provided Types (spec §12.4), shown commented out above the stub, as
+    /// <c>ListNode</c> is: they are compiled in by the judge, so declaring them again would be an error.</param>
+    public static string For(ProblemSignature signature, string? providedTypes = null)
+    {
+        ArgumentNullException.ThrowIfNull(signature);
         var builder = new StringBuilder();
         var allTypes = signature.Parameters.Select(p => p.Type).Append(signature.ReturnType).ToList();
 
@@ -39,6 +48,18 @@ public static class StarterCode
         if (allTypes.Any(t => t.Contains("TreeNode", StringComparison.Ordinal)))
         {
             builder.AppendLine(TreeNodeComment);
+        }
+
+        if (!string.IsNullOrWhiteSpace(providedTypes))
+        {
+            builder.Append("// Provided for you:\n");
+            foreach (var line in providedTypes.ReplaceLineEndings("\n").Trim('\n').Split('\n'))
+            {
+                var text = line.TrimEnd();
+                builder.Append(text.Length == 0 || text.StartsWith("//", StringComparison.Ordinal) ? "//" + text.TrimStart('/') : "// " + text).Append('\n');
+            }
+
+            builder.Append('\n');
         }
 
         var parameters = string.Join(", ", signature.Parameters.Select(p => $"{p.Type} {p.Name}"));

@@ -68,6 +68,12 @@ public static class ValueConverter
 
     public static object? FromJson(JsonElement element, Type type)
     {
+        ArgumentNullException.ThrowIfNull(type);
+        if (Nullable.GetUnderlyingType(type) is { } underlying)
+        {
+            return element.ValueKind == JsonValueKind.Null ? null : FromJson(element, underlying);
+        }
+
         if (type == typeof(int))
         {
             return element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var value)
@@ -87,6 +93,14 @@ public static class ValueConverter
             return element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value)
                 ? value
                 : throw Mismatch("a number", element);
+        }
+
+        if (type == typeof(decimal))
+        {
+            // Read from the JSON text, not through double, so 0.1 stays exactly 0.1 (spec §12.4).
+            return element.ValueKind == JsonValueKind.Number && element.TryGetDecimal(out var value)
+                ? value
+                : throw Mismatch("a decimal number", element);
         }
 
         if (type == typeof(bool))
@@ -144,6 +158,16 @@ public static class ValueConverter
             return array;
         }
 
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+        {
+            return BuildDictionary(element, type);
+        }
+
+        if (ProvidedRecords.IsRecord(type))
+        {
+            return ProvidedRecords.FromJson(element, type);
+        }
+
         if (type.IsGenericType && type.GetGenericArguments() is [var itemType])
         {
             var listType = typeof(List<>).MakeGenericType(itemType);
@@ -160,6 +184,31 @@ public static class ValueConverter
         }
 
         throw new HarnessInputException($"Parameters of type {type.Name} aren't supported.");
+    }
+
+    /// <summary>
+    /// Whether a value of this type is fully built when the method returns: v1's scalars, arrays, lists, linked lists and
+    /// trees. Anything else (an <c>IEnumerable&lt;T&gt;</c> above all, but also a record or dictionary that may hold one)
+    /// can still run the solution's code while it is written out, so the harness writes it on the solution's thread,
+    /// under the Time Limit (spec §12.4).
+    /// </summary>
+    public static bool IsBuiltOnReturn(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        if (type.IsPrimitive || type == typeof(string) || type == typeof(ListNode) || type == typeof(TreeNode) || type == typeof(void))
+        {
+            return true;
+        }
+
+        if (type.IsArray)
+        {
+            return type.GetElementType() is { } element && IsBuiltOnReturn(element);
+        }
+
+        return type.IsGenericType
+            && type.GetGenericTypeDefinition() is var definition
+            && (definition == typeof(IList<>) || definition == typeof(List<>))
+            && IsBuiltOnReturn(type.GetGenericArguments()[0]);
     }
 
     /// <summary>Serialises a value to JSON, failing if the result would exceed <paramref name="maxBytes"/>.</summary>
@@ -227,6 +276,12 @@ public static class ValueConverter
             case TreeNode root:
                 WriteTree(writer, root);
                 break;
+            case IDictionary dictionary:
+                WriteDictionary(writer, dictionary, maxBytes, depth);
+                break;
+            case not null when ProvidedRecords.IsRecord(value.GetType()):
+                ProvidedRecords.Write(writer, value, (w, member) => Write(w, member, maxBytes, depth + 1));
+                break;
             case IEnumerable items:
                 writer.WriteStartArray();
                 foreach (var item in items)
@@ -247,7 +302,7 @@ public static class ValueConverter
     /// </summary>
     public static string Summarize(object? value, int maxItems = 12)
     {
-        if (value is IEnumerable items and not string)
+        if (value is IEnumerable items and not string and not IDictionary)
         {
             var preview = new List<string>();
             var count = 0;
@@ -351,6 +406,81 @@ public static class ValueConverter
         writer.WriteEndArray();
     }
 
+    /// <summary>Writes a dictionary as a JSON object, each key in its invariant string form (spec §12.4).</summary>
+    private static void WriteDictionary(Utf8JsonWriter writer, IDictionary dictionary, int maxBytes, int depth)
+    {
+        writer.WriteStartObject();
+        foreach (DictionaryEntry entry in dictionary)
+        {
+            writer.WritePropertyName(KeyText(entry.Key));
+            Write(writer, entry.Value, maxBytes, depth + 1);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static string KeyText(object key) => key switch
+    {
+        string text => text,
+        char character => character.ToString(),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => key.ToString() ?? "",
+    };
+
+    /// <summary>Builds a <c>Dictionary&lt;K, V&gt;</c> from a JSON object, parsing each property name as a key.</summary>
+    private static object BuildDictionary(JsonElement element, Type type)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw Mismatch("an object", element);
+        }
+
+        var arguments = type.GetGenericArguments();
+        var (keyType, valueType) = (arguments[0], arguments[1]);
+        var dictionary = (IDictionary)Activator.CreateInstance(type)!;
+        foreach (var property in element.EnumerateObject())
+        {
+            var key = ParseKey(property.Name, keyType);
+            if (dictionary.Contains(key))
+            {
+                throw new HarnessInputException($"the key \"{property.Name}\" appears more than once.");
+            }
+
+            dictionary.Add(key, FromJson(property.Value, valueType));
+        }
+
+        return dictionary;
+    }
+
+    private static object ParseKey(string text, Type keyType)
+    {
+        if (keyType == typeof(string))
+        {
+            return text;
+        }
+
+        if (keyType == typeof(int) && int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number))
+        {
+            return number;
+        }
+
+        if (keyType == typeof(long) && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var big))
+        {
+            return big;
+        }
+
+        if (keyType == typeof(char) && text.Length == 1)
+        {
+            return text[0];
+        }
+
+        throw new HarnessInputException(keyType == typeof(int) || keyType == typeof(long) || keyType == typeof(char)
+            ? $"the key \"{Shorten(text)}\" isn't {(keyType == typeof(char) ? "a single character" : "a whole number")}."
+            : $"dictionaries with {keyType.Name} keys aren't supported.");
+    }
+
+    private static string Shorten(string text) => text.Length > 40 ? text[..40] + "…" : text;
+
     private static ListNode? BuildList(JsonElement items)
     {
         ListNode? head = null;
@@ -416,7 +546,7 @@ public static class ValueConverter
     private static JsonElement RequireArray(JsonElement element) =>
         element.ValueKind == JsonValueKind.Array ? element : throw Mismatch("an array", element);
 
-    private static HarnessInputException Mismatch(string expected, JsonElement actual)
+    internal static HarnessInputException Mismatch(string expected, JsonElement actual)
     {
         var raw = actual.GetRawText();
         if (raw.Length > 40)

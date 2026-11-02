@@ -22,6 +22,7 @@ public enum RunMode
 
 /// <param name="AnswerRules">Checked from the code after it compiles and before any case runs (spec §12.6); a broken
 /// rule is reported as a compile error.</param>
+/// <param name="ProvidedTypes">The Problem's Provided Types (spec §12.4), compiled into the same assembly as the user's code.</param>
 public sealed record RunRequest(
     ProblemSignature Signature,
     ComparisonMode Comparison,
@@ -30,7 +31,8 @@ public sealed record RunRequest(
     string UserCode,
     IReadOnlyList<RunCase> Cases,
     RunMode Mode,
-    AnswerRules AnswerRules = AnswerRules.None);
+    AnswerRules AnswerRules = AnswerRules.None,
+    string? ProvidedTypes = null);
 
 /// <summary>One case to execute. Exactly one of <see cref="InputJson"/> and <see cref="GeneratorCode"/> is set.</summary>
 public sealed record RunCase(

@@ -165,6 +165,27 @@
       "problemSet": "linq",
       "teachingOrder": 6,
       "description": "Using an element's position (the indexed forms of `Select` and `Where`, `Index`) and walking two sequences side by side with `Zip`, including a sequence paired with itself shifted by one."
+    },
+    {
+      "slug": "linq-aggregation",
+      "name": "Aggregation",
+      "problemSet": "linq",
+      "teachingOrder": 7,
+      "description": "Reducing a sequence to one value: `Sum`, `Count`, `Average`, `Min` and `Max`, `MinBy` and `MaxBy` to keep the element rather than its key, and `Aggregate` with a seed when the running state is more than one number."
+    },
+    {
+      "slug": "linq-grouping",
+      "name": "Grouping",
+      "problemSet": "linq",
+      "teachingOrder": 8,
+      "description": "Gathering elements that share a key: `GroupBy` (or `group … by … into` in a query), `ToLookup` and `ToDictionary`, and `CountBy` or `AggregateBy` when only a count or a total per key is needed."
+    },
+    {
+      "slug": "linq-joins",
+      "name": "Joins",
+      "problemSet": "linq",
+      "teachingOrder": 9,
+      "description": "Matching the elements of two sequences by a key: `Join` for the pairs that match, `GroupJoin` for each element with all of its matches, and a left join (`GroupJoin`, or `SelectMany` with `DefaultIfEmpty`) that keeps the elements with none."
     }
   ],
   "problems": [
@@ -40575,6 +40596,995 @@
         { "input": [ [ "a", "b", "c" ], [ -5, 0, 10 ] ], "expected": [ "b (+5)", "c (+10)" ], "hidden": true },
         { "input": [ [ "x", "y", "z", "w" ], [ 1, 3, 2, 4 ] ], "expected": [ "y (+2)", "w (+2)" ], "hidden": true },
         { "input": [ [ "p", "q" ], [ 0, 1000000 ] ], "expected": [ "q (+1000000)" ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "till-takings",
+      "title": "Till Takings",
+      "difficulty": "Easy",
+      "patterns": [ "linq-aggregation" ],
+      "statement": [
+        "A café's till records each sale as the item, how many were sold and the price of one. A refund is recorded as a sale with a negative quantity.",
+        "",
+        "Return the day's takings: the total of quantity × unit price over every sale, refunds included. A day with no sales took nothing.",
+        "",
+        "Prices are money, so work in `decimal`: three sales at 0.10 must total exactly 0.30.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= sales.length <= 100`",
+        "- `-50 <= sales[i].Quantity <= 50`",
+        "- `0 <= sales[i].UnitPrice <= 1000`, with at most 2 decimal places"
+      ],
+      "providedTypes": "public record Sale(string Item, int Quantity, decimal UnitPrice);",
+      "signature": {
+        "methodName": "Takings",
+        "returnType": "decimal",
+        "parameters": [
+          { "name": "sales", "type": "IEnumerable<Sale>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public decimal Takings(IEnumerable<Sale> sales) => sales.Sum(sale => sale.Quantity * sale.UnitPrice);",
+        "}"
+      ],
+      "answerRules": [ "NoLoops", "SingleExpression" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public decimal Takings(IEnumerable<Sale> sales)",
+        "    {",
+        "        decimal total = 0;",
+        "        foreach (var sale in sales)",
+        "        {",
+        "            total += sale.Quantity * sale.UnitPrice;",
+        "        }",
+        "",
+        "        return total;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Each sale contributes one amount to the answer, and the answer is all of those amounts added up.",
+        "Work out what one sale is worth, then combine those values into a single total. An empty day should come out as zero without a special case.",
+        "`Sum` with a selector: `sales.Sum(sale => sale.Quantity * sale.UnitPrice)`."
+      ],
+      "testCases": [
+        {
+          "input": [
+            [
+              { "item": "Latte", "quantity": 2, "unitPrice": 3.40 },
+              { "item": "Scone", "quantity": 1, "unitPrice": 2.75 }
+            ]
+          ],
+          "expected": 9.55
+        },
+        {
+          "input": [
+            [
+              { "item": "Tea", "quantity": 3, "unitPrice": 2.10 },
+              { "item": "Tea", "quantity": -1, "unitPrice": 2.10 }
+            ]
+          ],
+          "expected": 4.20
+        },
+        { "input": [ [] ], "expected": 0, "hidden": true },
+        {
+          "input": [
+            [
+              { "item": "Water", "quantity": 0, "unitPrice": 1.50 }
+            ]
+          ],
+          "expected": 0,
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
+              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
+              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 }
+            ]
+          ],
+          "expected": 0.30,
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "item": "Cake", "quantity": -2, "unitPrice": 5.00 }
+            ]
+          ],
+          "expected": -10.00,
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "item": "Urn hire", "quantity": 50, "unitPrice": 999.99 }
+            ]
+          ],
+          "expected": 49999.50,
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "item": "Bun", "quantity": 1, "unitPrice": 0.10 },
+              { "item": "Bun", "quantity": 2, "unitPrice": 0.20 },
+              { "item": "Bun", "quantity": -1, "unitPrice": 0.10 }
+            ]
+          ],
+          "expected": 0.40,
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "item": "Free refill", "quantity": 5, "unitPrice": 0 }
+            ]
+          ],
+          "expected": 0,
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "lowest-balance",
+      "title": "Lowest Balance",
+      "difficulty": "Medium",
+      "patterns": [ "linq-aggregation" ],
+      "statement": [
+        "A savings account opens with a balance of `opening`. Its statement lists movements in order, each with a date and an amount: deposits are positive and withdrawals negative. After each movement the balance changes by its amount.",
+        "",
+        "Return the account's low point: the lowest balance it ever reached and the date of the movement that first brought it there. If the balance never went below the opening balance (including when there are no movements), return the date `\"opening\"` with the opening balance.",
+        "",
+        "When the same lowest balance is reached more than once, report the first time. Dates are labels: they may repeat, and they aren't sorted or compared.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= movements.length <= 100`",
+        "- `-10000 <= opening, movements[i].Amount <= 10000`, with at most 2 decimal places"
+      ],
+      "providedTypes": [
+        "public record Movement(string Date, decimal Amount);",
+        "public record LowPoint(string Date, decimal Balance);"
+      ],
+      "signature": {
+        "methodName": "LowestBalance",
+        "returnType": "LowPoint",
+        "parameters": [
+          { "name": "opening", "type": "decimal" },
+          { "name": "movements", "type": "IEnumerable<Movement>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public LowPoint LowestBalance(decimal opening, IEnumerable<Movement> movements) =>",
+        "        movements.Aggregate(",
+        "            (Balance: opening, Low: new LowPoint(\"opening\", opening)),",
+        "            (state, movement) =>",
+        "            {",
+        "                var balance = state.Balance + movement.Amount;",
+        "                return (balance, balance < state.Low.Balance ? new LowPoint(movement.Date, balance) : state.Low);",
+        "            },",
+        "            state => state.Low);",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public LowPoint LowestBalance(decimal opening, IEnumerable<Movement> movements)",
+        "    {",
+        "        var balance = opening;",
+        "        var low = new LowPoint(\"opening\", opening);",
+        "        foreach (var movement in movements)",
+        "        {",
+        "            balance += movement.Amount;",
+        "            if (balance < low.Balance)",
+        "            {",
+        "                low = new LowPoint(movement.Date, balance);",
+        "            }",
+        "        }",
+        "",
+        "        return low;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "The balance after a movement depends on every movement before it, so the answer can't be found by looking at movements one at a time on their own.",
+        "Walk the statement once, carrying two things along: the running balance, and the lowest point seen so far. Start both from the opening balance, and only replace the low point when the balance goes strictly lower.",
+        "`Aggregate` with a seed: seed it with a tuple of the opening balance and `new LowPoint(\"opening\", opening)`, update both in the step, and use the overload with a result selector to return just the low point."
+      ],
+      "testCases": [
+        {
+          "input": [
+            100,
+            [
+              { "date": "03-01", "amount": -30 },
+              { "date": "03-02", "amount": 50 },
+              { "date": "03-03", "amount": -90 }
+            ]
+          ],
+          "expected": { "date": "03-03", "balance": 30 }
+        },
+        {
+          "input": [
+            50,
+            [
+              { "date": "Mon", "amount": 10 },
+              { "date": "Tue", "amount": -5 }
+            ]
+          ],
+          "expected": { "date": "opening", "balance": 50 }
+        },
+        { "input": [ 25.50, [] ], "expected": { "date": "opening", "balance": 25.50 }, "hidden": true },
+        {
+          "input": [
+            0,
+            [
+              { "date": "d1", "amount": -10 },
+              { "date": "d2", "amount": 10 },
+              { "date": "d3", "amount": -10 }
+            ]
+          ],
+          "expected": { "date": "d1", "balance": -10 },
+          "hidden": true
+        },
+        {
+          "input": [
+            20,
+            [
+              { "date": "x", "amount": -5 },
+              { "date": "y", "amount": 5 }
+            ]
+          ],
+          "expected": { "date": "x", "balance": 15 },
+          "hidden": true
+        },
+        {
+          "input": [
+            0.30,
+            [
+              { "date": "p", "amount": -0.10 },
+              { "date": "q", "amount": -0.20 }
+            ]
+          ],
+          "expected": { "date": "q", "balance": 0.00 },
+          "hidden": true
+        },
+        {
+          "input": [
+            10,
+            [
+              { "date": "same", "amount": -1 },
+              { "date": "same", "amount": -1 }
+            ]
+          ],
+          "expected": { "date": "same", "balance": 8 },
+          "hidden": true
+        },
+        {
+          "input": [
+            -100,
+            [
+              { "date": "rent", "amount": -900 },
+              { "date": "pay", "amount": 2000 },
+              { "date": "bills", "amount": -1500 }
+            ]
+          ],
+          "expected": { "date": "rent", "balance": -1000 },
+          "hidden": true
+        },
+        {
+          "input": [
+            5,
+            [
+              { "date": "in", "amount": 1 },
+              { "date": "in", "amount": 2 },
+              { "date": "in", "amount": 3 }
+            ]
+          ],
+          "expected": { "date": "opening", "balance": 5 },
+          "hidden": true
+        },
+        {
+          "input": [
+            7,
+            [
+              { "date": "out", "amount": -7 }
+            ]
+          ],
+          "expected": { "date": "out", "balance": 0 },
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "shelf-letters",
+      "title": "Shelf Letters",
+      "difficulty": "Easy",
+      "patterns": [ "linq-grouping" ],
+      "statement": [
+        "A small library shelves its books by the first letter of the title, ignoring case: *anna* and *Arrow* both go on shelf `A`. A title that is empty or doesn't start with an English letter goes on shelf `#`.",
+        "",
+        "Return how many books go on each shelf, keyed by the shelf's label: an upper-case letter or `#`. Only shelves that get at least one book appear. The same title can appear more than once, and each copy counts.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= titles.length <= 100`",
+        "- `0 <= titles[i].length <= 40`; titles contain printable ASCII characters and are never null"
+      ],
+      "signature": {
+        "methodName": "ShelfCounts",
+        "returnType": "Dictionary<char, int>",
+        "parameters": [
+          { "name": "titles", "type": "string[]" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public Dictionary<char, int> ShelfCounts(string[] titles) =>",
+        "        titles",
+        "            .CountBy(title => title.Length > 0 && char.IsAsciiLetter(title[0]) ? char.ToUpperInvariant(title[0]) : '#')",
+        "            .ToDictionary(shelf => shelf.Key, shelf => shelf.Value);",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public Dictionary<char, int> ShelfCounts(string[] titles)",
+        "    {",
+        "        var counts = new Dictionary<char, int>();",
+        "        foreach (var title in titles)",
+        "        {",
+        "            var shelf = title.Length > 0 && char.IsAsciiLetter(title[0]) ? char.ToUpperInvariant(title[0]) : '#';",
+        "            counts[shelf] = counts.GetValueOrDefault(shelf) + 1;",
+        "        }",
+        "",
+        "        return counts;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Each book belongs to exactly one shelf, and the answer only needs to know how many books share each shelf.",
+        "Work out a book's shelf label from its title first (upper-casing the letter, with `#` as the fallback), then count the books per label and turn the counts into a dictionary.",
+        "`CountBy` with the shelf label as the key, then `ToDictionary(pair => pair.Key, pair => pair.Value)`. `GroupBy` and `Count()` work too."
+      ],
+      "testCases": [
+        { "input": [ [ "Arrow", "anna", "Bridges", "42 Ways" ] ], "expected": { "A": 2, "B": 1, "#": 1 } },
+        { "input": [ [ "zen", "Zebra", "zoo" ] ], "expected": { "Z": 3 } },
+        { "input": [ [] ], "expected": {}, "hidden": true },
+        { "input": [ [ "" ] ], "expected": { "#": 1 }, "hidden": true },
+        { "input": [ [ "1984", "!Wow", "?", " leading space" ] ], "expected": { "#": 4 }, "hidden": true },
+        { "input": [ [ "b", "B", "c" ] ], "expected": { "B": 2, "C": 1 }, "hidden": true },
+        { "input": [ [ "Dune", "Dune" ] ], "expected": { "D": 2 }, "hidden": true },
+        { "input": [ [ "x" ] ], "expected": { "X": 1 }, "hidden": true },
+        { "input": [ [ "Moby", "map", "Emma", "_under" ] ], "expected": { "M": 2, "E": 1, "#": 1 }, "hidden": true }
+      ]
+    },
+    {
+      "slug": "department-payroll",
+      "title": "Department Payroll",
+      "difficulty": "Medium",
+      "patterns": [ "linq-grouping" ],
+      "statement": [
+        "A company's staff list gives each employee's name, department and monthly salary. Finance wants one line per department with:",
+        "",
+        "- `Department`: its name;",
+        "- `Headcount`: how many employees it has;",
+        "- `Payroll`: the total of their salaries;",
+        "- `TopEarner`: the name of its best-paid employee. If several share the highest salary, the one whose name comes first alphabetically.",
+        "",
+        "List the departments from the largest payroll to the smallest; departments with equal payrolls go alphabetically by name. Department names are matched exactly, so `Sales` and `sales` are different departments.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= staff.length <= 100`",
+        "- Names and departments are non-empty and made of English letters",
+        "- `0 <= staff[i].Salary <= 100000`, with at most 2 decimal places"
+      ],
+      "providedTypes": [
+        "public record Employee(string Name, string Department, decimal Salary);",
+        "public record DepartmentSummary(string Department, int Headcount, decimal Payroll, string TopEarner);"
+      ],
+      "signature": {
+        "methodName": "Summarise",
+        "returnType": "IEnumerable<DepartmentSummary>",
+        "parameters": [
+          { "name": "staff", "type": "IEnumerable<Employee>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<DepartmentSummary> Summarise(IEnumerable<Employee> staff) =>",
+        "        from employee in staff",
+        "        group employee by employee.Department into department",
+        "        let payroll = department.Sum(e => e.Salary)",
+        "        orderby payroll descending, department.Key",
+        "        select new DepartmentSummary(",
+        "            department.Key,",
+        "            department.Count(),",
+        "            payroll,",
+        "            department.OrderByDescending(e => e.Salary).ThenBy(e => e.Name).First().Name);",
+        "}"
+      ],
+      "answerRules": [ "NoLoops", "QuerySyntax" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<DepartmentSummary> Summarise(IEnumerable<Employee> staff)",
+        "    {",
+        "        var departments = new Dictionary<string, List<Employee>>();",
+        "        foreach (var employee in staff)",
+        "        {",
+        "            if (!departments.TryGetValue(employee.Department, out var members))",
+        "            {",
+        "                members = new List<Employee>();",
+        "                departments[employee.Department] = members;",
+        "            }",
+        "",
+        "            members.Add(employee);",
+        "        }",
+        "",
+        "        var lines = new List<DepartmentSummary>();",
+        "        foreach (var (name, members) in departments)",
+        "        {",
+        "            decimal payroll = 0;",
+        "            var top = members[0];",
+        "            foreach (var employee in members)",
+        "            {",
+        "                payroll += employee.Salary;",
+        "                if (employee.Salary > top.Salary || (employee.Salary == top.Salary && Comparer<string>.Default.Compare(employee.Name, top.Name) < 0))",
+        "                {",
+        "                    top = employee;",
+        "                }",
+        "            }",
+        "",
+        "            lines.Add(new DepartmentSummary(name, members.Count, payroll, top.Name));",
+        "        }",
+        "",
+        "        lines.Sort((a, b) => a.Payroll != b.Payroll ? b.Payroll.CompareTo(a.Payroll) : Comparer<string>.Default.Compare(a.Department, b.Department));",
+        "        return lines;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Every line of the answer is about one department, so the employees need to be gathered by department before anything is added up.",
+        "Gather the staff by department, then build one summary from each group: its size, its total, and its best-paid member (sort the group by salary, then name). Finally sort the summaries by payroll, largest first, then by name.",
+        "In query syntax: `from e in staff group e by e.Department into d let payroll = d.Sum(x => x.Salary) orderby payroll descending, d.Key select new DepartmentSummary(…)`."
+      ],
+      "testCases": [
+        {
+          "input": [
+            [
+              { "name": "Ana", "department": "IT", "salary": 5200 },
+              { "name": "Ben", "department": "Sales", "salary": 4100 },
+              { "name": "Cy", "department": "IT", "salary": 4800 },
+              { "name": "Dee", "department": "Sales", "salary": 4100 }
+            ]
+          ],
+          "expected": [
+            { "department": "IT", "headcount": 2, "payroll": 10000, "topEarner": "Ana" },
+            { "department": "Sales", "headcount": 2, "payroll": 8200, "topEarner": "Ben" }
+          ]
+        },
+        {
+          "input": [
+            [
+              { "name": "Kai", "department": "Design", "salary": 3900.50 }
+            ]
+          ],
+          "expected": [
+            { "department": "Design", "headcount": 1, "payroll": 3900.50, "topEarner": "Kai" }
+          ]
+        },
+        { "input": [ [] ], "expected": [], "hidden": true },
+        {
+          "input": [
+            [
+              { "name": "Xia", "department": "Ops", "salary": 100 },
+              { "name": "Yan", "department": "Art", "salary": 100 }
+            ]
+          ],
+          "expected": [
+            { "department": "Art", "headcount": 1, "payroll": 100, "topEarner": "Yan" },
+            { "department": "Ops", "headcount": 1, "payroll": 100, "topEarner": "Xia" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Ann", "department": "Sales", "salary": 300 },
+              { "name": "Bob", "department": "sales", "salary": 200 }
+            ]
+          ],
+          "expected": [
+            { "department": "Sales", "headcount": 1, "payroll": 300, "topEarner": "Ann" },
+            { "department": "sales", "headcount": 1, "payroll": 200, "topEarner": "Bob" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Zed", "department": "Lab", "salary": 900 },
+              { "name": "Amy", "department": "Lab", "salary": 900 },
+              { "name": "Max", "department": "Lab", "salary": 100 }
+            ]
+          ],
+          "expected": [
+            { "department": "Lab", "headcount": 3, "payroll": 1900, "topEarner": "Amy" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Pat", "department": "Fin", "salary": 0.10 },
+              { "name": "Sam", "department": "Fin", "salary": 0.20 },
+              { "name": "Lee", "department": "HR", "salary": 0.25 }
+            ]
+          ],
+          "expected": [
+            { "department": "Fin", "headcount": 2, "payroll": 0.30, "topEarner": "Sam" },
+            { "department": "HR", "headcount": 1, "payroll": 0.25, "topEarner": "Lee" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Ivy", "department": "Support", "salary": 0 },
+              { "name": "Jo", "department": "Support", "salary": 0 }
+            ]
+          ],
+          "expected": [
+            { "department": "Support", "headcount": 2, "payroll": 0, "topEarner": "Ivy" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Ana", "department": "A", "salary": 1 },
+              { "name": "Ana", "department": "B", "salary": 3 },
+              { "name": "Ana", "department": "C", "salary": 2 }
+            ]
+          ],
+          "expected": [
+            { "department": "B", "headcount": 1, "payroll": 3, "topEarner": "Ana" },
+            { "department": "C", "headcount": 1, "payroll": 2, "topEarner": "Ana" },
+            { "department": "A", "headcount": 1, "payroll": 1, "topEarner": "Ana" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "parcel-labels",
+      "title": "Parcel Labels",
+      "difficulty": "Easy",
+      "patterns": [ "linq-joins" ],
+      "statement": [
+        "A courier delivers parcels to lockers. Each parcel has a code and the id of the locker it is going to; each locker has an id and the site it stands at. Locker ids are unique.",
+        "",
+        "Print a label for every parcel whose locker exists, in the order the parcels are listed: the parcel's code, then ` @ `, then the locker's site (for example `P1 @ Library`). A parcel addressed to a locker that isn't in the list gets no label.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= parcels.length, lockers.length <= 100`",
+        "- Codes and sites are non-empty; sites may contain spaces"
+      ],
+      "providedTypes": [
+        "public record Parcel(string Code, int LockerId);",
+        "public record Locker(int Id, string Site);"
+      ],
+      "signature": {
+        "methodName": "Labels",
+        "returnType": "IEnumerable<string>",
+        "parameters": [
+          { "name": "parcels", "type": "IEnumerable<Parcel>" },
+          { "name": "lockers", "type": "IEnumerable<Locker>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<string> Labels(IEnumerable<Parcel> parcels, IEnumerable<Locker> lockers) =>",
+        "        parcels.Join(lockers, parcel => parcel.LockerId, locker => locker.Id, (parcel, locker) => $\"{parcel.Code} @ {locker.Site}\");",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<string> Labels(IEnumerable<Parcel> parcels, IEnumerable<Locker> lockers)",
+        "    {",
+        "        var labels = new List<string>();",
+        "        foreach (var parcel in parcels)",
+        "        {",
+        "            foreach (var locker in lockers)",
+        "            {",
+        "                if (locker.Id == parcel.LockerId)",
+        "                {",
+        "                    labels.Add($\"{parcel.Code} @ {locker.Site}\");",
+        "                }",
+        "            }",
+        "        }",
+        "",
+        "        return labels;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Each label needs facts from two lists: the code from a parcel and the site from a locker. What links them?",
+        "Pair each parcel with the locker whose id equals the parcel's locker id. A parcel with no matching locker simply has no pair, and the pairs come out in the parcels' order.",
+        "`Join`: `parcels.Join(lockers, p => p.LockerId, l => l.Id, (p, l) => …)`."
+      ],
+      "testCases": [
+        {
+          "input": [
+            [
+              { "code": "P1", "lockerId": 2 },
+              { "code": "P2", "lockerId": 1 },
+              { "code": "P3", "lockerId": 2 }
+            ],
+            [
+              { "id": 1, "site": "Station" },
+              { "id": 2, "site": "Library" }
+            ]
+          ],
+          "expected": [ "P1 @ Library", "P2 @ Station", "P3 @ Library" ]
+        },
+        {
+          "input": [
+            [
+              { "code": "A7", "lockerId": 9 },
+              { "code": "B2", "lockerId": 4 }
+            ],
+            [
+              { "id": 4, "site": "Old Mill" }
+            ]
+          ],
+          "expected": [ "B2 @ Old Mill" ]
+        },
+        {
+          "input": [
+            [],
+            [
+              { "id": 1, "site": "Dock" }
+            ]
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "Q1", "lockerId": 1 }
+            ],
+            []
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "Z1", "lockerId": 5 },
+              { "code": "Z2", "lockerId": 6 }
+            ],
+            [
+              { "id": 1, "site": "Dock" },
+              { "id": 2, "site": "Yard" }
+            ]
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "C1", "lockerId": 3 }
+            ],
+            [
+              { "id": 1, "site": "North" },
+              { "id": 2, "site": "South" },
+              { "id": 3, "site": "East Gate" }
+            ]
+          ],
+          "expected": [ "C1 @ East Gate" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "D", "lockerId": 1 },
+              { "code": "D", "lockerId": 1 }
+            ],
+            [
+              { "id": 1, "site": "Hub" }
+            ]
+          ],
+          "expected": [ "D @ Hub", "D @ Hub" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "N1", "lockerId": -1 },
+              { "code": "N2", "lockerId": 0 }
+            ],
+            [
+              { "id": 0, "site": "Zero" },
+              { "id": -1, "site": "Minus" }
+            ]
+          ],
+          "expected": [ "N1 @ Minus", "N2 @ Zero" ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "member-spend",
+      "title": "Member Spend",
+      "difficulty": "Medium",
+      "patterns": [ "linq-joins" ],
+      "statement": [
+        "A gym lists its members (an id and a name) and the classes they booked this month (the member's id, the session's name and its fee). Member ids are unique.",
+        "",
+        "Write one line per member, in the order the members are listed, including members who booked nothing:",
+        "",
+        "- `Name`: the member's name;",
+        "- `Sessions`: how many bookings they made;",
+        "- `Total`: the total of their fees;",
+        "- `Favourite`: the session they booked most often. If several are tied, the one whose name comes first comparing character codes (ordinal order, so `Spin` comes before `spin`). `null` for a member with no bookings.",
+        "",
+        "Bookings for an id that isn't a member are ignored. Session names are matched exactly.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= members.length, bookings.length <= 100`",
+        "- Session names are non-empty",
+        "- `0 <= bookings[i].Fee <= 500`, with at most 2 decimal places"
+      ],
+      "providedTypes": [
+        "public record Member(int Id, string Name);",
+        "public record Booking(int MemberId, string Session, decimal Fee);",
+        "public record MemberSpend(string Name, int Sessions, decimal Total, string? Favourite);"
+      ],
+      "signature": {
+        "methodName": "Spend",
+        "returnType": "IEnumerable<MemberSpend>",
+        "parameters": [
+          { "name": "members", "type": "IEnumerable<Member>" },
+          { "name": "bookings", "type": "IEnumerable<Booking>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<MemberSpend> Spend(IEnumerable<Member> members, IEnumerable<Booking> bookings) =>",
+        "        members.GroupJoin(",
+        "            bookings,",
+        "            member => member.Id,",
+        "            booking => booking.MemberId,",
+        "            (member, booked) => new MemberSpend(",
+        "                member.Name,",
+        "                booked.Count(),",
+        "                booked.Sum(booking => booking.Fee),",
+        "                booked",
+        "                    .GroupBy(booking => booking.Session)",
+        "                    .OrderByDescending(session => session.Count())",
+        "                    .ThenBy(session => session.Key, StringComparer.Ordinal)",
+        "                    .Select(session => session.Key)",
+        "                    .FirstOrDefault()));",
+        "}"
+      ],
+      "answerRules": [ "NoLoops", "MethodSyntax" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<MemberSpend> Spend(IEnumerable<Member> members, IEnumerable<Booking> bookings)",
+        "    {",
+        "        var lines = new List<MemberSpend>();",
+        "        foreach (var member in members)",
+        "        {",
+        "            var sessions = 0;",
+        "            decimal total = 0;",
+        "            var counts = new Dictionary<string, int>();",
+        "            foreach (var booking in bookings)",
+        "            {",
+        "                if (booking.MemberId != member.Id)",
+        "                {",
+        "                    continue;",
+        "                }",
+        "",
+        "                sessions++;",
+        "                total += booking.Fee;",
+        "                counts[booking.Session] = counts.GetValueOrDefault(booking.Session) + 1;",
+        "            }",
+        "",
+        "            string? favourite = null;",
+        "            foreach (var (session, count) in counts)",
+        "            {",
+        "                if (favourite is null || count > counts[favourite] || (count == counts[favourite] && string.CompareOrdinal(session, favourite) < 0))",
+        "                {",
+        "                    favourite = session;",
+        "                }",
+        "            }",
+        "",
+        "            lines.Add(new MemberSpend(member.Name, sessions, total, favourite));",
+        "        }",
+        "",
+        "        return lines;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Every member gets a line, even with no bookings, and each line needs all of that member's bookings at once. An ordinary join would drop the members with none.",
+        "Pair each member with the whole collection of their bookings (possibly empty), then summarise that collection: count it, total the fees, and find the most frequent session by grouping the bookings by name.",
+        "`GroupJoin(bookings, m => m.Id, b => b.MemberId, (m, booked) => …)`; inside, `booked.GroupBy(b => b.Session)`, ordered by count descending then `ThenBy(g => g.Key, StringComparer.Ordinal)`, and `FirstOrDefault()` for the favourite."
+      ],
+      "testCases": [
+        {
+          "input": [
+            [
+              { "id": 1, "name": "Ama" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cleo" }
+            ],
+            [
+              { "memberId": 1, "session": "Yoga", "fee": 8.50 },
+              { "memberId": 3, "session": "Spin", "fee": 10 },
+              { "memberId": 1, "session": "Spin", "fee": 10 },
+              { "memberId": 1, "session": "Yoga", "fee": 8.50 }
+            ]
+          ],
+          "expected": [
+            { "name": "Ama", "sessions": 3, "total": 27.00, "favourite": "Yoga" },
+            { "name": "Bo", "sessions": 0, "total": 0, "favourite": null },
+            { "name": "Cleo", "sessions": 1, "total": 10, "favourite": "Spin" }
+          ]
+        },
+        {
+          "input": [
+            [
+              { "id": 7, "name": "Dev" }
+            ],
+            [
+              { "memberId": 8, "session": "Box", "fee": 12 },
+              { "memberId": 7, "session": "Row", "fee": 6.25 }
+            ]
+          ],
+          "expected": [
+            { "name": "Dev", "sessions": 1, "total": 6.25, "favourite": "Row" }
+          ]
+        },
+        {
+          "input": [
+            [],
+            [
+              { "memberId": 1, "session": "Yoga", "fee": 5 }
+            ]
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 1, "name": "Eli" },
+              { "id": 2, "name": "Fay" }
+            ],
+            []
+          ],
+          "expected": [
+            { "name": "Eli", "sessions": 0, "total": 0, "favourite": null },
+            { "name": "Fay", "sessions": 0, "total": 0, "favourite": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 4, "name": "Gus" }
+            ],
+            [
+              { "memberId": 4, "session": "Pilates", "fee": 9 },
+              { "memberId": 4, "session": "Boxing", "fee": 11 }
+            ]
+          ],
+          "expected": [
+            { "name": "Gus", "sessions": 2, "total": 20, "favourite": "Boxing" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 5, "name": "Hal" }
+            ],
+            [
+              { "memberId": 5, "session": "yoga", "fee": 1 },
+              { "memberId": 5, "session": "Yoga", "fee": 1 },
+              { "memberId": 5, "session": "yoga", "fee": 1 }
+            ]
+          ],
+          "expected": [
+            { "name": "Hal", "sessions": 3, "total": 3, "favourite": "yoga" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 6, "name": "Ida" }
+            ],
+            [
+              { "memberId": 6, "session": "spin", "fee": 2 },
+              { "memberId": 6, "session": "Spin", "fee": 2 }
+            ]
+          ],
+          "expected": [
+            { "name": "Ida", "sessions": 2, "total": 4, "favourite": "Spin" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 9, "name": "Jun" }
+            ],
+            [
+              { "memberId": 9, "session": "Swim", "fee": 0.10 },
+              { "memberId": 9, "session": "Swim", "fee": 0.20 }
+            ]
+          ],
+          "expected": [
+            { "name": "Jun", "sessions": 2, "total": 0.30, "favourite": "Swim" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 30, "name": "Kim" },
+              { "id": 10, "name": "Lou" }
+            ],
+            [
+              { "memberId": 10, "session": "Climb", "fee": 15 },
+              { "memberId": 30, "session": "Climb", "fee": 15 },
+              { "memberId": 10, "session": "Climb", "fee": 15 }
+            ]
+          ],
+          "expected": [
+            { "name": "Kim", "sessions": 1, "total": 15, "favourite": "Climb" },
+            { "name": "Lou", "sessions": 2, "total": 30, "favourite": "Climb" }
+          ],
+          "hidden": true
+        }
       ]
     }
   ]

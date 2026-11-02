@@ -77,6 +77,9 @@ internal sealed class CatalogueProblem
 
     public MultilineText Statement { get; set; } = new("");
 
+    /// <summary>The positional records the signature uses (spec §12.4), as C# source.</summary>
+    public MultilineText? ProvidedTypes { get; set; }
+
     public ProblemSignature? Signature { get; set; }
 
     public ComparisonMode Comparison { get; set; }

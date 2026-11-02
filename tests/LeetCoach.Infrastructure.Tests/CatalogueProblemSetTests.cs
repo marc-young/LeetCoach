@@ -109,6 +109,26 @@ public sealed class CatalogueProblemSetTests
     }
 
     [Fact]
+    public async Task A_problem_imports_its_provided_types_and_one_with_broken_ones_is_skipped()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var file = File();
+        file.Problems[0].ProvidedTypes = new MultilineText("public record Reading(string Sensor, decimal Value);");
+        file.Problems[0].Signature = file.Problems[0].Signature! with { Parameters = [new SignatureParameter("values", "IEnumerable<Reading>")] };
+        var broken = File().Problems[0];
+        broken.Slug = "broken";
+        broken.ProvidedTypes = new MultilineText("public class Reading { }");
+        file.Problems.Add(broken);
+
+        var report = await Importer(database).ImportAsync(file, Token);
+
+        Assert.Equal(1, report.ProblemsAdded);
+        Assert.Contains(report.Errors, e => e.Contains("broken", StringComparison.Ordinal) && e.Contains("positional records", StringComparison.Ordinal));
+        await using var db = await database.Contexts.CreateDbContextAsync(Token);
+        Assert.Equal("public record Reading(string Sensor, decimal Value);", (await db.Problems.SingleAsync(Token)).ProvidedTypes);
+    }
+
+    [Fact]
     public async Task Problem_set_entries_with_holes_are_reported_not_thrown()
     {
         await using var database = await TestDatabase.CreateAsync();

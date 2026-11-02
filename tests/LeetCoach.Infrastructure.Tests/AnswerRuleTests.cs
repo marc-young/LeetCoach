@@ -116,4 +116,85 @@ public sealed class AnswerRuleTests : IDisposable
 
         Assert.True(result.AllPassed);
     }
+
+    [Theory]
+    [InlineData("public int Solve(int x) => x + 1;")]
+    [InlineData("public int Solve(int x) { return x + 1; }")]
+    [InlineData("public int Solve(int x) { return Helper(x); } private static int Helper(int x) { var y = x; return y + 1; }")]
+    public async Task Single_expression_accepts_an_expression_body_or_a_lone_return(string method)
+    {
+        var result = await RunAsync($"public class Solution {{ {method} }}", AnswerRules.SingleExpression);
+
+        Assert.True(result.AllPassed, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+    }
+
+    [Theory]
+    [InlineData("var y = x + 1; return y;")]
+    [InlineData("return x + 1; ;")]
+    [InlineData("{ return x + 1; }")]
+    [InlineData("int Local() => x + 1; return Local();")]
+    public async Task Single_expression_refuses_any_other_body_at_the_method_name(string body)
+    {
+        var code = $"public class Solution\n{{\n    public int Solve(int x)\n    {{\n        {body}\n    }}\n}}\n";
+
+        var result = await RunAsync(code, AnswerRules.SingleExpression);
+
+        Assert.Equal(RunStatus.CompileError, result.Status);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(("LC0102", 3, 16), (diagnostic.Id, diagnostic.Line, diagnostic.Column));
+        Assert.Contains("Single expression", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Query_syntax_needs_a_query_expression_somewhere_in_the_answer()
+    {
+        const string query = "public class Solution { public int Solve(int x) => (from v in new[] { x } select v + 1).Single(); }";
+        const string methods = "public class Solution\n{\n    public int Solve(int x) => new[] { x }.Select(v => v + 1).Single();\n}\n";
+
+        var passed = await RunAsync(query, AnswerRules.QuerySyntax);
+        var refused = await RunAsync(methods, AnswerRules.QuerySyntax);
+
+        Assert.True(passed.AllPassed, string.Join("; ", passed.Diagnostics.Select(d => d.Message)));
+        var diagnostic = Assert.Single(refused.Diagnostics);
+        Assert.Equal(("LC0103", 3, 16), (diagnostic.Id, diagnostic.Line, diagnostic.Column));
+        Assert.Contains("no query expression", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Method_syntax_refuses_every_query_expression_at_its_from()
+    {
+        const string code = """
+            public class Solution
+            {
+                public int Solve(int x) => (from v in new[] { x } select v).Single() + Helper();
+
+                private static int Helper() => (from w in new[] { 1 } select w).Sum();
+            }
+            """;
+
+        var refused = await RunAsync(code, AnswerRules.MethodSyntax);
+        var passed = await RunAsync("public class Solution { public int Solve(int x) => new[] { x }.Select(v => v + 1).Single(); }", AnswerRules.MethodSyntax);
+
+        Assert.Equal([("LC0104", 3, 33), ("LC0104", 5, 37)], refused.Diagnostics.Select(d => (d.Id, d.Line, d.Column)));
+        Assert.True(passed.AllPassed);
+    }
+
+    [Fact]
+    public async Task Several_rules_are_each_reported()
+    {
+        const string code = """
+            public class Solution
+            {
+                public int Solve(int x)
+                {
+                    foreach (var v in new[] { 1 }) { x += v; }
+                    return x;
+                }
+            }
+            """;
+
+        var result = await RunAsync(code, AnswerRules.NoLoops | AnswerRules.SingleExpression | AnswerRules.QuerySyntax);
+
+        Assert.Equal(["LC0101", "LC0102", "LC0103"], result.Diagnostics.Select(d => d.Id));
+    }
 }

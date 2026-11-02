@@ -41,6 +41,12 @@ public sealed class Problem
     /// </summary>
     public string? PlainSolution { get; set; }
 
+    /// <summary>
+    /// C# source declaring the positional records the signature uses (spec §12.4), compiled with the user's code and shown
+    /// above the stub. Null when the Problem has none.
+    /// </summary>
+    public string? ProvidedTypes { get; set; }
+
     public int TimeLimitMs { get; set; }
 
     public string? SimilarLeetCodeUrl { get; set; }
@@ -93,6 +99,7 @@ public sealed class Problem
         BruteForceSolution = BruteForceSolution,
         AnswerRules = AnswerRules,
         PlainSolution = PlainSolution,
+        ProvidedTypes = ProvidedTypes,
         TimeLimitMs = TimeLimitMs,
         SimilarLeetCodeUrl = SimilarLeetCodeUrl,
         Status = Status,

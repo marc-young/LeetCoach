@@ -337,7 +337,7 @@ else
             else
             {
                 _previous = latest;
-                _initialCode = StarterCode.For(_problem.Signature);
+                _initialCode = StarterCode.For(_problem);
             }
 
             _lastKnownCode = _initialCode;
@@ -881,7 +881,7 @@ else
         _attempt = null;
         _result = null;
         _dirty = false;
-        await SetCodeAsync(StarterCode.For(_problem.Signature));
+        await SetCodeAsync(StarterCode.For(_problem));
         await SetReadOnlyAsync(false);
         await ShowMarkersAsync(null);
     }
@@ -896,7 +896,7 @@ else
         var confirmed = await Dialogs.ShowMessageBoxAsync("Reset your code?", "This replaces the editor's contents with the starting code.", yesText: "Reset", cancelText: "Cancel");
         if (confirmed == true)
         {
-            await SetCodeAsync(StarterCode.For(_problem.Signature));
+            await SetCodeAsync(StarterCode.For(_problem));
             _dirty = true;
             ScheduleSave();
         }
