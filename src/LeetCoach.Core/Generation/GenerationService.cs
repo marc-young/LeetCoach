@@ -51,6 +51,14 @@ public sealed class GenerationService(
             return PipelineResult.Failure("That pattern no longer exists.");
         }
 
+        if (CanGenerateFor(pattern, await patterns.ListProblemSetsAsync(cancellationToken)) is { } refused)
+        {
+            return PipelineResult.Failure(refused);
+        }
+
+        // A Problem's Patterns are all in one Problem Set (spec §12.1), so the draft may only link this one's.
+        allPatterns = allPatterns.Where(p => p.ProblemSetId == pattern.ProblemSetId || p.MergedIntoId is not null).ToList();
+
         var listings = await drafts.ListAsync(cancellationToken);
         var request = new GenerationRequest(
             pattern,
@@ -115,6 +123,22 @@ public sealed class GenerationService(
             $"Gave up after {MaxRepairs} repairs. The last draft still had these problems:",
             lastErrors);
     }
+
+    /// <summary>
+    /// Why Problems can't be generated for this Pattern, or null when they can. Generation only knows the Algorithmic
+    /// Verification Profile until the Fluency prompt and draft schema exist (spec §12.11, slice 4).
+    /// </summary>
+    public static string? CanGenerateFor(Pattern pattern, IReadOnlyList<ProblemSet> problemSets)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return problemSets?.FirstOrDefault(s => s.Id == pattern.ProblemSetId) is { } problemSet ? UnavailableFor(problemSet) : null;
+    }
+
+    /// <summary>Why this Problem Set's Problems can't be generated, or null when they can.</summary>
+    public static string? UnavailableFor(ProblemSet problemSet) =>
+        problemSet is { Verification: not VerificationProfile.Algorithmic }
+            ? $"Generating {problemSet.Name} problems isn't available yet: add them to the Catalogue by hand for now."
+            : null;
 
     /// <summary>
     /// Why recent drafts for this Pattern were rejected, newest first (spec §8.3), so the next draft avoids the same mistakes.

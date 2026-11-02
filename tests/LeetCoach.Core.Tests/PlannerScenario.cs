@@ -71,7 +71,7 @@ internal sealed class PlannerScenario
 
     public Task<PlannerSnapshot> SnapshotAsync() => Planner.GetSnapshotAsync(Token);
 
-    public async Task<DailyPlan> PlanAsync() => (await SnapshotAsync()).Plan;
+    public async Task<DailyPlan> PlanAsync() => (await SnapshotAsync()).Plans.Single(p => p.ProblemSet.Id == ProblemSet.AlgorithmsId);
 
     public async Task<PatternStatus> StatusAsync(int patternId) => (await SnapshotAsync()).Find(patternId)!;
 
@@ -112,6 +112,18 @@ internal sealed class PlannerScenario
         var saved = await Planner.SaveSettingsAsync(settings, Token);
         return new OperationResultAssert(saved.Succeeded, saved.Error);
     }
+
+    /// <summary>Changes the Algorithms Problem Set's planning settings: Problems per day, new Patterns, Practice Difficulties.</summary>
+    public async Task<OperationResultAssert> SavePlanSettingsAsync(Action<ProblemSet> change)
+    {
+        var algorithms = await AlgorithmsAsync();
+        change(algorithms);
+        var saved = await Planner.SaveProblemSetSettingsAsync(algorithms, Token);
+        return new OperationResultAssert(saved.Succeeded, saved.Error);
+    }
+
+    public async Task<ProblemSet> AlgorithmsAsync() =>
+        (await Planner.GetProblemSetsAsync(Token)).Single(s => s.Id == ProblemSet.AlgorithmsId);
 
     private static ProblemSummary Summary(int id, string slug, Difficulty difficulty, params int[] patternIds) =>
         new(id, slug, slug, difficulty, Problem.DefaultExpectedMinutes(difficulty), [.. patternIds.Select(p => $"pattern {p}")], patternIds);

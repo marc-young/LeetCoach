@@ -10,7 +10,7 @@
     <div class="page-heading">
         <div>
             <MudText Typo="Typo.h4" HtmlTag="h1">Patterns</MudText>
-            <MudText Typo="Typo.body2" Class="muted">In teaching order: new patterns are introduced from the top.</MudText>
+            <MudText Typo="Typo.body2" Class="muted">In teaching order@(_snapshot?.ProblemSets.Count > 1 ? " within each problem set" : ""): new patterns are introduced from the top.</MudText>
             <MudText Typo="Typo.caption" Class="muted action-legend">
                 <span><MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" /><MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" /> reorder</span>
                 <span><MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Small" /> rename or describe</span>
@@ -18,7 +18,10 @@
             </MudText>
         </div>
         <MudSpacer />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync" Disabled="_busy">Add pattern</MudButton>
+        @if (_snapshot is { ProblemSets.Count: 1 } single)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => AddAsync(single.ProblemSets[0])" Disabled="_busy">Add pattern</MudButton>
+        }
     </div>
 
     @if (_error is not null)
@@ -35,8 +38,31 @@
     else
     {
         var today = _snapshot.Today;
-        var count = _snapshot.Patterns.Count;
-        <MudTable Items="_snapshot.Patterns" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="true">
+        @foreach (var problemSet in _snapshot.ProblemSets)
+        {
+        var inSet = _snapshot.Patterns.Where(p => p.ProblemSet.Id == problemSet.Id).ToList();
+        var count = inSet.Count;
+        @if (_snapshot.ProblemSets.Count > 1)
+        {
+            <div class="side-heading mt-4 mb-2" @key="problemSet.Id">
+                <MudText Typo="Typo.h6" HtmlTag="h2">@problemSet.Name</MudText>
+                @if (!problemSet.IsActive)
+                {
+                    <MudTooltip Text="Not in the Daily Plan. Turn it on in Settings.">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.PauseCircle">off</MudChip>
+                    </MudTooltip>
+                }
+                <MudSpacer />
+                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small"
+                           OnClick="() => AddAsync(problemSet)" Disabled="_busy">Add pattern</MudButton>
+            </div>
+        }
+        @if (count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="muted mb-4">No patterns yet.</MudText>
+            continue;
+        }
+        <MudTable Items="inSet" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="true">
             <HeaderContent>
                 <MudTh Style="width: 3em">#</MudTh>
                 <MudTh>Pattern</MudTh>
@@ -89,7 +115,7 @@
                         </MudLink>
                         @if (context.ProblemCount > context.OfferedProblemCount)
                         {
-                            <MudTooltip Text="@($"You practise {Display.DifficultyList(_snapshot.PracticeDifficulties)} problems; change that in Settings.")">
+                            <MudTooltip Text="@($"You practise {Display.DifficultyList(context.ProblemSet.PracticeDifficulties.OrAll())} {context.ProblemSet.Name} problems; change that in Settings.")">
                                 <MudText Typo="Typo.caption" Class="muted d-block">+@(context.ProblemCount - context.OfferedProblemCount) at other difficulties</MudText>
                             </MudTooltip>
                         }
@@ -109,13 +135,14 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
                                        OnClick="() => EditAsync(context.Pattern)" aria-label="@($"Edit {context.Pattern.Name}")" />
                     </MudTooltip>
-                    <MudTooltip Text="@(count < 2 ? "There's no other pattern to merge into" : "Merge into another pattern, moving its attempts and problems")">
+                    <MudTooltip Text="@(count < 2 ? "There's no other pattern in this problem set to merge into" : "Merge into another pattern, moving its attempts and problems")">
                         <MudIconButton Icon="@Icons.Material.Filled.CallMerge" Size="Size.Small" Disabled="@(_busy || count < 2)"
                                        OnClick="() => MergeAsync(context.Pattern)" aria-label="@($"Merge {context.Pattern.Name} into another pattern")" />
                     </MudTooltip>
                 </MudTd>
             </RowTemplate>
         </MudTable>
+        }
     }
 </MudContainer>
 
@@ -133,7 +160,12 @@
         try
         {
             _snapshot = await Planner.GetSnapshotAsync(CancellationToken.None);
-            _order = _snapshot.Patterns.Select((p, i) => (p.Pattern.Id, i)).ToDictionary(x => x.Id, x => x.i);
+
+            // Positions count within each Problem Set, since each has its own teaching order (spec §12.1).
+            _order = _snapshot.Patterns
+                .GroupBy(p => p.ProblemSet.Id)
+                .SelectMany(g => g.Select((p, i) => (p.Pattern.Id, i)))
+                .ToDictionary(x => x.Id, x => x.i);
         }
         catch (Exception ex)
         {
@@ -142,8 +174,11 @@
         }
     }
 
-    private Task AddAsync() => EditDetailsAsync(
-        "Add a pattern", null, (name, description) => Planner.AddPatternAsync(name, description, CancellationToken.None), "Pattern added.");
+    private Task AddAsync(ProblemSet problemSet) => EditDetailsAsync(
+        _snapshot?.ProblemSets.Count > 1 ? $"Add a {problemSet.Name} pattern" : "Add a pattern",
+        null,
+        (name, description) => Planner.AddPatternAsync(problemSet.Id, name, description, CancellationToken.None),
+        "Pattern added.");
 
     private Task EditAsync(Pattern pattern) => EditDetailsAsync(
         $"Edit {pattern.Name}", pattern, (name, description) => Planner.UpdatePatternAsync(pattern.Id, name, description, CancellationToken.None), "Pattern saved.");
@@ -209,7 +244,7 @@
         var parameters = new DialogParameters<MergeDialog>
         {
             { d => d.Source, source },
-            { d => d.Targets, _snapshot.Patterns.Select(p => p.Pattern).Where(p => p.Id != source.Id).ToList() },
+            { d => d.Targets, _snapshot.Patterns.Select(p => p.Pattern).Where(p => p.Id != source.Id && p.ProblemSetId == source.ProblemSetId).ToList() },
         };
         var dialog = await Dialogs.ShowAsync<MergeDialog>("", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is not { Canceled: false, Data: int targetId })

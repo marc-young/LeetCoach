@@ -7,13 +7,16 @@ using LeetCoach.Core.Workspace;
 namespace LeetCoach.Core.Planning;
 
 /// <summary>Everything the planner reads. <see cref="Patterns"/> includes merged Patterns, so old ids can be resolved.</summary>
+/// <param name="ProblemSets">Each with its own planning settings (spec §12.2). Null or empty means Algorithms alone, with
+/// its defaults, so the planner always has a Problem Set to put Patterns in.</param>
 public sealed record PlannerInput(
     IReadOnlyList<Pattern> Patterns,
     IReadOnlyList<ProblemSummary> Problems,
     IReadOnlyList<Attempt> Attempts,
     Settings Settings,
     DateTime UtcNow,
-    TimeZoneInfo TimeZone);
+    TimeZoneInfo TimeZone,
+    IReadOnlyList<ProblemSet>? ProblemSets = null);
 
 public enum PlanItemKind
 {
@@ -63,10 +66,12 @@ public sealed record PlanItem(
     public bool NeedsNewProblem => Choice is ProblemChoice.Repeat or ProblemChoice.None;
 }
 
+/// <summary>One active Problem Set's section of the Daily Plan (spec §5.6, §12.2).</summary>
 /// <param name="UnstartedWithProblems">Unstarted Patterns with an Accepted Problem at one of the Practice Difficulties.</param>
 /// <param name="UnstartedWithoutProblems">Unstarted Patterns with no Accepted Problem at all.</param>
 /// <param name="UnstartedOnlyAtOtherDifficulties">Unstarted Patterns whose Problems are all at difficulties the user doesn't practise.</param>
 public sealed record DailyPlan(
+    ProblemSet ProblemSet,
     DateOnly Date,
     IReadOnlyList<PlanItem> Items,
     int Slots,
@@ -97,7 +102,8 @@ public sealed record PatternStatus(
     int ProblemCount,
     int UnseenProblemCount,
     int OfferedProblemCount,
-    int UnseenOfferedProblemCount)
+    int UnseenOfferedProblemCount,
+    ProblemSet ProblemSet)
 {
     public bool IsStarted => Schedule.IsStarted;
 
@@ -105,18 +111,31 @@ public sealed record PatternStatus(
     public bool HasProblemsOnlyAtOtherDifficulties => ProblemCount > 0 && OfferedProblemCount == 0;
 }
 
+/// <param name="Plans">One section per active Problem Set, in order (spec §12.2).</param>
+/// <param name="WeakPatterns">Ranked within each Problem Set (spec §12.2); only active Problem Sets, in their order.</param>
+/// <param name="ProblemSets">Every Problem Set, active or not, in order.</param>
 public sealed record PlannerSnapshot(
     DateOnly Today,
-    DailyPlan Plan,
+    IReadOnlyList<DailyPlan> Plans,
     IReadOnlyList<PatternStatus> Patterns,
     IReadOnlyList<PatternStatus> WeakPatterns,
     Fsrs Fsrs,
-    Difficulties PracticeDifficulties)
+    IReadOnlyList<ProblemSet> ProblemSets)
 {
     public PatternStatus? Find(int patternId) => Patterns.FirstOrDefault(p => p.Pattern.Id == patternId);
 
+    /// <summary>The section for a Problem Set, or null when it is inactive or doesn't exist.</summary>
+    public DailyPlan? PlanFor(int problemSetId) => Plans.FirstOrDefault(p => p.ProblemSet.Id == problemSetId);
+
+    /// <summary>The Weak Patterns of one Problem Set, ranked within it.</summary>
+    public IReadOnlyList<PatternStatus> WeakPatternsIn(int problemSetId) => WeakPatterns.Where(w => w.ProblemSet.Id == problemSetId).ToList();
+
     /// <summary>The difficulty the plan would prefer for this kind of item, so a generated Problem is one it can offer.</summary>
-    public Difficulty PreferredDifficulty(PlanItemKind kind) => Planner.PreferredDifficulty(kind, PracticeDifficulties);
+    public static Difficulty PreferredDifficulty(PlanItemKind kind, ProblemSet problemSet)
+    {
+        ArgumentNullException.ThrowIfNull(problemSet);
+        return Planner.PreferredDifficulty(kind, problemSet.PracticeDifficulties);
+    }
 }
 
 /// <summary>
@@ -130,8 +149,12 @@ public static class Planner
         ArgumentNullException.ThrowIfNull(input);
         var today = ClockExtensions.LocalDay(input.UtcNow, input.TimeZone);
         var fsrs = new Fsrs(FsrsParameters.Default, SafeRetention(input.Settings.DesiredRetention));
-        var offered = input.Settings.PracticeDifficulties.OrAll();
         var resolve = PatternResolver(input.Patterns);
+        var problemSets = SafeProblemSets(input.ProblemSets);
+        var problemSetsById = problemSets.ToDictionary(s => s.Id);
+
+        // A Pattern pointing at a Problem Set that isn't there (a hand-edited database) joins the first one rather than vanishing.
+        ProblemSet ProblemSetOf(Pattern pattern) => problemSetsById.GetValueOrDefault(pattern.ProblemSetId) ?? problemSets[0];
 
         var active = input.Patterns
             .Where(p => p.MergedIntoId is null)
@@ -146,6 +169,8 @@ public static class Planner
         var startOfDay = new Dictionary<int, PatternSchedule>();
         foreach (var pattern in active)
         {
+            var problemSet = ProblemSetOf(pattern);
+            var offered = problemSet.PracticeDifficulties.OrAll();
             var reviews = evidence[pattern.Id].ToList();
             var schedule = PatternSchedule.Replay(reviews, fsrs, input.TimeZone);
             startOfDay[pattern.Id] = PatternSchedule.Replay(
@@ -163,22 +188,52 @@ public static class Planner
                 linked.Count,
                 linked.Count(p => !attemptsByProblem[p.Id].Any()),
                 linkedOffered.Count,
-                linkedOffered.Count(p => !attemptsByProblem[p.Id].Any())));
+                linkedOffered.Count(p => !attemptsByProblem[p.Id].Any()),
+                problemSet));
         }
 
-        // Weak Patterns: started ones, lowest stability first (spec §5.7).
+        // Weak Patterns: started ones, lowest stability first (spec §5.7), ranked within each Problem Set, since
+        // stabilities from different kinds of knowledge aren't comparable (spec §12.2).
+        var position = problemSets.Select((set, i) => (set.Id, i)).ToDictionary(x => x.Id, x => x.i);
         var weak = statuses
             .Where(s => s.IsStarted)
-            .OrderBy(s => s.Schedule.State!.Stability)
-            .ThenBy(s => s.Pattern.TeachingOrder)
-            .Select((s, rank) => s with { WeakRank = rank + 1 })
+            .GroupBy(s => s.ProblemSet.Id)
+            .OrderBy(g => position[g.Key])
+            .SelectMany(g => g
+                .OrderBy(s => s.Schedule.State!.Stability)
+                .ThenBy(s => s.Pattern.TeachingOrder)
+                .ThenBy(s => s.Pattern.Id)
+                .Select((s, rank) => s with { WeakRank = rank + 1 }))
             .ToList();
         var ranks = weak.ToDictionary(s => s.Pattern.Id, s => s.WeakRank);
         statuses = statuses.Select(s => s with { WeakRank = ranks.GetValueOrDefault(s.Pattern.Id) }).ToList();
         var byId = statuses.ToDictionary(s => s.Pattern.Id);
 
-        var plan = BuildPlan(input, today, offered, active, byId, startOfDay, attemptsByProblem, problemsById, resolve);
-        return new PlannerSnapshot(today, plan, statuses, weak.Select(w => byId[w.Pattern.Id]).ToList(), fsrs, offered);
+        // One section per active Problem Set. They never compete for slots, but share the Problems already offered, so
+        // a Problem wrongly linked to two Problem Sets can't be offered twice in a day.
+        var used = new HashSet<int>();
+        var plans = problemSets
+            .Where(set => set.IsActive)
+            .Select(set => BuildPlan(
+                input, today, set, active.Where(p => ProblemSetOf(p).Id == set.Id).ToList(), byId, startOfDay, attemptsByProblem, problemsById, resolve, used))
+            .ToList();
+        var weakShown = weak.Where(w => w.ProblemSet.IsActive).Select(w => byId[w.Pattern.Id]).ToList();
+        return new PlannerSnapshot(today, plans, statuses, weakShown, fsrs, problemSets);
+    }
+
+    /// <summary>
+    /// The Problem Sets in order, without duplicate ids. None stored (or a broken store) means Algorithms alone, so the
+    /// planner always has somewhere to put Patterns.
+    /// </summary>
+    private static List<ProblemSet> SafeProblemSets(IReadOnlyList<ProblemSet>? problemSets)
+    {
+        var sets = (problemSets ?? [])
+            .Where(s => s is not null)
+            .DistinctBy(s => s.Id)
+            .OrderBy(s => s.Order)
+            .ThenBy(s => s.Id)
+            .ToList();
+        return sets.Count > 0 ? sets : [ProblemSet.CreateAlgorithms()];
     }
 
     /// <summary>
@@ -230,16 +285,18 @@ public static class Planner
     private static DailyPlan BuildPlan(
         PlannerInput input,
         DateOnly today,
-        Difficulties offered,
+        ProblemSet problemSet,
         List<Pattern> active,
         Dictionary<int, PatternStatus> statuses,
         Dictionary<int, PatternSchedule> startOfDay,
         ILookup<int, Attempt> attemptsByProblem,
         Dictionary<int, ProblemSummary> problems,
-        Func<int, int> resolve)
+        Func<int, int> resolve,
+        HashSet<int> used)
     {
-        var slots = Math.Clamp(input.Settings.ProblemsPerDay, 1, Settings.MaxProblemsPerDay);
-        var newPerDay = Math.Clamp(input.Settings.NewPatternsPerDay, 0, Settings.MaxNewPatternsPerDay);
+        var offered = problemSet.PracticeDifficulties.OrAll();
+        var slots = Math.Clamp(problemSet.ProblemsPerDay, 1, ProblemSet.MaxProblemsPerDay);
+        var newPerDay = Math.Clamp(problemSet.NewPatternsPerDay, 0, ProblemSet.MaxNewPatternsPerDay);
 
         // The plan is decided as things stood at the start of the day, so practising doesn't reshuffle it.
         var due = active
@@ -256,7 +313,6 @@ public static class Planner
         var newCount = Math.Min(newPerDay, slots - chosen.Count);
         chosen.AddRange(practicable.Take(Math.Max(0, newCount)).Select(p => (p, PlanItemKind.NewPattern)));
 
-        var used = new HashSet<int>();
         var items = new List<PlanItem>();
         foreach (var (pattern, kind) in chosen)
         {
@@ -314,6 +370,7 @@ public static class Planner
         }
 
         return new DailyPlan(
+            problemSet,
             today,
             items,
             slots,

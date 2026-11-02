@@ -32,6 +32,15 @@ public sealed class Problem
     /// </summary>
     public string? BruteForceSolution { get; set; }
 
+    /// <summary>For a Fluency Problem (spec §12.6): constraints on how the answer is written. None for an Algorithmic one.</summary>
+    public AnswerRules AnswerRules { get; set; }
+
+    /// <summary>
+    /// For a Fluency Problem (spec §12.3): an obviously correct solution that ignores the Answer Rules. Verification checks
+    /// that it passes every Test Case and breaks at least one Answer Rule, so the rules really constrain the answer.
+    /// </summary>
+    public string? PlainSolution { get; set; }
+
     public int TimeLimitMs { get; set; }
 
     public string? SimilarLeetCodeUrl { get; set; }
@@ -53,7 +62,10 @@ public sealed class Problem
 
     public List<Hint> Hints { get; set; } = [];
 
-    /// <summary>The Expected Time for a Problem that doesn't set its own, about what an interview would allow.</summary>
+    /// <summary>
+    /// The Expected Time for an Algorithms Problem that doesn't set its own, about what an interview would allow.
+    /// Other Problem Sets have their own defaults (<see cref="ProblemSet.DefaultExpectedMinutes"/>).
+    /// </summary>
     public static int DefaultExpectedMinutes(Difficulty difficulty) => difficulty switch
     {
         Difficulty.Easy => 15,
@@ -79,6 +91,8 @@ public sealed class Problem
         CheckerCode = CheckerCode,
         ReferenceSolution = ReferenceSolution,
         BruteForceSolution = BruteForceSolution,
+        AnswerRules = AnswerRules,
+        PlainSolution = PlainSolution,
         TimeLimitMs = TimeLimitMs,
         SimilarLeetCodeUrl = SimilarLeetCodeUrl,
         Status = Status,

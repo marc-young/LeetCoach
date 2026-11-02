@@ -1,3 +1,4 @@
+using LeetCoach.Core.Generation;
 using LeetCoach.Core.Judging;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
@@ -9,8 +10,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LeetCoach.Infrastructure.Tests;
 
 /// <summary>
-/// Checks the real <c>data/catalogue.json</c>: every entry imports, every Reference Solution passes every
-/// Test Case, and the large cases actually separate efficient solutions from brute force.
+/// Checks the real <c>data/catalogue.json</c>: every entry imports, every Reference Solution passes every Test Case,
+/// and each Problem meets its Problem Set's Verification Profile (spec §12.3): for Algorithms, the large cases
+/// separate efficient solutions from brute force; for LINQ, the Plain Solution agrees and breaks an Answer Rule.
 /// </summary>
 public sealed class CatalogueTests
 {
@@ -40,14 +42,38 @@ public sealed class CatalogueTests
     }
 
     [Fact]
+    public async Task A_linq_problem_without_its_own_expected_time_gets_the_linq_default()
+    {
+        var problems = await LoadProblemsAsync();
+        Assert.Equal(5, problems.Single(p => p.Slug == "banner-words").ExpectedMinutes);
+        Assert.Equal(10, problems.Single(p => p.Slug == "readings-for-a-key").ExpectedMinutes);
+    }
+
+    [Fact]
+    public async Task The_linq_problem_set_and_its_patterns_import_switched_off()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var report = await Importer(database).ImportAsync(Repo.CataloguePath, Token);
+
+        Assert.Equal(1, report.ProblemSetsAdded);
+        var store = new EfPatternStore(database.Contexts);
+        var linq = (await store.ListProblemSetsAsync(Token)).Single(s => s.Slug == "linq");
+        Assert.Equal((VerificationProfile.Fluency, false, 1, 1), (linq.Verification, linq.IsActive, linq.ProblemsPerDay, linq.NewPatternsPerDay));
+        Assert.Equal(
+            ["linq-filtering-projection", "linq-flattening", "linq-ordering-partitioning", "linq-element-operators", "linq-set-operations", "linq-indexed-paired"],
+            (await store.ListAsync(Token)).Where(p => p.ProblemSetId == linq.Id).OrderBy(p => p.TeachingOrder).Select(p => p.Slug));
+    }
+
+    [Fact]
     public async Task Every_reference_solution_passes_every_test_case_with_headroom()
     {
         using var runner = Runner.Create();
         foreach (var problem in await LoadProblemsAsync())
         {
+            // With the Problem's own Answer Rules, as a Submit would judge it.
             var request = new RunRequest(
                 problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs,
-                problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit);
+                problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules);
 
             var result = await runner.RunAsync(request, Token);
 
@@ -78,12 +104,70 @@ public sealed class CatalogueTests
         Assert.All(result.Cases.Where(c => !c.Label.Contains("large", StringComparison.Ordinal)), c => Assert.Equal(CaseVerdict.Passed, c.Verdict));
     }
 
-    /// <summary>Every Catalogue problem: each has a brute force (spec §8.2), and the large cases must defeat it.</summary>
-    public static TheoryData<string> Slugs()
+    /// <summary>Every Algorithms problem: each has a brute force (spec §8.2), and the large cases must defeat it.</summary>
+    public static TheoryData<string> Slugs() => [.. SlugsIn(VerificationProfile.Algorithmic)];
+
+    /// <summary>Every LINQ problem (spec §12.3).</summary>
+    public static TheoryData<string> FluencySlugs() => [.. SlugsIn(VerificationProfile.Fluency)];
+
+    private static List<string> SlugsIn(VerificationProfile profile)
     {
         using var stream = File.OpenRead(Repo.CataloguePath);
         var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
-        return [.. file.Problems.Select(p => p.Slug)];
+        var profiles = file.ProblemSets.ToDictionary(s => s.Slug, s => s.Verification);
+        var patternSets = file.Patterns.ToDictionary(p => p.Slug, p => p.ProblemSet ?? Core.Problems.ProblemSet.AlgorithmsSlug);
+        return file.Problems
+            .Where(p => profiles.GetValueOrDefault(patternSets.GetValueOrDefault(p.Patterns[0], ""), VerificationProfile.Algorithmic) == profile)
+            .Select(p => p.Slug)
+            .ToList();
+    }
+
+    [Fact]
+    public void The_catalogue_has_two_linq_problems_for_each_of_the_first_six_patterns()
+    {
+        using var stream = File.OpenRead(Repo.CataloguePath);
+        var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
+        var linqPatterns = file.Patterns.Where(p => p.ProblemSet == "linq").Select(p => p.Slug).ToList();
+        var linqProblems = file.Problems.Where(p => linqPatterns.Contains(p.Patterns[0])).ToList();
+
+        Assert.Equal(6, linqPatterns.Count);
+        Assert.All(linqPatterns, pattern =>
+            Assert.Equal([Difficulty.Easy, Difficulty.Medium], linqProblems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).Order()));
+    }
+
+    [Theory]
+    [MemberData(nameof(FluencySlugs))]
+    public async Task A_linq_problem_passes_fluency_verification_unchanged(string slug)
+    {
+        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        using var runner = Runner.Create();
+
+        var verification = await new ProblemVerifier(runner).VerifyAsync(problem, VerificationProfile.Fluency, null, Token);
+
+        Assert.True(verification.Problem is not null, $"{slug}: {string.Join(" ", verification.Errors)}");
+        Assert.Equal(problem.TimeLimitMs, verification.Problem.TimeLimitMs);
+        Assert.Equal(problem.TestCases.Select(t => t.ExpectedJson), verification.Problem.TestCases.Select(t => t.ExpectedJson));
+    }
+
+    [Theory]
+    [MemberData(nameof(FluencySlugs))]
+    public async Task A_linq_problems_plain_solution_is_refused_by_its_answer_rules_at_the_loop(string slug)
+    {
+        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        using var runner = Runner.Create();
+
+        var result = await runner.RunAsync(
+            new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, problem.PlainSolution!, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules),
+            Token);
+
+        Assert.Equal(RunStatus.CompileError, result.Status);
+        var lines = problem.PlainSolution!.Split('\n');
+        Assert.All(result.Diagnostics, d =>
+        {
+            Assert.Equal("LC0101", d.Id);
+            // The marker sits on the loop's keyword itself.
+            Assert.Matches(@"^(for|foreach|while|do|goto)\b", lines[d.Line - 1][(d.Column - 1)..]);
+        });
     }
 
     [Theory]

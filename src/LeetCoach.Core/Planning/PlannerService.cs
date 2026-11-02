@@ -53,7 +53,8 @@ public sealed class PlannerService(
             await attempts.ListAsync(cancellationToken),
             await settings.GetAsync(cancellationToken),
             clock.UtcNow,
-            clock.TimeZone);
+            clock.TimeZone,
+            await patterns.ListProblemSetsAsync(cancellationToken));
         return Planner.Build(input);
     }
 
@@ -85,12 +86,21 @@ public sealed class PlannerService(
 
     public Task<Settings> GetSettingsAsync(CancellationToken cancellationToken) => settings.GetAsync(cancellationToken);
 
-    /// <summary>How many Accepted Problems there are at each difficulty, and which difficulties each active Pattern has.</summary>
-    public async Task<DifficultyCoverage> GetDifficultyCoverageAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ProblemSet>> GetProblemSetsAsync(CancellationToken cancellationToken) => patterns.ListProblemSetsAsync(cancellationToken);
+
+    /// <summary>
+    /// How many of a Problem Set's Accepted Problems there are at each difficulty, and which difficulties each of its
+    /// active Patterns has, so its settings can show what a choice of Practice Difficulties leaves out.
+    /// </summary>
+    public async Task<DifficultyCoverage> GetDifficultyCoverageAsync(int problemSetId, CancellationToken cancellationToken)
     {
         var all = await patterns.ListAsync(cancellationToken);
         var resolve = Planner.PatternResolver(all);
-        var accepted = (await problems.ListAcceptedAsync(cancellationToken)).DistinctBy(p => p.Id).ToList();
+        var inSet = all.Where(p => p.MergedIntoId is null && p.ProblemSetId == problemSetId).Select(p => p.Id).ToHashSet();
+        var accepted = (await problems.ListAcceptedAsync(cancellationToken))
+            .DistinctBy(p => p.Id)
+            .Where(p => p.PatternIds.Any(id => inSet.Contains(resolve(id))))
+            .ToList();
 
         var available = new Dictionary<int, Difficulties>();
         foreach (var problem in accepted)
@@ -103,7 +113,7 @@ public sealed class PlannerService(
 
         return new DifficultyCoverage(
             accepted.GroupBy(p => p.Difficulty).ToDictionary(g => g.Key, g => g.Count()),
-            all.Where(p => p.MergedIntoId is null)
+            all.Where(p => inSet.Contains(p.Id))
                 .OrderBy(p => p.TeachingOrder)
                 .ThenBy(p => p.Id)
                 .Select(p => new PatternDifficulties(p, available.GetValueOrDefault(p.Id)))
@@ -126,7 +136,37 @@ public sealed class PlannerService(
         return OperationResult<Settings>.Success(copy);
     }
 
-    public async Task<OperationResult<Pattern>> AddPatternAsync(string? name, string? description, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves a Problem Set's planning settings (spec §12.2): whether it is active, Problems per day, new Patterns per day
+    /// and Practice Difficulties. Turning a Problem Set off or on never changes a schedule (ADR 0004).
+    /// </summary>
+    public async Task<OperationResult<ProblemSet>> SaveProblemSetSettingsAsync(ProblemSet changed, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        var stored = (await patterns.ListProblemSetsAsync(cancellationToken)).FirstOrDefault(s => s.Id == changed.Id);
+        if (stored is null)
+        {
+            return OperationResult<ProblemSet>.Failure("That problem set no longer exists.");
+        }
+
+        var copy = stored.Copy();
+        copy.IsActive = changed.IsActive;
+        copy.ProblemsPerDay = changed.ProblemsPerDay;
+        copy.NewPatternsPerDay = changed.NewPatternsPerDay;
+        copy.PracticeDifficulties = changed.PracticeDifficulties;
+        var errors = copy.ValidateSettings();
+        if (errors.Count > 0)
+        {
+            return OperationResult<ProblemSet>.Failure($"{copy.Name}: {string.Join(" ", errors)}");
+        }
+
+        return await patterns.UpdateProblemSetSettingsAsync(copy, cancellationToken)
+            ? OperationResult<ProblemSet>.Success(copy)
+            : OperationResult<ProblemSet>.Failure("That problem set no longer exists.");
+    }
+
+    /// <summary>Adds a Pattern at the end of a Problem Set's teaching order.</summary>
+    public async Task<OperationResult<Pattern>> AddPatternAsync(int problemSetId, string? name, string? description, CancellationToken cancellationToken)
     {
         var all = await patterns.ListAsync(cancellationToken);
         if (CheckDetails(all, null, name, description) is { } error)
@@ -134,12 +174,18 @@ public sealed class PlannerService(
             return OperationResult<Pattern>.Failure(error);
         }
 
+        if ((await patterns.ListProblemSetsAsync(cancellationToken)).All(s => s.Id != problemSetId))
+        {
+            return OperationResult<Pattern>.Failure("That problem set no longer exists.");
+        }
+
         var pattern = new Pattern
         {
             Slug = UniqueSlug(name!, all),
             Name = name!.Trim(),
             Description = description?.Trim() ?? "",
-            TeachingOrder = all.Where(p => p.MergedIntoId is null).Select(p => p.TeachingOrder).DefaultIfEmpty(0).Max() + 1,
+            ProblemSetId = problemSetId,
+            TeachingOrder = all.Where(p => p.MergedIntoId is null && p.ProblemSetId == problemSetId).Select(p => p.TeachingOrder).DefaultIfEmpty(0).Max() + 1,
         };
         var added = await patterns.AddAsync(pattern, cancellationToken);
         return added is null
@@ -170,22 +216,19 @@ public sealed class PlannerService(
         return OperationResult<Pattern>.Success(pattern);
     }
 
-    /// <summary>Moves a Pattern earlier (negative offset) or later in the teaching order.</summary>
+    /// <summary>Moves a Pattern earlier (negative offset) or later in its Problem Set's teaching order.</summary>
     public async Task<OperationResult<bool>> MovePatternAsync(int id, int offset, CancellationToken cancellationToken)
     {
-        var order = (await patterns.ListAsync(cancellationToken))
-            .Where(p => p.MergedIntoId is null)
-            .OrderBy(p => p.TeachingOrder)
-            .ThenBy(p => p.Id)
-            .Select(p => p.Id)
-            .ToList();
-        var index = order.IndexOf(id);
-        if (index < 0)
+        var all = await patterns.ListAsync(cancellationToken);
+        if (all.FirstOrDefault(p => p.Id == id && p.MergedIntoId is null) is not { } moving)
         {
             return OperationResult<bool>.Failure("That pattern no longer exists.");
         }
 
-        var destination = Math.Clamp(index + offset, 0, order.Count - 1);
+        var order = TeachingOrder(all, moving.ProblemSetId);
+        var index = order.IndexOf(id);
+
+        var destination = (int)Math.Clamp((long)index + offset, 0, order.Count - 1);
         if (destination == index)
         {
             return OperationResult<bool>.Success(false);
@@ -213,21 +256,29 @@ public sealed class PlannerService(
             return OperationResult<Pattern>.Failure("One of those patterns no longer exists, or was already merged.");
         }
 
+        // A Problem's Patterns are all in one Problem Set (spec §12.1), which a merge across them would break.
+        if (source.ProblemSetId != target.ProblemSetId)
+        {
+            return OperationResult<Pattern>.Failure("Patterns can only be merged within the same problem set.");
+        }
+
         if (await patterns.MergeAsync(sourceId, targetId, cancellationToken) is { } error)
         {
             return OperationResult<Pattern>.Failure(error);
         }
 
         // Close the gap the merged Pattern left in the teaching order.
-        var remaining = (await patterns.ListAsync(cancellationToken))
-            .Where(p => p.MergedIntoId is null)
+        await patterns.SetTeachingOrderAsync(TeachingOrder(await patterns.ListAsync(cancellationToken), target.ProblemSetId), cancellationToken);
+        return OperationResult<Pattern>.Success(target);
+    }
+
+    /// <summary>A Problem Set's live Patterns in teaching order.</summary>
+    private static List<int> TeachingOrder(IReadOnlyList<Pattern> all, int problemSetId) =>
+        all.Where(p => p.MergedIntoId is null && p.ProblemSetId == problemSetId)
             .OrderBy(p => p.TeachingOrder)
             .ThenBy(p => p.Id)
             .Select(p => p.Id)
             .ToList();
-        await patterns.SetTeachingOrderAsync(remaining, cancellationToken);
-        return OperationResult<Pattern>.Success(target);
-    }
 
     /// <summary>A URL-friendly slug from a name, unique among every Pattern (merged ones keep theirs).</summary>
     public static string UniqueSlug(string name, IReadOnlyList<Pattern> existing) =>

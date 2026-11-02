@@ -21,6 +21,15 @@ public interface IPatternStore
     /// and Problem links to the target and marks the source as merged. Returns an error message, or null on success.
     /// </summary>
     Task<string?> MergeAsync(int sourceId, int targetId, CancellationToken cancellationToken);
+
+    /// <summary>Every Problem Set, in <see cref="ProblemSet.Order"/>. Patterns are grouped by these (spec §12.1).</summary>
+    Task<IReadOnlyList<ProblemSet>> ListProblemSetsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves a Problem Set's planning settings: whether it is active, Problems per day, new Patterns per day and Practice
+    /// Difficulties. Nothing else about it changes. Returns false if it doesn't exist.
+    /// </summary>
+    Task<bool> UpdateProblemSetSettingsAsync(ProblemSet settings, CancellationToken cancellationToken);
 }
 
 public interface ISettingsStore

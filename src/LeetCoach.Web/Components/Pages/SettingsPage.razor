@@ -19,52 +19,75 @@
     }
     else
     {
-        <MudPaper Class="pa-5" Elevation="1">
-            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Daily Plan</MudText>
-
-            <MudNumericField T="int" @bind-Value="_settings.ProblemsPerDay" Label="Problems per day" Variant="Variant.Outlined"
-                             Min="1" Max="Settings.MaxProblemsPerDay" Class="mb-4"
-                             HelperText="Due reviews fill these slots first; any left over introduce new patterns." />
-
-            <MudNumericField T="int" @bind-Value="_settings.NewPatternsPerDay" Label="New patterns per day" Variant="Variant.Outlined"
-                             Min="0" Max="Settings.MaxNewPatternsPerDay" Class="mb-4"
-                             HelperText="At most this many unstarted patterns are introduced each day, in teaching order. 0 pauses new patterns." />
-
-            <MudText Typo="Typo.subtitle2" Class="mb-1">Practice difficulties</MudText>
-            <MudToggleGroup T="Difficulty" SelectionMode="SelectionMode.MultiSelection" Values="_settings.PracticeDifficulties.Levels()"
-                            ValuesChanged="DifficultiesChanged" Color="Color.Primary" Size="Size.Small" CheckMark="true" aria-label="Practice difficulties">
-                @foreach (var difficulty in Enum.GetValues<Difficulty>())
+        @foreach (var problemSet in _problemSets)
+        {
+            var coverage = _coverage.GetValueOrDefault(problemSet.Id);
+            <MudPaper Class="pa-5 mb-4" Elevation="1" @key="problemSet.Id">
+                <div class="d-flex align-center mb-1">
+                    <MudText Typo="Typo.h6" HtmlTag="h2">Daily Plan · @problemSet.Name</MudText>
+                    <MudSpacer />
+                    <MudSwitch T="bool" @bind-Value="problemSet.IsActive" Color="Color.Primary" Label="@(problemSet.IsActive ? "On" : "Off")"
+                               aria-label="@($"Practise {problemSet.Name} every day")" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(problemSet.Description))
                 {
-                    <MudToggleItem Value="@difficulty" Text="@DifficultyLabel(difficulty)" />
+                    <MudText Typo="Typo.body2" Class="muted mb-3">@problemSet.Description</MudText>
                 }
-            </MudToggleGroup>
-            <MudText Typo="Typo.caption" Class="muted d-block mt-1 mb-2">
-                The plan only offers problems at these difficulties. Within them it still prefers Easy to introduce a pattern and
-                Medium for a review, and new problems it suggests generating are at a difficulty you practise.
-                You can still open any problem from Problems.
-            </MudText>
-            @if (_settings.PracticeDifficulties == Difficulties.None)
-            {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">Choose at least one difficulty to practise.</MudAlert>
-            }
-            else if (_coverage?.PatternsLeftOut(_settings.PracticeDifficulties) is { Count: > 0 } leftOut)
-            {
-                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
-                    @leftOut.Count pattern@(leftOut.Count == 1 ? " has" : "s have") no @Display.DifficultyList(_settings.PracticeDifficulties) problems:
-                    @string.Join(", ", leftOut.Take(MaxNamesShown).Select(p => p.Name))@(leftOut.Count > MaxNamesShown ? $" and {leftOut.Count - MaxNamesShown} more" : "").
-                    The plan can't introduce @(leftOut.Count == 1 ? "it" : "them"), and @(leftOut.Count == 1 ? "its" : "their") reviews will ask you to generate a new problem.
-                </MudAlert>
-            }
-            else
-            {
-                <div class="mb-4"></div>
-            }
 
+                @if (!problemSet.IsActive)
+                {
+                    <MudText Typo="Typo.caption" Class="muted d-block">
+                        Off: Today has no @problemSet.Name section. Your @problemSet.Name schedules are kept, so turning it back on brings
+                        due reviews back, most overdue first. You can still open its problems from Problems.
+                    </MudText>
+                }
+                else
+                {
+                    <MudNumericField T="int" @bind-Value="problemSet.ProblemsPerDay" Label="Problems per day" Variant="Variant.Outlined"
+                                     Min="1" Max="ProblemSet.MaxProblemsPerDay" Class="mb-4"
+                                     HelperText="Due reviews fill these slots first; any left over introduce new patterns." />
+
+                    <MudNumericField T="int" @bind-Value="problemSet.NewPatternsPerDay" Label="New patterns per day" Variant="Variant.Outlined"
+                                     Min="0" Max="ProblemSet.MaxNewPatternsPerDay" Class="mb-4"
+                                     HelperText="At most this many unstarted patterns are introduced each day, in teaching order. 0 pauses new patterns." />
+
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Practice difficulties</MudText>
+                    <MudToggleGroup T="Difficulty" SelectionMode="SelectionMode.MultiSelection" Values="problemSet.PracticeDifficulties.Levels()"
+                                    ValuesChanged="levels => DifficultiesChanged(problemSet, levels)" Color="Color.Primary" Size="Size.Small" CheckMark="true"
+                                    aria-label="@($"{problemSet.Name} practice difficulties")">
+                        @foreach (var difficulty in Enum.GetValues<Difficulty>())
+                        {
+                            <MudToggleItem Value="@difficulty" Text="@DifficultyLabel(coverage, difficulty)" />
+                        }
+                    </MudToggleGroup>
+                    <MudText Typo="Typo.caption" Class="muted d-block mt-1 mb-2">
+                        The plan only offers problems at these difficulties. Within them it still prefers Easy to introduce a pattern and
+                        Medium for a review@(Launcher.UnavailableReasonFor(problemSet) is null ? ", and new problems it suggests generating are at a difficulty you practise" : "").
+                        You can still open any problem from Problems.
+                    </MudText>
+                    @if (problemSet.PracticeDifficulties == Difficulties.None)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">Choose at least one difficulty to practise.</MudAlert>
+                    }
+                    else if (coverage?.PatternsLeftOut(problemSet.PracticeDifficulties) is { Count: > 0 } leftOut)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            @leftOut.Count pattern@(leftOut.Count == 1 ? " has" : "s have") no @Display.DifficultyList(problemSet.PracticeDifficulties) problems:
+                            @string.Join(", ", leftOut.Take(MaxNamesShown).Select(p => p.Name))@(leftOut.Count > MaxNamesShown ? $" and {leftOut.Count - MaxNamesShown} more" : "").
+                            The plan can't introduce @(leftOut.Count == 1 ? "it" : "them"), and @(leftOut.Count == 1 ? "its" : "their") reviews will offer no problem.
+                        </MudAlert>
+                    }
+                }
+            </MudPaper>
+        }
+
+        <MudPaper Class="pa-5" Elevation="1">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Scheduling</MudText>
             <MudText Typo="Typo.subtitle2">Desired retention: @Display.Recall(_settings.DesiredRetention)</MudText>
             <MudSlider T="double" @bind-Value="_settings.DesiredRetention" Min="Fsrs.MinDesiredRetention" Max="Fsrs.MaxDesiredRetention" Step="0.01"
                        Color="Color.Primary" aria-label="Desired retention" />
             <MudText Typo="Typo.caption" Class="muted d-block mb-4">
-                The chance of recalling a pattern that each review is scheduled for. Higher means more frequent reviews:
+                The chance of recalling a pattern that each review is scheduled for, in every problem set. Higher means more frequent reviews:
                 at 90%, a pattern you'd remember for a month comes back in about a month; at 95%, in under two weeks.
                 Changing it reschedules every pattern straight away, because schedules are replayed from your attempts.
             </MudText>
@@ -83,7 +106,7 @@
             }
 
             <div class="d-flex gap-2 mt-5">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_busy || _settings.PracticeDifficulties == Difficulties.None)">Save</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_busy || _problemSets.Any(s => s.IsActive && s.PracticeDifficulties == Difficulties.None))">Save</MudButton>
                 <MudButton Variant="Variant.Text" OnClick="ResetAsync" Disabled="_busy">Restore defaults</MudButton>
             </div>
         </MudPaper>
@@ -94,7 +117,8 @@
     private const int MaxNamesShown = 5;
 
     private Settings? _settings;
-    private DifficultyCoverage? _coverage;
+    private List<ProblemSet> _problemSets = [];
+    private Dictionary<int, DifficultyCoverage> _coverage = [];
     private string? _error;
     private bool _busy;
 
@@ -103,9 +127,13 @@
         try
         {
             _settings = await Planner.GetSettingsAsync(CancellationToken.None);
+            _problemSets = (await Planner.GetProblemSetsAsync(CancellationToken.None)).Select(s => s.Copy()).ToList();
 
             // A value saved by hand outside the known levels shows as what the plan actually uses.
-            _settings.PracticeDifficulties = _settings.PracticeDifficulties.OrAll();
+            foreach (var problemSet in _problemSets)
+            {
+                problemSet.PracticeDifficulties = problemSet.PracticeDifficulties.OrAll();
+            }
         }
         catch (Exception ex)
         {
@@ -114,31 +142,38 @@
             return;
         }
 
-        try
+        foreach (var problemSet in _problemSets)
         {
-            _coverage = await Planner.GetDifficultyCoverageAsync(CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            // Only the counts and the warning depend on it; the settings still work without.
-            Logger.LogWarning(ex, "Couldn't count the problems at each difficulty");
-        }
-    }
-
-    private string DifficultyLabel(Difficulty difficulty) =>
-        _coverage is null ? difficulty.ToString() : $"{difficulty} · {_coverage.ProblemCount(difficulty)}";
-
-    private void DifficultiesChanged(IEnumerable<Difficulty>? levels)
-    {
-        if (_settings is not null)
-        {
-            _settings.PracticeDifficulties = (levels ?? []).ToSet();
+            try
+            {
+                _coverage[problemSet.Id] = await Planner.GetDifficultyCoverageAsync(problemSet.Id, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                // Only the counts and the warning depend on it; the settings still work without.
+                Logger.LogWarning(ex, "Couldn't count the problems at each difficulty");
+            }
         }
     }
 
+    private static string DifficultyLabel(DifficultyCoverage? coverage, Difficulty difficulty) =>
+        coverage is null ? difficulty.ToString() : $"{difficulty} · {coverage.ProblemCount(difficulty)}";
+
+    private static void DifficultiesChanged(ProblemSet problemSet, IEnumerable<Difficulty>? levels) =>
+        problemSet.PracticeDifficulties = (levels ?? []).ToSet();
+
+    /// <summary>Puts every number back to its default, but leaves which problem sets are on alone.</summary>
     private Task ResetAsync()
     {
         _settings = new Settings();
+        foreach (var problemSet in _problemSets)
+        {
+            var defaults = problemSet.Id == ProblemSet.AlgorithmsId ? ProblemSet.CreateAlgorithms() : new ProblemSet { Slug = "", Name = "", ProblemsPerDay = 1 };
+            problemSet.ProblemsPerDay = defaults.ProblemsPerDay;
+            problemSet.NewPatternsPerDay = defaults.NewPatternsPerDay;
+            problemSet.PracticeDifficulties = defaults.PracticeDifficulties;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -152,15 +187,43 @@
         _busy = true;
         try
         {
+            var problems = new List<string>();
+            foreach (var problemSet in _problemSets)
+            {
+                // An inactive set keeps its numbers; a hidden field shouldn't be what stops the page saving.
+                var toSave = problemSet.Copy();
+                if (!toSave.IsActive && toSave.ValidateSettings().Count > 0)
+                {
+                    var stored = (await Planner.GetProblemSetsAsync(CancellationToken.None)).FirstOrDefault(s => s.Id == toSave.Id);
+                    toSave.ProblemsPerDay = stored?.ProblemsPerDay ?? 1;
+                    toSave.NewPatternsPerDay = stored?.NewPatternsPerDay ?? 1;
+                    toSave.PracticeDifficulties = (stored?.PracticeDifficulties ?? Difficulties.All).OrAll();
+                }
+
+                var savedSet = await Planner.SaveProblemSetSettingsAsync(toSave, CancellationToken.None);
+                if (!savedSet.Succeeded)
+                {
+                    problems.Add(savedSet.Error!);
+                }
+            }
+
             var saved = await Planner.SaveSettingsAsync(_settings, CancellationToken.None);
             if (saved.Succeeded)
             {
                 _settings = saved.Value;
+            }
+            else
+            {
+                problems.Add(saved.Error!);
+            }
+
+            if (problems.Count == 0)
+            {
                 Snackbar.Add("Settings saved. Today's plan uses them now.", Severity.Success);
             }
             else
             {
-                Snackbar.Add(saved.Error!, Severity.Warning);
+                Snackbar.Add(string.Join(" ", problems), Severity.Warning);
             }
         }
         catch (Exception ex)

@@ -30,10 +30,12 @@ public sealed partial class CatalogueExporter(
     public async Task<OperationResult<CatalogueExportReport>> ExportAsync(CancellationToken cancellationToken)
     {
         var path = locations.ExportPath;
+        List<ProblemSet> problemSets;
         List<Pattern> patterns;
         List<Problem> problems;
         await using (var db = await contexts.CreateDbContextAsync(cancellationToken))
         {
+            problemSets = await db.ProblemSets.AsNoTracking().ToListAsync(cancellationToken);
             patterns = await db.Patterns.AsNoTracking().ToListAsync(cancellationToken);
             problems = await db.Problems
                 .AsNoTracking()
@@ -46,7 +48,7 @@ public sealed partial class CatalogueExporter(
         }
 
         var existingOrder = await ReadSlugOrderAsync(path, cancellationToken);
-        var text = Render(patterns, problems, existingOrder);
+        var text = Render(problemSets, patterns, problems, existingOrder);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
@@ -66,36 +68,76 @@ public sealed partial class CatalogueExporter(
             new CatalogueExportReport(path, patterns.Count(p => p.MergedIntoId is null), problems.Count, added));
     }
 
-    /// <summary>The Catalogue file's text: live Patterns in teaching order, then Problems in <paramref name="existingOrder"/> with new ones after.</summary>
-    internal static string Render(IReadOnlyList<Pattern> patterns, IReadOnlyList<Problem> problems, IReadOnlyList<string> existingOrder)
+    /// <summary>
+    /// The Catalogue file's text: the Problem Sets in order, live Patterns grouped by Problem Set and in teaching order,
+    /// then Problems in <paramref name="existingOrder"/> with new ones after. Planning settings are the user's and stay out.
+    /// </summary>
+    internal static string Render(
+        IReadOnlyList<ProblemSet> problemSets, IReadOnlyList<Pattern> patterns, IReadOnlyList<Problem> problems, IReadOnlyList<string> existingOrder)
     {
         var resolve = Planner.PatternResolver(patterns);
         var slugs = patterns.ToDictionary(p => p.Id, p => p.Slug);
         var position = existingOrder.Select((slug, i) => (slug, i)).DistinctBy(x => x.slug).ToDictionary(x => x.slug, x => x.i, StringComparer.Ordinal);
+        var sets = problemSets.Count > 0 ? problemSets.OrderBy(s => s.Order).ThenBy(s => s.Id).ToList() : [ProblemSet.CreateAlgorithms()];
+        var setsById = sets.DistinctBy(s => s.Id).ToDictionary(s => s.Id);
+        var setOrder = sets.Select((s, i) => (s.Id, i)).DistinctBy(x => x.Id).ToDictionary(x => x.Id, x => x.i);
+        var patternsById = patterns.ToDictionary(p => p.Id);
+
+        // A Problem's Problem Set is its first Pattern's; its Expected Time is left out when it is that set's default.
+        ProblemSet ProblemSetOf(Problem problem) =>
+            problem.Patterns.OrderBy(l => l.Position).Select(l => patternsById.GetValueOrDefault(resolve(l.PatternId))).FirstOrDefault(p => p is not null) is { } first
+                && setsById.TryGetValue(first.ProblemSetId, out var set)
+                ? set
+                : ProblemSet.CreateAlgorithms();
 
         var root = new JsonObject
         {
+            ["problemSets"] = new JsonArray([.. sets.Select(s => (JsonNode)new JsonObject
+            {
+                ["slug"] = s.Slug,
+                ["name"] = s.Name,
+                ["order"] = s.Order,
+                ["verification"] = s.Verification.ToString(),
+                ["easyMinutes"] = s.EasyMinutes,
+                ["mediumMinutes"] = s.MediumMinutes,
+                ["hardMinutes"] = s.HardMinutes,
+                ["description"] = s.Description,
+            })]),
             ["patterns"] = new JsonArray([.. patterns
                 .Where(p => p.MergedIntoId is null)
-                .OrderBy(p => p.TeachingOrder)
+                .OrderBy(p => setOrder.TryGetValue(p.ProblemSetId, out var i) ? i : int.MaxValue)
+                .ThenBy(p => p.TeachingOrder)
                 .ThenBy(p => p.Id)
-                .Select(p => (JsonNode)new JsonObject
-                {
-                    ["slug"] = p.Slug,
-                    ["name"] = p.Name,
-                    ["teachingOrder"] = p.TeachingOrder,
-                    ["description"] = p.Description,
-                })]),
+                .Select(p => (JsonNode)ToJson(p, setsById.GetValueOrDefault(p.ProblemSetId)))]),
             ["problems"] = new JsonArray([.. problems
                 .OrderBy(p => position.TryGetValue(p.Slug, out var i) ? i : int.MaxValue)
                 .ThenBy(p => p.CreatedAt)
                 .ThenBy(p => p.Id)
-                .Select(p => (JsonNode)ToJson(p, id => slugs.GetValueOrDefault(resolve(id)) ?? slugs.GetValueOrDefault(id) ?? ""))]),
+                .Select(p => (JsonNode)ToJson(p, ProblemSetOf(p), id => slugs.GetValueOrDefault(resolve(id)) ?? slugs.GetValueOrDefault(id) ?? ""))]),
         };
         return CatalogueWriter.Write(root);
     }
 
-    private static JsonObject ToJson(Problem problem, Func<int, string> patternSlug)
+    private static JsonObject ToJson(Pattern pattern, ProblemSet? problemSet)
+    {
+        var json = new JsonObject
+        {
+            ["slug"] = pattern.Slug,
+            ["name"] = pattern.Name,
+        };
+
+        // Left out for Algorithms, so files from before Problem Sets read the same (spec §12.8).
+        if (problemSet is { Slug: not ProblemSet.AlgorithmsSlug })
+        {
+            json["problemSet"] = problemSet.Slug;
+        }
+
+        json["teachingOrder"] = pattern.TeachingOrder;
+        json["description"] = pattern.Description;
+        return json;
+    }
+
+    private static JsonObject ToJson(Problem problem, ProblemSet problemSet, Func<int, string> patternSlug)
     {
         var json = new JsonObject
         {
@@ -105,7 +147,7 @@ public sealed partial class CatalogueExporter(
         };
 
         // Left out when it's the difficulty's default, as hand-written entries do.
-        if (problem.ExpectedMinutes != Problem.DefaultExpectedMinutes(problem.Difficulty))
+        if (problem.ExpectedMinutes != problemSet.DefaultExpectedMinutes(problem.Difficulty))
         {
             json["expectedMinutes"] = problem.ExpectedMinutes;
         }
@@ -140,6 +182,16 @@ public sealed partial class CatalogueExporter(
         if (!string.IsNullOrWhiteSpace(problem.BruteForceSolution))
         {
             json["bruteForceSolution"] = CatalogueWriter.Multiline(problem.BruteForceSolution);
+        }
+
+        if (AnswerRuleCatalog.In(problem.AnswerRules) is { Count: > 0 } rules)
+        {
+            json["answerRules"] = new JsonArray([.. rules.Select(r => (JsonNode)JsonValue.Create(r.Rule.ToString())!)]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(problem.PlainSolution))
+        {
+            json["plainSolution"] = CatalogueWriter.Multiline(problem.PlainSolution);
         }
 
         json["timeLimitMs"] = problem.TimeLimitMs;

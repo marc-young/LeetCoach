@@ -9,10 +9,18 @@ public static class ProblemValidator
 
     public const int MaxExpectedMinutes = 180;
 
-    /// <summary>Returns what is wrong with the Problem, or an empty list when it is valid.</summary>
-    public static IReadOnlyList<string> Validate(Problem problem)
+    /// <summary>Returns what is wrong with an Algorithms Problem, or an empty list when it is valid.</summary>
+    public static IReadOnlyList<string> Validate(Problem problem) => Validate(problem, VerificationProfile.Algorithmic);
+
+    /// <summary>
+    /// Returns what is wrong with the Problem for its Problem Set's Verification Profile (spec §12.3), or an empty list
+    /// when it is valid. Only the data is checked here; running the solutions is the verifier's job.
+    /// </summary>
+    public static IReadOnlyList<string> Validate(Problem problem, VerificationProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(problem);
         var errors = new List<string>();
+        ValidateForProfile(errors, problem, profile);
         Require(errors, !string.IsNullOrWhiteSpace(problem.Slug), "The slug is missing.");
         Require(errors, !string.IsNullOrWhiteSpace(problem.Title), "The title is missing.");
         Require(errors, !string.IsNullOrWhiteSpace(problem.StatementMarkdown), "The statement is missing.");
@@ -57,6 +65,30 @@ public static class ProblemValidator
         }
 
         return errors;
+    }
+
+    private static void ValidateForProfile(List<string> errors, Problem problem, VerificationProfile profile)
+    {
+        switch (profile)
+        {
+            case VerificationProfile.Algorithmic:
+                Require(errors, problem.AnswerRules == AnswerRules.None, "Answer Rules are only for Fluency problems.");
+                Require(errors, string.IsNullOrWhiteSpace(problem.PlainSolution), "A Plain Solution is only for Fluency problems.");
+                break;
+
+            case VerificationProfile.Fluency:
+                // ADR 0008: no large cases and no Brute Force; Answer Rules and a Plain Solution instead.
+                Require(errors, problem.AnswerRules.KnownOnly() != AnswerRules.None, "A Fluency problem needs at least one Answer Rule.");
+                Require(errors, problem.AnswerRules.KnownOnly() == problem.AnswerRules, "The problem has an Answer Rule this version doesn't know.");
+                Require(errors, !string.IsNullOrWhiteSpace(problem.PlainSolution), "A Fluency problem needs a Plain Solution.");
+                Require(errors, string.IsNullOrWhiteSpace(problem.BruteForceSolution), "A Fluency problem has no Brute Force; its Plain Solution cross-checks it.");
+                Require(errors, problem.TestCases.All(t => !t.IsLarge && t.GeneratorCode is null), "A Fluency problem has no large or generated Test Cases.");
+                break;
+
+            default:
+                errors.Add($"Unknown Verification Profile {profile}.");
+                break;
+        }
     }
 
     private static void ValidateInput(List<string> errors, string label, string inputJson, int parameterCount)

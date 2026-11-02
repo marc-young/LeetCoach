@@ -1,4 +1,5 @@
 using LeetCoach.Core.Generation;
+using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 using LeetCoach.Infrastructure.Generation;
 using LeetCoach.Web.Components.Generation;
@@ -12,15 +13,31 @@ public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogServi
 {
     public string? UnavailableReason => jobs.UnavailableReason;
 
-    /// <summary>Asks what to generate, with the given choices filled in, then starts it.</summary>
-    public async Task AskAndStartAsync(IReadOnlyList<Pattern> patterns, int? patternId, Difficulty difficulty, Difficulties practiceDifficulties)
+    /// <summary>Why this Problem Set's Problems can't be generated yet (spec §12.11), or null when they can.</summary>
+    public string? UnavailableReasonFor(ProblemSet problemSet) => GenerationService.UnavailableFor(problemSet);
+
+    /// <summary>
+    /// Asks what to generate, then starts it. Only Patterns whose Problem Set generation supports are offered, and the
+    /// difficulty starts at the one the plan would prefer for this kind of item (spec §5.6).
+    /// </summary>
+    public async Task AskAndStartAsync(PlannerSnapshot snapshot, int? patternId, PlanItemKind kind)
     {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var offered = snapshot.Patterns.Where(p => UnavailableReasonFor(p.ProblemSet) is null).ToList();
+        if (offered.Count == 0)
+        {
+            snackbar.Add("None of the patterns can have problems generated yet.", Severity.Info);
+            return;
+        }
+
+        var chosen = offered.FirstOrDefault(p => p.Pattern.Id == patternId);
+        var problemSet = (chosen ?? offered[0]).ProblemSet;
         var parameters = new DialogParameters<GenerateDialog>
         {
-            { d => d.Patterns, patterns },
-            { d => d.PatternId, patternId },
-            { d => d.Difficulty, difficulty },
-            { d => d.PracticeDifficulties, practiceDifficulties },
+            { d => d.Patterns, offered.Select(p => p.Pattern).ToList() },
+            { d => d.PatternId, chosen?.Pattern.Id },
+            { d => d.Difficulty, PlannerSnapshot.PreferredDifficulty(kind, problemSet) },
+            { d => d.PracticeDifficulties, problemSet.PracticeDifficulties.OrAll() },
         };
         var dialog = await dialogs.ShowAsync<GenerateDialog>("Generate a problem", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: GenerationOrder order })

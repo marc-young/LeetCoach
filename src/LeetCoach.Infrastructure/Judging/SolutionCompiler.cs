@@ -92,8 +92,15 @@ internal sealed class SolutionCompiler
         }
 
         var shapeErrors = CheckSolutionShape(compilation, request.Signature);
-        return shapeErrors.Count > 0
-            ? new CompileOutcome(null, shapeErrors, null)
+        if (shapeErrors.Count > 0)
+        {
+            return new CompileOutcome(null, shapeErrors, null);
+        }
+
+        // Answer Rules are checked only once the code compiles, so the first thing to fix is always a real compile error (spec §12.6).
+        var brokenRules = AnswerRuleChecker.Check(trees[0], request.AnswerRules, cancellationToken);
+        return brokenRules.Count > 0
+            ? new CompileOutcome(null, brokenRules, null)
             : new CompileOutcome(new CompiledSolution(peStream.ToArray(), pdbStream.ToArray(), generatorNames), [], null);
     }
 

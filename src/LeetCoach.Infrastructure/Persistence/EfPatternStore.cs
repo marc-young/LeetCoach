@@ -60,7 +60,7 @@ internal sealed class EfPatternStore(IDbContextFactory<LeetCoachDbContext> conte
 
         var source = await db.Patterns.FirstOrDefaultAsync(p => p.Id == sourceId, cancellationToken);
         var target = await db.Patterns.FirstOrDefaultAsync(p => p.Id == targetId, cancellationToken);
-        if (source is not { MergedIntoId: null } || target is not { MergedIntoId: null } || sourceId == targetId)
+        if (source is not { MergedIntoId: null } || target is not { MergedIntoId: null } || sourceId == targetId || source.ProblemSetId != target.ProblemSetId)
         {
             return "One of those patterns no longer exists, or was already merged.";
         }
@@ -96,6 +96,31 @@ internal sealed class EfPatternStore(IDbContextFactory<LeetCoachDbContext> conte
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return null;
+    }
+
+    public async Task<IReadOnlyList<ProblemSet>> ListProblemSetsAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var stored = await db.ProblemSets.AsNoTracking().OrderBy(s => s.Order).ThenBy(s => s.Id).ToListAsync(cancellationToken);
+
+        // The migration always creates Algorithms; if it was deleted by hand, the planner still needs somewhere to put Patterns.
+        return stored.Count > 0 ? stored : [ProblemSet.CreateAlgorithms()];
+    }
+
+    public async Task<bool> UpdateProblemSetSettingsAsync(ProblemSet settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var changed = await db.ProblemSets
+            .Where(s => s.Id == settings.Id)
+            .ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(s => s.IsActive, settings.IsActive)
+                    .SetProperty(s => s.ProblemsPerDay, settings.ProblemsPerDay)
+                    .SetProperty(s => s.NewPatternsPerDay, settings.NewPatternsPerDay)
+                    .SetProperty(s => s.PracticeDifficulties, settings.PracticeDifficulties),
+                cancellationToken);
+        return changed == 1;
     }
 }
 

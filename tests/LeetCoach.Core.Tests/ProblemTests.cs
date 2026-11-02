@@ -51,6 +51,61 @@ public sealed class ProblemTests
     }
 
     [Fact]
+    public void An_algorithms_problem_has_no_answer_rules_or_plain_solution()
+    {
+        var problem = ValidProblem();
+        problem.AnswerRules = AnswerRules.NoLoops;
+        problem.PlainSolution = "loops";
+
+        var errors = ProblemValidator.Validate(problem);
+
+        Assert.Contains(errors, e => e.Contains("Answer Rules", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("Plain Solution", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_fluency_problem_needs_rules_and_a_plain_solution_and_has_no_brute_force_or_large_cases()
+    {
+        var valid = ValidProblem();
+        valid.AnswerRules = AnswerRules.NoLoops;
+        valid.PlainSolution = "loops";
+        Assert.Empty(ProblemValidator.Validate(valid, VerificationProfile.Fluency));
+
+        var bare = ValidProblem();
+        bare.BruteForceSolution = "slow";
+        bare.TestCases.Add(new TestCase { Order = 9, GeneratorCode = "return [1];", ExpectedJson = "1", IsHidden = true, IsLarge = true });
+        var errors = ProblemValidator.Validate(bare, VerificationProfile.Fluency);
+
+        Assert.Contains(errors, e => e.Contains("at least one Answer Rule", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("needs a Plain Solution", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("no Brute Force", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("no large", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_fluency_problem_with_an_unknown_answer_rule_is_refused()
+    {
+        var problem = ValidProblem();
+        problem.AnswerRules = AnswerRules.NoLoops | (AnswerRules)64;
+        problem.PlainSolution = "loops";
+
+        Assert.Contains(ProblemValidator.Validate(problem, VerificationProfile.Fluency), e => e.Contains("doesn't know", StringComparison.Ordinal));
+        Assert.Contains(ProblemValidator.Validate(problem, (VerificationProfile)7), e => e.Contains("Unknown Verification Profile", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_clone_keeps_the_answer_rules_and_plain_solution()
+    {
+        var problem = ValidProblem();
+        problem.AnswerRules = AnswerRules.NoLoops;
+        problem.PlainSolution = "loops";
+
+        var clone = problem.Clone();
+
+        Assert.Equal((AnswerRules.NoLoops, "loops"), (clone.AnswerRules, clone.PlainSolution));
+    }
+
+    [Fact]
     public void Starter_code_declares_the_method_and_mentions_provided_types()
     {
         var code = StarterCode.For(Signature("ListNode", null, ("head", "ListNode"), ("k", "int")));

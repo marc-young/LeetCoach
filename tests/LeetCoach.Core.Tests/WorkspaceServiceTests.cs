@@ -56,6 +56,20 @@ public sealed class WorkspaceServiceTests
     }
 
     [Fact]
+    public async Task Run_and_submit_hand_the_judge_the_problems_answer_rules()
+    {
+        _problem.AnswerRules = AnswerRules.NoLoops;
+        var service = Service();
+        var attempt = (await service.StartAttemptAsync(_problem, null, "a", Token)).Value;
+
+        await service.RunAsync(_problem, attempt.Id, "code", [], Token);
+        var run = _runner.LastRequest!.AnswerRules;
+        await service.SubmitAsync(_problem, attempt.Id, "code", Token);
+
+        Assert.Equal((AnswerRules.NoLoops, AnswerRules.NoLoops), (run, _runner.LastRequest!.AnswerRules));
+    }
+
+    [Fact]
     public async Task A_passing_submit_ends_the_attempt_and_awaits_the_outcome()
     {
         var service = Service();

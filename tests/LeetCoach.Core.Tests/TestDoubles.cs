@@ -115,6 +115,27 @@ internal sealed class InMemoryPatternStore(InMemoryAttemptStore attempts, InMemo
 {
     public List<Pattern> Patterns { get; } = [];
 
+    /// <summary>Algorithms, as the migration creates it; tests add others.</summary>
+    public List<ProblemSet> ProblemSets { get; } = [ProblemSet.CreateAlgorithms()];
+
+    public Task<IReadOnlyList<ProblemSet>> ListProblemSetsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProblemSet>>(ProblemSets.Select(s => s.Copy()).OrderBy(s => s.Order).ThenBy(s => s.Id).ToList());
+
+    public Task<bool> UpdateProblemSetSettingsAsync(ProblemSet settings, CancellationToken cancellationToken)
+    {
+        var stored = ProblemSets.FirstOrDefault(s => s.Id == settings.Id);
+        if (stored is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        stored.IsActive = settings.IsActive;
+        stored.ProblemsPerDay = settings.ProblemsPerDay;
+        stored.NewPatternsPerDay = settings.NewPatternsPerDay;
+        stored.PracticeDifficulties = settings.PracticeDifficulties;
+        return Task.FromResult(true);
+    }
+
     public Task<IReadOnlyList<Pattern>> ListAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Pattern>>(Patterns.Select(Copy).OrderBy(p => p.TeachingOrder).ThenBy(p => p.Id).ToList());
 
@@ -183,6 +204,7 @@ internal sealed class InMemoryPatternStore(InMemoryAttemptStore attempts, InMemo
         Slug = p.Slug,
         Name = p.Name,
         Description = p.Description,
+        ProblemSetId = p.ProblemSetId,
         TeachingOrder = p.TeachingOrder,
         MergedIntoId = p.MergedIntoId,
     };

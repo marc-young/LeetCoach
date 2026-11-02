@@ -74,7 +74,7 @@
             </MudPaper>
             <MudPaper Class="stat pa-3" Elevation="1">
                 <MudText Typo="Typo.caption" Class="muted">Weakness rank</MudText>
-                <MudText Typo="Typo.h6">@(status.WeakRank is { } rank ? $"{rank} of {_detail.Snapshot.WeakPatterns.Count}" : "—")</MudText>
+                <MudText Typo="Typo.h6">@(status.WeakRank is { } rank ? $"{rank} of {_detail.Snapshot.Patterns.Count(p => p.ProblemSet.Id == status.ProblemSet.Id && p.IsStarted)}" : "—")</MudText>
             </MudPaper>
         </div>
 
@@ -136,7 +136,7 @@
         <div class="side-heading mb-2">
             <MudText Typo="Typo.h6" HtmlTag="h2">Problems</MudText>
             <MudSpacer />
-            @if (Launcher.UnavailableReason is { } unavailable)
+            @if ((Launcher.UnavailableReason ?? Launcher.UnavailableReasonFor(status.ProblemSet)) is { } unavailable)
             {
                 <MudTooltip Text="@unavailable">
                     <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.AutoAwesome" Disabled="true">Generate a problem</MudButton>
@@ -165,7 +165,7 @@
                                 {
                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.History">seen</MudChip>
                                 }
-                                @if (!_detail.Snapshot.PracticeDifficulties.Includes(problem.Difficulty))
+                                @if (!status.ProblemSet.PracticeDifficulties.OrAll().Includes(problem.Difficulty))
                                 {
                                     <MudTooltip Text="@($"You don't practise {problem.Difficulty} problems, so the Daily Plan doesn't offer this one. You can still open it.")">
                                         <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Filled.VisibilityOff">not offered</MudChip>
@@ -200,10 +200,8 @@
         // The difficulty the plan would offer next: Easy for a Pattern not yet started, Medium for a Review, within
         // the Practice Difficulties (spec §5.6).
         var status = _detail.Status;
-        var snapshot = _detail.Snapshot;
-        var patterns = snapshot.Patterns.Select(p => p.Pattern).ToList();
         var kind = status.IsStarted ? PlanItemKind.Review : PlanItemKind.NewPattern;
-        await Launcher.AskAndStartAsync(patterns, status.Pattern.Id, snapshot.PreferredDifficulty(kind), snapshot.PracticeDifficulties);
+        await Launcher.AskAndStartAsync(_detail.Snapshot, status.Pattern.Id, kind);
     }
 
     protected override async Task OnParametersSetAsync()

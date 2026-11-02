@@ -45,9 +45,24 @@ public sealed class ProblemVerifier(ICodeRunner runner)
     private const int MaxListed = 6;
     private const int MaxShownChars = 400;
 
-    public async Task<Verification> VerifyAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken)
+    /// <summary>Verifies an Algorithms Problem (spec §8.2, §7.3).</summary>
+    public Task<Verification> VerifyAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken) =>
+        VerifyAsync(problem, VerificationProfile.Algorithmic, progress, cancellationToken);
+
+    /// <summary>Verifies a Problem by its Problem Set's Verification Profile (spec §12.3, ADR 0008).</summary>
+    public Task<Verification> VerifyAsync(Problem problem, VerificationProfile profile, IProgress<string>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(problem);
+        return profile switch
+        {
+            VerificationProfile.Algorithmic => VerifyAlgorithmicAsync(problem, progress, cancellationToken),
+            VerificationProfile.Fluency => VerifyFluencyAsync(problem, progress, cancellationToken),
+            _ => Task.FromResult(Verification.Failed($"Unknown Verification Profile {profile}.")),
+        };
+    }
+
+    private async Task<Verification> VerifyAlgorithmicAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
         var cases = Labelled(problem);
         var small = cases.Count(c => !c.TestCase.IsLarge);
         var large = cases.Count - small;
@@ -58,7 +73,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
 
         // 1. The Reference Solution against the small cases, computing the large cases' outputs as it goes.
         progress?.Report($"Running the Reference Solution on {small} small and {large} large test case(s)");
-        var first = await RunAsync(problem, problem.ReferenceSolution, cases, expectLarge: false, DraftValidator.VerificationTimeLimitMs, RunMode.Run, cancellationToken);
+        var first = await RunAsync(problem, problem.ReferenceSolution, cases, expectLarge: false, DraftValidator.VerificationTimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
         if (Unfinished(first, RunMode.Run, "referenceSolution") is { } stopped)
         {
             return Verification.Failed(stopped);
@@ -120,7 +135,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         // 2. The finished Problem, judged exactly as a Submit would judge it.
         progress?.Report($"Judging the Reference Solution as a Submit, with a {Ms(verified.TimeLimitMs)} Time Limit");
         var verifiedCases = Labelled(verified);
-        var submit = await RunAsync(verified, verified.ReferenceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Submit, cancellationToken);
+        var submit = await RunAsync(verified, verified.ReferenceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Submit, AnswerRules.None, cancellationToken);
         if (Unfinished(submit, RunMode.Submit, "referenceSolution") is { } submitStopped)
         {
             return Verification.Failed(submitStopped);
@@ -139,7 +154,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         if (!string.IsNullOrWhiteSpace(verified.BruteForceSolution))
         {
             progress?.Report("Cross-checking with the brute force");
-            var brute = await RunAsync(verified, verified.BruteForceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, cancellationToken);
+            var brute = await RunAsync(verified, verified.BruteForceSolution, verifiedCases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
             if (Unfinished(brute, RunMode.Run, "bruteForceSolution") is { } bruteStopped)
             {
                 return Verification.Failed(bruteStopped);
@@ -184,6 +199,130 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         return new Verification(verified, [], new VerificationSummary(small, large, slowest, verified.TimeLimitMs, timeouts));
     }
 
+    /// <summary>
+    /// The Fluency profile (spec §12.3, ADR 0008). Speed isn't tested, so there are no large cases and no Brute Force:
+    /// <list type="number">
+    /// <item>The Reference Solution must satisfy every Answer Rule and pass every Test Case.</item>
+    /// <item>The finished Problem, with its flat Time Limit, is judged exactly as a Submit would judge it.</item>
+    /// <item>The Plain Solution, written without regard to the rules, must pass every Test Case too, which cross-checks
+    /// the expected values; and it must break at least one Answer Rule, which proves the rules constrain the answer.</item>
+    /// </list>
+    /// </summary>
+    private async Task<Verification> VerifyFluencyAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        var rules = problem.AnswerRules.KnownOnly();
+        if (rules == AnswerRules.None)
+        {
+            return Verification.Failed("A Fluency problem needs at least one Answer Rule, so it can't be solved without the operators it is about.");
+        }
+
+        if (string.IsNullOrWhiteSpace(problem.PlainSolution))
+        {
+            return Verification.Failed("A Fluency problem needs a `plainSolution`: an obviously correct solution that ignores the Answer Rules, usually with loops.");
+        }
+
+        if (problem.TestCases.Any(t => t.IsLarge || t.GeneratorCode is not null))
+        {
+            return Verification.Failed("A Fluency problem has no large or generated Test Cases: it tests how the answer is written, not its speed.");
+        }
+
+        var cases = Labelled(problem);
+        if (cases.Count == 0)
+        {
+            return Verification.Failed("The problem has no Test Cases to check the Reference Solution against.");
+        }
+
+        // 1. The Reference Solution, with the rules.
+        progress?.Report($"Running the Reference Solution on {cases.Count} test case(s), with its Answer Rules");
+        var first = await RunAsync(problem, problem.ReferenceSolution, cases, expectLarge: true, DraftValidator.VerificationTimeLimitMs, RunMode.Run, rules, cancellationToken);
+        if (BrokenRules(first) is { Count: > 0 } broken)
+        {
+            return Verification.Failed(
+            [
+                "The Reference Solution breaks its own Answer Rules:",
+                .. broken.Take(MaxListed).Select(d => $"  line {d.Line}: {d.Message}"),
+            ]);
+        }
+
+        if (Unfinished(first, RunMode.Run, "referenceSolution") is { } stopped)
+        {
+            return Verification.Failed(stopped);
+        }
+
+        var errors = first.Cases.Where(c => c.IsFailure).Select(c => DescribeReferenceFailure(cases[c.Index].Label, c)).ToList();
+        if (errors.Count > 0)
+        {
+            return Verification.Failed(Limit(errors));
+        }
+
+        var slowestCase = first.Cases.MaxBy(c => c.ElapsedMs)!;
+        var slowest = slowestCase.ElapsedMs;
+        if (slowest > MaxReferenceMs)
+        {
+            return Verification.Failed(
+                $"The Reference Solution took {Ms(slowest)} on {cases[slowestCase.Index].Label}. A Fluency problem's cases should be small; keep every case under {Ms(MaxReferenceMs)}.");
+        }
+
+        // A flat Time Limit: it only stops runaway code, since a Fluency problem doesn't test speed (ADR 0008).
+        var verified = problem.Clone();
+        verified.TimeLimitMs = MinTimeLimitMs;
+
+        // 2. The finished Problem, judged exactly as a Submit would judge it.
+        progress?.Report($"Judging the Reference Solution as a Submit, with a {Ms(verified.TimeLimitMs)} Time Limit");
+        var submit = await RunAsync(verified, verified.ReferenceSolution, cases, expectLarge: true, verified.TimeLimitMs, RunMode.Submit, rules, cancellationToken);
+        if (Unfinished(submit, RunMode.Submit, "referenceSolution") is { } submitStopped)
+        {
+            return Verification.Failed(submitStopped);
+        }
+
+        if (!submit.AllPassed)
+        {
+            var failure = submit.FirstFailure!;
+            return Verification.Failed(
+                $"Judged as a Submit with the Time Limit of {Ms(verified.TimeLimitMs)}, the Reference Solution failed {cases[failure.Index].Label}: {Verdict(failure)}."
+                + (verified.Comparison == ComparisonMode.Checker ? " Check that `checkerCode` accepts every correct answer, including the Reference Solution's." : ""));
+        }
+
+        // 3. The Plain Solution: correct without the rules, refused with them.
+        progress?.Report("Cross-checking with the Plain Solution");
+        var plain = await RunAsync(verified, verified.PlainSolution!, cases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
+        if (Unfinished(plain, RunMode.Run, "plainSolution") is { } plainStopped)
+        {
+            return Verification.Failed(plainStopped);
+        }
+
+        foreach (var result in plain.Cases.Where(c => c.IsFailure))
+        {
+            var label = cases[result.Index].Label;
+            errors.Add(result.Verdict == CaseVerdict.WrongAnswer
+                ? $"The Plain Solution disagrees on {label}: it returned {Shorten(result.ActualDisplay)}, but the expected output is {Shorten(result.ExpectedDisplay)} (and the Reference Solution agrees with it). "
+                    + $"Work this case out by hand: fix the expected output if it is wrong, otherwise fix the Plain Solution. Input: {Shorten(result.InputDisplay)}"
+                : $"The Plain Solution failed {label}: {Verdict(result)}. It must be correct on every case.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return Verification.Failed(Limit(errors));
+        }
+
+        var constrained = await RunAsync(verified, verified.PlainSolution!, cases.Take(1).ToList(), expectLarge: true, verified.TimeLimitMs, RunMode.Run, rules, cancellationToken);
+        if (BrokenRules(constrained) is not { Count: > 0 })
+        {
+            var names = string.Join(", ", AnswerRuleCatalog.In(rules).Select(r => r.Title));
+            return Verification.Failed(
+                $"The Plain Solution satisfies every Answer Rule ({names}), so the rules don't show that the problem needs its operators. "
+                + "Write the Plain Solution the obvious way without them (e.g. with loops), or choose rules that the obvious solution breaks.");
+        }
+
+        return new Verification(verified, [], new VerificationSummary(cases.Count, 0, slowest, verified.TimeLimitMs, 0));
+    }
+
+    /// <summary>The broken Answer Rules a run was refused for, or an empty list.</summary>
+    private static List<CompileDiagnostic> BrokenRules(RunResult result) =>
+        result.Status == RunStatus.CompileError
+            ? result.Diagnostics.Where(d => AnswerRuleCatalog.IsAnswerRuleDiagnostic(d.Id)).ToList()
+            : [];
+
     /// <summary>Spec §7.3: 10× the Reference Solution's slowest case, rounded up to 100 ms, and at least 2 s.</summary>
     public static int TimeLimitFor(double slowestMs) =>
         Math.Max(MinTimeLimitMs, (int)Math.Ceiling(slowestMs * TimeLimitFactor / 100.0) * 100);
@@ -203,7 +342,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
     }
 
     private Task<RunResult> RunAsync(
-        Problem problem, string code, List<LabelledCase> cases, bool expectLarge, int timeLimitMs, RunMode mode, CancellationToken cancellationToken)
+        Problem problem, string code, List<LabelledCase> cases, bool expectLarge, int timeLimitMs, RunMode mode, AnswerRules rules, CancellationToken cancellationToken)
     {
         var runCases = cases
             .Select(c => new RunCase(
@@ -214,7 +353,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
                 c.TestCase.IsHidden,
                 IsCustom: false))
             .ToList();
-        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode);
+        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode, rules);
         return runner.RunAsync(request, cancellationToken);
     }
 
