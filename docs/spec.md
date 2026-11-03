@@ -578,7 +578,7 @@ These came up while building Problem Sets, the Fluency profile and the first LIN
 
 1. **Planning settings stay out of the Catalogue** (§12.8). Exporting them would write the user's choices into the seed file, and importing them would override a new user's. A new Problem Set starts inactive with 1 Problem and 1 new Pattern a day; Algorithms keeps the settings it had before Problem Sets existed, which the migration copies across.
 2. **Answer Rule ids are `LC0101` onwards** (§12.6), since `LC0001`–`LC0003` were already in use. Rules are checked only once the code compiles, so the first thing to fix is always a real compile error, and at most 10 markers are shown per rule.
-3. **Generation is refused for LINQ Patterns until slice 4**, with an explanation, rather than drafting a LINQ Problem under the Algorithmic schema. The generate dialog only lists Patterns that can be generated for, and the model is only told about Patterns in the same Problem Set.
+3. **Generation is refused for LINQ Patterns until slice 4**, with an explanation, rather than drafting a LINQ Problem under the Algorithmic schema. The generate dialog only lists Patterns that can be generated for, and the model is only told about Patterns in the same Problem Set. (Slice 4 lifted the refusal; see §12.16.)
 4. **Bad data can't empty the plan.** A Pattern pointing at a Problem Set that isn't stored joins the first Problem Set; no stored Problem Sets at all means Algorithms with its defaults; and a stored default Expected Time outside 1–180 minutes falls back to v1's.
 5. **A Catalogue Pattern reuses a hand-made one of the same name only within its own Problem Set**, so LINQ's "Filtering and projection" can never be folded into an Algorithms Pattern the user happened to name the same.
 6. **The Today page shows section headings only once a second Problem Set exists**, so with Algorithms alone it looks as it did in v1. Weak Patterns shows a few from each active Problem Set, so one can't crowd out the other.
@@ -610,5 +610,19 @@ These came up while building sequence objects, the Sequence Misuse verdict and P
 8. **Feedback wording**: `[1, 2, 3, …] repeating` for a cycle, then `enumerated at most once`, `read at most 10` and `deferred`, joined by ` · `. The statement's examples use the same form.
 9. **Statements state their limits** ("can be enumerated only once"), so a hidden case never fails a rule the statement didn't mention.
 10. **Slice 2's Problems gained `maxPasses: 1` cases** where both their Reference and Plain Solutions honour it: Till Takings, Lowest Balance, Department Payroll and Parcel Labels. Parcel Labels' Plain Solution now builds a dictionary of the lockers first, since searching the lockers again for each parcel is what a join avoids. Member Spend is unchanged: its Plain Solution reads the bookings once per member. Databases that already hold these Problems keep their old versions (§8.4).
+
+#### 12.16 Decisions made while building slice 4
+
+These came up while building LINQ generation: the Fluency prompt and draft schema, and the Drafts view fields. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **The request carries the Problem Set**, not only the Pattern, and everything downstream follows its Verification Profile: the system prompt and draft schema, the validator's requirements, the verifier's checks and the progress messages. A request without one is for Algorithms, so nothing about Algorithms generation changed. A Pattern whose Problem Set isn't stored is generated for as the first Problem Set, as the plan treats it (§12.13, item 4).
+2. **Each profile has its own system prompt**, rather than one prompt with a LINQ section. The LINQ prompt drops large cases, Brute Forces and LeetCode links, and explains the extra types, Provided Types, sequence objects and Answer Rules. Each is cached on its own.
+3. **Answer Rules are drafted by name** (`"NoLoops"`), constrained by the schema to the four the judge knows. An unknown name, no rules at all, or both `QuerySyntax` and `MethodSyntax` costs a repair, since the model meant some constraint by it.
+4. **What a LINQ draft can't have is dropped, not repaired**: large-case generators, a Brute Force and a LeetCode link (§12.7). The Fluency schema has no field for them, so they only appear if a reply ignores the schema.
+5. **A LINQ draft's Expected Time is accepted between 2 and 60 minutes**; anything else falls back to the Problem Set's default for the difficulty (Easy 5, Medium 10, Hard 20), as Algorithms falls back to its own.
+6. **Editing a LINQ draft can change its Answer Rules and Plain Solution**, which re-runs verification. Its Provided Types stay as generated, like the signature that names them (§11, slice 3, item 7). A large case can't be added and a Brute Force or LeetCode link is never kept.
+7. **A draft's Problem Set is its first Pattern's**, following merges. All of a Problem's Patterns are in one Problem Set (§12.1).
+8. **Generation is refused only for a Verification Profile this version doesn't know**, e.g. one written by a newer app. Every known profile has a prompt and a schema, so every Pattern can be generated for, and the generate dialog lists Patterns from every Problem Set, labelled by set, warning about the chosen Pattern's own Practice Difficulties.
+9. **The Drafts view shows a LINQ draft as the workspace will**: the Rules box under the statement (one shared component), its Provided Types above the stub, and the Plain Solution in place of the Brute Force.
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.

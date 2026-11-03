@@ -79,18 +79,20 @@ public sealed class GenerationJobsTests
     }
 
     [Fact]
-    public async Task A_linq_pattern_is_refused_before_a_job_starts()
+    public async Task A_linq_pattern_runs_as_a_job_and_ends_with_its_fluency_draft()
     {
         await using var world = await GenerationWorld.CreateAsync();
-        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun()));
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.OverdueLoans()));
         using var jobs = Jobs(world, generator);
 
-        var started = await jobs.StartAsync(new GenerationOrder((await world.PatternAsync("linq-flattening")).Id, Difficulty.Easy, null), Token);
+        var started = await jobs.StartAsync(new GenerationOrder((await world.PatternAsync("linq-filtering-projection")).Id, Difficulty.Easy, null), Token);
+        Assert.True(started.Succeeded, started.Error);
+        var finished = await WaitAsync(jobs, started.Value.Id);
 
-        Assert.False(started.Succeeded);
-        Assert.Contains("LINQ", started.Error, StringComparison.Ordinal);
-        Assert.Empty(jobs.List());
-        Assert.Empty(generator.Calls);
+        Assert.True(finished.State == GenerationJobState.Succeeded, finished.Error + string.Join(" | ", finished.Details));
+        Assert.Equal("overdue-shelf", finished.ProblemSlug);
+        Assert.Equal(VerificationProfile.Fluency, Assert.Single(generator.Calls).Request.Profile);
+        Assert.Contains(finished.Log, l => l.Message.Contains("Plain Solution", StringComparison.Ordinal));
     }
 
     [Fact]

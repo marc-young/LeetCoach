@@ -291,16 +291,28 @@ public sealed class ProblemSetTests
         Assert.Equal([Flattening], coverage.PatternsLeftOut(Difficulties.Medium).Select(p => p.Id));
     }
 
-    // ---- Generation (spec §12.11: Fluency generation comes in slice 4) ----
+    // ---- Generation (spec §12.7) ----
 
     [Fact]
-    public async Task Generation_is_refused_for_a_fluency_problem_set_and_allowed_for_algorithms()
+    public async Task Generation_is_allowed_for_every_known_profile_and_refused_for_one_from_a_newer_version()
     {
         var sets = await _s.Planner.GetProblemSetsAsync(Token);
         var patterns = await _s.Patterns.ListAsync(Token);
+        var future = new ProblemSet { Slug = "sql", Name = "SQL", Verification = (VerificationProfile)42 };
 
-        Assert.Contains("LINQ", GenerationService.CanGenerateFor(patterns.Single(p => p.Id == Filtering), sets), StringComparison.Ordinal);
+        Assert.Null(GenerationService.CanGenerateFor(patterns.Single(p => p.Id == Filtering), sets));
         Assert.Null(GenerationService.CanGenerateFor(patterns.Single(p => p.Id == TwoPointers), sets));
+        Assert.Contains("SQL", GenerationService.UnavailableFor(future), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_pattern_whose_problem_set_is_missing_is_generated_for_as_the_first_problem_set()
+    {
+        var sets = await _s.Planner.GetProblemSetsAsync(Token);
+        var orphan = new Pattern { Id = 99, Slug = "orphan", Name = "Orphan", ProblemSetId = 1234 };
+
+        Assert.Equal(sets.OrderBy(s => s.Order).First().Id, Planner.ProblemSetOf(orphan, sets).Id);
+        Assert.Equal(ProblemSet.AlgorithmsId, Planner.ProblemSetOf(orphan, []).Id);
     }
 
     [Fact]

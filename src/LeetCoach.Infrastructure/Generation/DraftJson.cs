@@ -6,7 +6,8 @@ using LeetCoach.Core.Problems;
 namespace LeetCoach.Infrastructure.Generation;
 
 /// <summary>
-/// Reads the model's reply (JSON matching <see cref="GenerationPrompt.SchemaJson"/>) into a <see cref="ProblemDraft"/>.
+/// Reads the model's reply (JSON matching <see cref="GenerationPrompt.SchemaJson"/> or <see cref="GenerationPrompt.FluencySchemaJson"/>)
+/// into a <see cref="ProblemDraft"/>. One reader serves both: a field the profile's schema doesn't have is simply absent.
 /// Missing or null fields become empty values for <see cref="DraftValidator"/> to report, so a sloppy reply is
 /// repaired rather than crashing the pipeline.
 /// </summary>
@@ -66,6 +67,9 @@ internal static class DraftJson
             ReferenceSolution = reply.ReferenceSolution ?? "",
             BruteForceSolution = reply.BruteForceSolution ?? "",
             SimilarLeetCodeUrl = reply.SimilarLeetCodeUrl,
+            ProvidedTypes = reply.ProvidedTypes,
+            AnswerRules = (reply.AnswerRules ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r!).ToList(),
+            PlainSolution = reply.PlainSolution ?? "",
             PatternSlugs = (reply.PatternSlugs ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList(),
         }, null);
     }
@@ -130,6 +134,12 @@ internal static class DraftJson
         public string? BruteForceSolution { get; set; }
 
         public string? SimilarLeetCodeUrl { get; set; }
+
+        public string? ProvidedTypes { get; set; }
+
+        public List<string?>? AnswerRules { get; set; }
+
+        public string? PlainSolution { get; set; }
 
         public List<string?>? PatternSlugs { get; set; }
     }

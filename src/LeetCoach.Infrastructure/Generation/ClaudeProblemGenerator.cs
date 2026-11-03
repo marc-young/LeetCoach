@@ -27,7 +27,7 @@ public sealed class GenerationOptions
 
 /// <summary>
 /// <see cref="IProblemGenerator"/> backed by Claude through the official Anthropic SDK. The reply is constrained to
-/// <see cref="GenerationPrompt.SchemaJson"/> by structured outputs and streamed, since a draft with its thinking can
+/// its Verification Profile's schema (<see cref="GenerationPrompt.Schema"/>) by structured outputs and streamed, since a draft with its thinking can
 /// take minutes. A repair resends the conversation so far with the errors appended, so Claude sees its own draft.
 /// </summary>
 internal sealed partial class ClaudeProblemGenerator : IProblemGenerator, IDisposable
@@ -159,10 +159,10 @@ internal sealed partial class ClaudeProblemGenerator : IProblemGenerator, IDispo
             MaxTokens = Math.Clamp(_options.MaxTokens, 4_096, 128_000),
             System = new List<BetaTextBlockParam>
             {
-                new() { Text = GenerationPrompt.System, CacheControl = new BetaCacheControlEphemeral() },
+                new() { Text = GenerationPrompt.SystemFor(request.Profile), CacheControl = new BetaCacheControlEphemeral() },
             },
             Messages = messages,
-            OutputConfig = new BetaOutputConfig { Format = new BetaJsonOutputFormat { Schema = GenerationPrompt.Schema() } },
+            OutputConfig = new BetaOutputConfig { Format = new BetaJsonOutputFormat { Schema = GenerationPrompt.Schema(request.Profile) } },
         };
 
         // A policy decline is re-served by a fallback model in the same call, where the model supports it.

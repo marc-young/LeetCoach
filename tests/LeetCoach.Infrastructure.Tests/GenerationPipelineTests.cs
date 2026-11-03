@@ -16,17 +16,113 @@ public sealed class GenerationPipelineTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Generating_for_a_linq_pattern_is_refused_without_asking_the_model()
+    public async Task A_generated_linq_problem_is_verified_accepted_planned_in_its_section_and_exported()
     {
         await using var world = await GenerationWorld.CreateAsync();
-        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun()));
-        var linq = await world.PatternAsync("linq-set-operations");
+        var linq = (await world.Patterns.ListProblemSetsAsync(Token)).Single(s => s.Slug == "linq");
 
-        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(linq.Id, Difficulty.Easy, null), null, Token);
+        // A new LINQ Pattern, first in LINQ's teaching order and with no problems, so the plan can only introduce it with a generated one.
+        var fresh = (await world.Patterns.AddAsync(new Pattern { Slug = "linq-fresh", Name = "Fresh operators", TeachingOrder = 0, ProblemSetId = linq.Id }, Token))!;
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.OverdueLoans("linq-fresh")));
+        var progress = new List<string>();
+
+        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(fresh.Id, Difficulty.Easy, null), new ListProgress(progress), Token);
+
+        // Verified by the Fluency profile (spec §12.3): Answer Rules and a Plain Solution, no large cases, a flat Time Limit.
+        Assert.True(result.Succeeded, result.Error + string.Join(" | ", result.Details));
+        var draft = result.Problem!;
+        Assert.Equal(ProblemStatus.Draft, draft.Status);
+        Assert.Equal(AnswerRules.NoLoops, draft.AnswerRules);
+        Assert.Equal(Drafts.OverduePlain, draft.PlainSolution);
+        Assert.Equal("public record Loan(string Member, string Title, int DaysOut);", draft.ProvidedTypes);
+        Assert.Null(draft.BruteForceSolution);
+        Assert.DoesNotContain(draft.TestCases, t => t.IsLarge);
+        Assert.Equal(ProblemVerifier.MinTimeLimitMs, draft.TimeLimitMs);
+        Assert.Contains(progress, p => p.Contains("Plain Solution", StringComparison.Ordinal));
+
+        // The request told the generator which Problem Set, so it used the Fluency prompt and schema.
+        var request = Assert.Single(generator.Calls).Request;
+        Assert.Equal(VerificationProfile.Fluency, request.Profile);
+        Assert.Equal("linq", request.ProblemSet!.Slug);
+        Assert.NotEmpty(request.OtherPatterns);
+        Assert.All(request.OtherPatterns, p => Assert.Equal(linq.Id, p.ProblemSetId));
+
+        // Stored with its Fluency fields.
+        var stored = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!;
+        Assert.Equal(AnswerRules.NoLoops, stored.AnswerRules);
+        Assert.Equal(draft.ProvidedTypes, stored.ProvidedTypes);
+        Assert.Equal(draft.PlainSolution, stored.PlainSolution);
+
+        // Accepted: the LINQ section of the plan introduces its Pattern with it.
+        Assert.True((await world.Review().AcceptAsync(draft.Id, Token)).Succeeded);
+        var planner = await PlannerAsync(world, "linq");
+        var item = Assert.Single((await planner.GetSnapshotAsync(Token)).PlanFor(linq.Id)!.Items, i => i.Pattern.Pattern.Id == fresh.Id);
+        Assert.Equal(draft.Id, item.Problem!.Id);
+        Assert.Equal(ProblemChoice.Unseen, item.Choice);
+
+        // Exported with its Fluency fields.
+        var path = Path.Combine(Path.GetTempPath(), "LeetCoach.Tests", $"pipeline-linq-{Guid.NewGuid():N}.json");
+        try
+        {
+            var exporter = new CatalogueExporter(world.Database.Contexts, new CatalogueLocations(Repo.CataloguePath, path), NullLogger<CatalogueExporter>.Instance);
+            var export = await exporter.ExportAsync(Token);
+            Assert.True(export.Succeeded, export.Error);
+            using var file = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(path, Token));
+            var exported = file.RootElement.GetProperty("problems").EnumerateArray().Single(p => p.GetProperty("slug").GetString() == draft.Slug);
+            Assert.Equal("NoLoops", exported.GetProperty("answerRules")[0].GetString());
+            Assert.True(exported.TryGetProperty("plainSolution", out _));
+            Assert.True(exported.TryGetProperty("providedTypes", out _));
+            Assert.False(exported.TryGetProperty("bruteForceSolution", out _));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task A_linq_draft_whose_plain_solution_keeps_the_rules_is_sent_back_and_the_repaired_draft_is_stored()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var pattern = await world.PatternAsync("linq-filtering-projection");
+        var good = Drafts.OverdueLoans();
+        var unconstrained = good with { PlainSolution = Drafts.OverdueReference.Replace("loan =>", "l =>", StringComparison.Ordinal).Replace("loan.", "l.", StringComparison.Ordinal) };
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(unconstrained), ScriptedGenerator.Reply(good));
+
+        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(pattern.Id, Difficulty.Easy, null), null, Token);
+
+        Assert.True(result.Succeeded, result.Error + string.Join(" | ", result.Details));
+        Assert.Equal(2, generator.Calls.Count);
+        var repair = Assert.Single(generator.Calls[1].Repairs);
+        Assert.Contains(repair.Errors, e => e.Contains("Plain Solution satisfies every Answer Rule", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_linq_draft_without_answer_rules_costs_a_repair_and_names_the_choices()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var pattern = await world.PatternAsync("linq-filtering-projection");
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.OverdueLoans() with { AnswerRules = [] }), ScriptedGenerator.Reply(Drafts.OverdueLoans()));
+
+        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(pattern.Id, Difficulty.Easy, null), null, Token);
+
+        Assert.True(result.Succeeded, result.Error + string.Join(" | ", result.Details));
+        var repair = Assert.Single(generator.Calls[1].Repairs);
+        Assert.Contains(repair.Errors, e => e.Contains("`answerRules` is empty", StringComparison.Ordinal) && e.Contains("NoLoops", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_algorithms_draft_is_not_verified_by_the_fluency_profile_or_the_reverse()
+    {
+        // An Algorithmic draft (large cases, a Brute Force) for a LINQ Pattern fails as a LINQ draft: it has no rules or Plain Solution.
+        await using var world = await GenerationWorld.CreateAsync();
+        var linqPattern = await world.PatternAsync("linq-filtering-projection");
+        var generator = new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.LongestRun("linq-filtering-projection")));
+
+        var result = await world.Service(generator).GenerateAsync(new GenerationOrder(linqPattern.Id, Difficulty.Easy, null), null, Token);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("LINQ", result.Error, StringComparison.Ordinal);
-        Assert.Empty(generator.Calls);
+        Assert.Contains(result.Details, d => d.Contains("`plainSolution` is empty", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -196,13 +292,14 @@ public sealed class GenerationPipelineTests
         Assert.True(started.Succeeded);
     }
 
-    private static async Task<PlannerService> PlannerAsync(GenerationWorld world)
+    private static async Task<PlannerService> PlannerAsync(GenerationWorld world, string problemSetSlug = ProblemSet.AlgorithmsSlug)
     {
-        // Room to introduce every practicable Pattern today.
-        var algorithms = (await world.Patterns.ListProblemSetsAsync(Token)).Single(s => s.Id == ProblemSet.AlgorithmsId);
-        algorithms.ProblemsPerDay = ProblemSet.MaxProblemsPerDay;
-        algorithms.NewPatternsPerDay = ProblemSet.MaxNewPatternsPerDay;
-        Assert.True(await world.Patterns.UpdateProblemSetSettingsAsync(algorithms, Token));
+        // Room to introduce every practicable Pattern today, in a Problem Set that is on.
+        var problemSet = (await world.Patterns.ListProblemSetsAsync(Token)).Single(s => s.Slug == problemSetSlug);
+        problemSet.IsActive = true;
+        problemSet.ProblemsPerDay = ProblemSet.MaxProblemsPerDay;
+        problemSet.NewPatternsPerDay = ProblemSet.MaxNewPatternsPerDay;
+        Assert.True(await world.Patterns.UpdateProblemSetSettingsAsync(problemSet, Token));
         var workspace = new WorkspaceService(world.Problems, world.Attempts, world.Runner, world.Clock, new PauseBroadcast());
         return new PlannerService(world.Patterns, world.Problems, world.Attempts, world.Settings, workspace, world.Clock);
     }

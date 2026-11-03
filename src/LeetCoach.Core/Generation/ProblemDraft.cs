@@ -42,6 +42,18 @@ public sealed record ProblemDraft
 
     public string? SimilarLeetCodeUrl { get; init; }
 
+    /// <summary>Fluency only (spec §12.4): C# source declaring the positional records the signature uses, or null.</summary>
+    public string? ProvidedTypes { get; init; }
+
+    /// <summary>
+    /// Fluency only (spec §12.6): the Answer Rules by name (<c>NoLoops</c>, …). Names rather than flags, so an unknown
+    /// name can be reported to the model instead of silently dropped.
+    /// </summary>
+    public IReadOnlyList<string> AnswerRules { get; init; } = [];
+
+    /// <summary>Fluency only (spec §12.3): an obviously correct solution that ignores the Answer Rules.</summary>
+    public string PlainSolution { get; init; } = "";
+
     /// <summary>Slugs of the Patterns the Problem practises, the requested one first.</summary>
     public IReadOnlyList<string> PatternSlugs { get; init; } = [];
 }

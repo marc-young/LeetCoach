@@ -5,7 +5,7 @@
         <MudSelect T="int" @bind-Value="_patternId" Label="Pattern" Variant="Variant.Outlined" Class="mb-3" AnchorOrigin="Origin.BottomCenter">
             @foreach (var pattern in Patterns)
             {
-                <MudSelectItem T="int" Value="@pattern.Id">@pattern.Name</MudSelectItem>
+                <MudSelectItem T="int" Value="@pattern.Id">@Label(pattern)</MudSelectItem>
             }
         </MudSelect>
 
@@ -16,16 +16,18 @@
                 <MudToggleItem Value="@difficulty" Text="@difficulty.ToString()" />
             }
         </MudToggleGroup>
-        @if (!PracticeDifficulties.OrAll().Includes(_difficulty))
+        @if (!PracticeDifficultiesFor(_patternId).Includes(_difficulty))
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                You don't practise @_difficulty problems, so the Daily Plan won't offer this one unless you change your practice difficulties in Settings.
+                You don't practise @_difficulty @(ProblemSetOf(_patternId) is { Id: not ProblemSet.AlgorithmsId } set ? set.Name + " " : "")problems, so the Daily Plan won't offer this one unless you change your practice difficulties in Settings.
             </MudAlert>
         }
 
         <MudTextField T="string" @bind-Value="_description" Label="Description (optional)" Variant="Variant.Outlined" Lines="3"
                       MaxLength="GenerationService.MaxDescriptionLength"
-                      HelperText="A setting or twist to aim for, e.g. “about train timetables” or “needs a monotonic deque”." />
+                      HelperText="@(ProblemSetOf(_patternId)?.Verification == VerificationProfile.Fluency
+                          ? "A setting or twist to aim for, e.g. “about a library's loans” or “keep the members with no loans”."
+                          : "A setting or twist to aim for, e.g. “about train timetables” or “needs a monotonic deque”.")" />
 
         <MudText Typo="Typo.caption" Class="muted d-block mt-3">
             Claude drafts the problem, then LeetCoach compiles and runs it, and asks for fixes if anything fails. It usually takes
@@ -59,11 +61,28 @@
     [Parameter]
     public Difficulties PracticeDifficulties { get; set; } = Difficulties.All;
 
+    /// <summary>
+    /// Each offered Pattern's Problem Set, by Pattern id. Each Problem Set has its own Practice Difficulties (spec §12.1),
+    /// so the warning follows the chosen Pattern; and with more than one, the list says which set a Pattern is in.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyDictionary<int, ProblemSet> ProblemSets { get; set; } = new Dictionary<int, ProblemSet>();
+
     protected override void OnInitialized()
     {
         _patternId = PatternId is { } id && Patterns.Any(p => p.Id == id) ? id : Patterns.FirstOrDefault()?.Id ?? 0;
         _difficulty = Difficulty;
     }
+
+    private ProblemSet? ProblemSetOf(int patternId) => ProblemSets.GetValueOrDefault(patternId);
+
+    private Difficulties PracticeDifficultiesFor(int patternId) =>
+        (ProblemSetOf(patternId)?.PracticeDifficulties ?? PracticeDifficulties).OrAll();
+
+    private string Label(Pattern pattern) =>
+        ProblemSets.Values.Select(s => s.Id).Distinct().Count() > 1 && ProblemSetOf(pattern.Id) is { } set
+            ? $"{set.Name} · {pattern.Name}"
+            : pattern.Name;
 
     private void Generate() => Dialog.Close(DialogResult.Ok(new GenerationOrder(_patternId, _difficulty, _description)));
 

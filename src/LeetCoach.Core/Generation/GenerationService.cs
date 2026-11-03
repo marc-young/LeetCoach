@@ -51,7 +51,8 @@ public sealed class GenerationService(
             return PipelineResult.Failure("That pattern no longer exists.");
         }
 
-        if (CanGenerateFor(pattern, await patterns.ListProblemSetsAsync(cancellationToken)) is { } refused)
+        var problemSet = Planner.ProblemSetOf(pattern, await patterns.ListProblemSetsAsync(cancellationToken));
+        if (UnavailableFor(problemSet) is { } refused)
         {
             return PipelineResult.Failure(refused);
         }
@@ -70,7 +71,8 @@ public sealed class GenerationService(
                 .Where(l => l.Status != ProblemStatus.Rejected && l.PatternIds.Any(id => resolve(id) == pattern.Id))
                 .Select(l => l.Title)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList());
+                .ToList(),
+            problemSet);
         var takenSlugs = listings.Select(l => l.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var repairs = new List<RepairRound>();
@@ -105,7 +107,7 @@ public sealed class GenerationService(
                 continue;
             }
 
-            var verification = await verifier.VerifyAsync(problem, progress, cancellationToken);
+            var verification = await verifier.VerifyAsync(problem, problemSet.Verification, progress, cancellationToken);
             if (verification.Problem is not { } verified)
             {
                 lastErrors = verification.Errors;
@@ -114,7 +116,9 @@ public sealed class GenerationService(
                 continue;
             }
 
-            progress?.Report($"Verified: the Time Limit is {verified.TimeLimitMs} ms. Saving the draft");
+            progress?.Report(problemSet.Verification == VerificationProfile.Fluency
+                ? "Verified: the Reference Solution keeps its Answer Rules and the Plain Solution agrees. Saving the draft"
+                : $"Verified: the Time Limit is {verified.TimeLimitMs} ms. Saving the draft");
             var stored = await drafts.AddDraftAsync(verified, cancellationToken);
             return PipelineResult.Success(stored);
         }
@@ -124,20 +128,20 @@ public sealed class GenerationService(
             lastErrors);
     }
 
-    /// <summary>
-    /// Why Problems can't be generated for this Pattern, or null when they can. Generation only knows the Algorithmic
-    /// Verification Profile until the Fluency prompt and draft schema exist (spec §12.11, slice 4).
-    /// </summary>
+    /// <summary>Why Problems can't be generated for this Pattern, or null when they can.</summary>
     public static string? CanGenerateFor(Pattern pattern, IReadOnlyList<ProblemSet> problemSets)
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        return problemSets?.FirstOrDefault(s => s.Id == pattern.ProblemSetId) is { } problemSet ? UnavailableFor(problemSet) : null;
+        return UnavailableFor(Planner.ProblemSetOf(pattern, problemSets));
     }
 
-    /// <summary>Why this Problem Set's Problems can't be generated, or null when they can.</summary>
+    /// <summary>
+    /// Why this Problem Set's Problems can't be generated, or null when they can. Every Verification Profile this version
+    /// knows has a prompt and a draft schema (spec §12.7); only a profile from a newer database is refused.
+    /// </summary>
     public static string? UnavailableFor(ProblemSet problemSet) =>
-        problemSet is { Verification: not VerificationProfile.Algorithmic }
-            ? $"Generating {problemSet.Name} problems isn't available yet: add them to the Catalogue by hand for now."
+        problemSet is not null && !Enum.IsDefined(problemSet.Verification)
+            ? $"This version of LeetCoach can't generate {problemSet.Name} problems."
             : null;
 
     /// <summary>

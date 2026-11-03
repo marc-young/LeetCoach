@@ -8,6 +8,9 @@ namespace LeetCoach.Core.Generation;
 /// Spec §8.2, step 2: checks a generated draft's shape and turns it into a Draft <see cref="Problem"/>.
 /// Mistakes the model should fix are returned as errors, phrased for the repair prompt; harmless slips (a taken
 /// slug, an Expected Time out of range, an unknown extra Pattern) are corrected quietly instead of costing a repair.
+/// What a draft must contain depends on the request's Verification Profile (spec §12.3, §12.7): an Algorithmic draft
+/// has large-case generators and a Brute Force; a Fluency draft has Answer Rules, a Plain Solution and, when its
+/// signature needs them, Provided Types.
 /// </summary>
 public static class DraftValidator
 {
@@ -23,6 +26,11 @@ public static class DraftValidator
     public const int MaxCodeLength = 20_000;
     public const int MaxCaseJsonLength = 4_000;
     public const int MaxLinkedPatterns = 3;
+
+    /// <summary>The Expected Times a draft may set for itself; anything else falls back to its Problem Set's default.</summary>
+    public const int MinAlgorithmicMinutes = 5;
+    public const int MinFluencyMinutes = 2;
+    public const int MaxFluencyMinutes = 60;
 
     /// <summary>The Time Limit used while verifying, before the Reference Solution's own timings set the real one.</summary>
     public const int VerificationTimeLimitMs = 10_000;
@@ -41,6 +49,8 @@ public static class DraftValidator
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(request);
+        var profile = request.Profile;
+        var fluency = profile == VerificationProfile.Fluency;
         var errors = new List<string>();
 
         var title = Clean(draft.Title);
@@ -57,8 +67,13 @@ public static class DraftValidator
             return new Conversion(null, errors);
         }
 
+        // Provided Types come first: the signature may name them (spec §12.4). An Algorithmic draft has none.
+        var providedTypes = fluency && !string.IsNullOrWhiteSpace(draft.ProvidedTypes) ? Clean(draft.ProvidedTypes) : null;
+        var provided = ProvidedTypes.Parse(providedTypes);
+        errors.AddRange(provided.Errors.Select(e => $"`providedTypes`: {e}"));
+
         signature = Normalise(signature);
-        errors.AddRange(signature.Validate().Select(e => $"`signature`: {e}"));
+        errors.AddRange(signature.Validate(provided.Names).Select(e => $"`signature`: {e}"));
         var parameterCount = signature.Parameters.Count;
 
         var comparison = Enum.IsDefined(draft.Comparison) ? draft.Comparison : ComparisonMode.Exact;
@@ -76,14 +91,21 @@ public static class DraftValidator
 
         CheckCount(errors, "visibleTestCases", draft.VisibleTestCases.Count, MinVisibleCases, MaxVisibleCases);
         CheckCount(errors, "hiddenTestCases", draft.HiddenTestCases.Count, MinHiddenCases, MaxHiddenCases);
-        CheckCount(errors, "largeTestCaseGenerators", draft.LargeTestCaseGenerators.Count, MinLargeCases, MaxLargeCases);
+        if (!fluency)
+        {
+            CheckCount(errors, "largeTestCaseGenerators", draft.LargeTestCaseGenerators.Count, MinLargeCases, MaxLargeCases);
+        }
+
         CheckCount(errors, "hints", draft.Hints.Count, MinHints, ProblemValidator.MaxHints);
 
         var testCases = new List<TestCase>();
         var seenInputs = new Dictionary<string, string>(StringComparer.Ordinal);
         AddSmallCases(errors, testCases, seenInputs, draft.VisibleTestCases, "Visible test case", hidden: false, parameterCount);
         AddSmallCases(errors, testCases, seenInputs, draft.HiddenTestCases, "Hidden test case", hidden: true, parameterCount);
-        foreach (var (generator, index) in draft.LargeTestCaseGenerators.Select((g, i) => (g, i)))
+
+        // A Fluency Problem has no large cases (ADR 0008) and its schema has no field for them, so any that turn up are dropped.
+        IReadOnlyList<string> generators = fluency ? [] : draft.LargeTestCaseGenerators;
+        foreach (var (generator, index) in generators.Select((g, i) => (g, i)))
         {
             var label = $"Large test case generator {index + 1}";
             var code = Clean(generator);
@@ -109,31 +131,51 @@ public static class DraftValidator
 
         var reference = Clean(draft.ReferenceSolution);
         CheckSolution(errors, "referenceSolution", reference);
-        var bruteForce = Clean(draft.BruteForceSolution);
-        CheckSolution(errors, "bruteForceSolution", bruteForce);
-        Require(errors, reference.Length == 0 || reference != bruteForce, "`bruteForceSolution` must be a different, slower approach than `referenceSolution`.");
+        string? bruteForce = null;
+        string? plain = null;
+        var rules = AnswerRules.None;
+        if (fluency)
+        {
+            plain = Clean(draft.PlainSolution);
+            CheckSolution(errors, "plainSolution", plain);
+            Require(errors, reference.Length == 0 || reference != plain, "`plainSolution` must be a different solution from `referenceSolution`: the obvious one, written without regard to the Answer Rules (e.g. with loops).");
+            rules = ReadAnswerRules(errors, draft.AnswerRules);
+        }
+        else
+        {
+            bruteForce = Clean(draft.BruteForceSolution);
+            CheckSolution(errors, "bruteForceSolution", bruteForce);
+            Require(errors, reference.Length == 0 || reference != bruteForce, "`bruteForceSolution` must be a different, slower approach than `referenceSolution`.");
+        }
 
         if (errors.Count > 0)
         {
             return new Conversion(null, errors);
         }
 
+        var (minMinutes, maxMinutes) = fluency ? (MinFluencyMinutes, MaxFluencyMinutes) : (MinAlgorithmicMinutes, ProblemValidator.MaxExpectedMinutes);
+
         var problem = new Problem
         {
             Slug = Slugs.Unique(Slugs.From(string.IsNullOrWhiteSpace(draft.Slug) ? title : draft.Slug, "problem"), takenSlugs),
             Title = title,
             Difficulty = request.Difficulty,
-            ExpectedMinutes = draft.ExpectedMinutes is >= 5 and <= ProblemValidator.MaxExpectedMinutes
+            ExpectedMinutes = draft.ExpectedMinutes >= minMinutes && draft.ExpectedMinutes <= maxMinutes
                 ? draft.ExpectedMinutes
-                : Problem.DefaultExpectedMinutes(request.Difficulty),
+                : request.ProblemSet?.DefaultExpectedMinutes(request.Difficulty) ?? Problem.DefaultExpectedMinutes(request.Difficulty),
             StatementMarkdown = statement,
             Signature = signature,
             Comparison = comparison,
             CheckerCode = checker,
             ReferenceSolution = reference,
             BruteForceSolution = bruteForce,
+            AnswerRules = rules,
+            PlainSolution = plain,
+            ProvidedTypes = providedTypes,
             TimeLimitMs = VerificationTimeLimitMs,
-            SimilarLeetCodeUrl = SafeLeetCodeUrl(draft.SimilarLeetCodeUrl),
+
+            // A LINQ Problem is about operators, not a known algorithm problem, so a link would mislead (spec §12.7).
+            SimilarLeetCodeUrl = fluency ? null : SafeLeetCodeUrl(draft.SimilarLeetCodeUrl),
             Status = ProblemStatus.Draft,
             Source = ProblemSource.Generated,
             CreatedAt = now,
@@ -144,8 +186,46 @@ public static class DraftValidator
             Hints = hints.Select((text, i) => new Hint { Order = i + 1, Text = text }).ToList(),
         };
 
-        var remaining = ProblemValidator.Validate(problem);
+        var remaining = ProblemValidator.Validate(problem, profile);
         return remaining.Count == 0 ? new Conversion(problem, []) : new Conversion(null, remaining);
+    }
+
+    /// <summary>
+    /// The Answer Rules named in a Fluency draft (spec §12.6). An unknown name is an error rather than ignored, since the
+    /// model meant some constraint by it; so are no rules at all and a contradictory pair.
+    /// </summary>
+    public static AnswerRules ReadAnswerRules(List<string> errors, IReadOnlyList<string>? names)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var rules = AnswerRules.None;
+        var unknown = false;
+        var known = string.Join(", ", AnswerRuleCatalog.All.Select(r => r.Rule));
+        foreach (var name in names ?? [])
+        {
+            var trimmed = name?.Trim() ?? "";
+            var match = AnswerRuleCatalog.All.FirstOrDefault(r => string.Equals(r.Rule.ToString(), trimmed, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                unknown = true;
+                errors.Add($"`answerRules`: “{trimmed}” isn't an Answer Rule. Choose from {known}.");
+            }
+            else
+            {
+                rules |= match.Rule;
+            }
+        }
+
+        if (rules == AnswerRules.None && !unknown)
+        {
+            errors.Add($"`answerRules` is empty. A LINQ problem needs at least one ({known}), so it can't be solved without the operators it is about; `NoLoops` is the usual choice.");
+        }
+
+        if (AnswerRuleCatalog.AreContradictory(rules))
+        {
+            errors.Add("`answerRules` asks for both QuerySyntax and MethodSyntax, which no answer can satisfy. Keep at most one of them.");
+        }
+
+        return rules;
     }
 
     /// <summary>
