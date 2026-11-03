@@ -60,17 +60,7 @@ else
 
                 <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
 
-                @* Generated from the Answer Rules the judge checks, so the text and the check can't disagree (spec §12.6). *@
-                @if (AnswerRuleCatalog.In(problem.AnswerRules) is { Count: > 0 } rules)
-                {
-                    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Dense="true" Icon="@Icons.Material.Outlined.Rule" Class="mb-3 answer-rules">
-                        <MudText Typo="Typo.subtitle2">Rules</MudText>
-                        @foreach (var rule in rules)
-                        {
-                            <div class="answer-rule">@Markdown.Render($"**{rule.Title}.** {rule.Description}")</div>
-                        }
-                    </MudAlert>
-                }
+                <AnswerRulesBox Rules="problem.AnswerRules" />
 
                 @foreach (var (example, index) in _examples.Select((e, i) => (e, i)))
                 {

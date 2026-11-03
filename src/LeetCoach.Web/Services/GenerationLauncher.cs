@@ -13,7 +13,7 @@ public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogServi
 {
     public string? UnavailableReason => jobs.UnavailableReason;
 
-    /// <summary>Why this Problem Set's Problems can't be generated yet (spec §12.11), or null when they can.</summary>
+    /// <summary>Why this Problem Set's Problems can't be generated (spec §12.7), or null when they can.</summary>
     public string? UnavailableReasonFor(ProblemSet problemSet) => GenerationService.UnavailableFor(problemSet);
 
     /// <summary>
@@ -23,7 +23,11 @@ public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogServi
     public async Task AskAndStartAsync(PlannerSnapshot snapshot, int? patternId, PlanItemKind kind)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        var offered = snapshot.Patterns.Where(p => UnavailableReasonFor(p.ProblemSet) is null).ToList();
+        var offered = snapshot.Patterns
+            .Where(p => UnavailableReasonFor(p.ProblemSet) is null)
+            .OrderBy(p => p.ProblemSet.Order)
+            .ThenBy(p => p.ProblemSet.Id)
+            .ToList();
         if (offered.Count == 0)
         {
             snackbar.Add("None of the patterns can have problems generated yet.", Severity.Info);
@@ -38,6 +42,7 @@ public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogServi
             { d => d.PatternId, chosen?.Pattern.Id },
             { d => d.Difficulty, PlannerSnapshot.PreferredDifficulty(kind, problemSet) },
             { d => d.PracticeDifficulties, problemSet.PracticeDifficulties.OrAll() },
+            { d => d.ProblemSets, offered.DistinctBy(p => p.Pattern.Id).ToDictionary(p => p.Pattern.Id, p => p.ProblemSet) },
         };
         var dialog = await dialogs.ShowAsync<GenerateDialog>("Generate a problem", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false, Data: GenerationOrder order })

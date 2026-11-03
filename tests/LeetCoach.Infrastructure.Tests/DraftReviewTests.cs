@@ -146,6 +146,82 @@ public sealed class DraftReviewTests
         Assert.Equal(["Third reason.", "Second reason.", "First reason."], reasons);
     }
 
+    [Fact]
+    public async Task A_linq_draft_is_found_in_its_problem_set_and_reverified_by_the_fluency_profile()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateLinqAsync(world);
+        var review = world.Review();
+        Assert.Equal("linq", (await review.ProblemSetOfAsync(draft, Token)).Slug);
+
+        // A Plain Solution that keeps the rules proves nothing, so the edit is refused and nothing is saved.
+        var unconstrained = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        unconstrained.PlainSolution = Drafts.OverdueReference.Replace("loan =>", "l =>", StringComparison.Ordinal).Replace("loan.", "l.", StringComparison.Ordinal);
+        var refused = await review.SaveAsync(unconstrained, accept: false, null, Token);
+
+        Assert.False(refused.Succeeded);
+        Assert.Contains(refused.Details, d => d.Contains("Plain Solution satisfies every Answer Rule", StringComparison.Ordinal));
+        Assert.Equal(Drafts.OverduePlain, (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.PlainSolution);
+    }
+
+    [Fact]
+    public async Task Editing_a_linq_drafts_rules_and_plain_solution_reverifies_and_saves_them()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateLinqAsync(world);
+        var edited = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        edited.AnswerRules = AnswerRules.NoLoops | AnswerRules.MethodSyntax | AnswerRules.SingleExpression;
+        edited.PlainSolution = Drafts.OverduePlain.Replace("var titles", "var kept", StringComparison.Ordinal).Replace("titles.", "kept.", StringComparison.Ordinal).Replace("return titles", "return kept", StringComparison.Ordinal);
+        edited.BruteForceSolution = "public class Solution { }";
+        edited.SimilarLeetCodeUrl = "https://leetcode.com/problems/two-sum/";
+        var progress = new List<string>();
+
+        var result = await world.Review().SaveAsync(edited, accept: true, new ListProgress(progress), Token);
+
+        Assert.True(result.Succeeded, result.Error + string.Join(" | ", result.Details));
+        Assert.Contains(progress, p => p.Contains("Plain Solution", StringComparison.Ordinal));
+        var stored = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!;
+        Assert.Equal(ProblemStatus.Accepted, stored.Status);
+        Assert.Equal(edited.AnswerRules, stored.AnswerRules);
+        Assert.Contains("var kept", stored.PlainSolution, StringComparison.Ordinal);
+        Assert.Equal(draft.ProvidedTypes, stored.ProvidedTypes);
+
+        // A Fluency Problem never gains a Brute Force or a LeetCode link through an edit.
+        Assert.Null(stored.BruteForceSolution);
+        Assert.Null(stored.SimilarLeetCodeUrl);
+    }
+
+    [Fact]
+    public async Task A_linq_draft_refuses_large_cases_and_contradictory_rules_before_running_anything()
+    {
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateLinqAsync(world);
+        var withLarge = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        withLarge.TestCases.Add(new TestCase { Order = 99, GeneratorCode = "return [new Loan[0], 1];", ExpectedJson = "[]", IsHidden = true, IsLarge = true });
+        var contradictory = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        contradictory.AnswerRules = AnswerRules.QuerySyntax | AnswerRules.MethodSyntax;
+        var noRules = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        noRules.AnswerRules = AnswerRules.None;
+        var progress = new List<string>();
+
+        var large = await world.Review().SaveAsync(withLarge, accept: false, new ListProgress(progress), Token);
+        var both = await world.Review().SaveAsync(contradictory, accept: false, new ListProgress(progress), Token);
+        var none = await world.Review().SaveAsync(noRules, accept: false, new ListProgress(progress), Token);
+
+        Assert.Contains(large.Details, d => d.Contains("no large or generated Test Cases", StringComparison.Ordinal));
+        Assert.Contains(both.Details, d => d.Contains("can't both be required", StringComparison.Ordinal));
+        Assert.Contains(none.Details, d => d.Contains("at least one Answer Rule", StringComparison.Ordinal));
+        Assert.Empty(progress);
+    }
+
+    private static async Task<Problem> GenerateLinqAsync(GenerationWorld world)
+    {
+        var pattern = await world.PatternAsync("linq-filtering-projection");
+        var result = await world.Service(new ScriptedGenerator(ScriptedGenerator.Reply(Drafts.OverdueLoans())))
+            .GenerateAsync(new GenerationOrder(pattern.Id, Difficulty.Easy, null), null, Token);
+        return result.Problem ?? throw new InvalidOperationException(result.Error + string.Join(" | ", result.Details));
+    }
+
     private static async Task<Problem> GenerateAsync(GenerationWorld world)
     {
         var pattern = await world.PatternAsync("sliding-window");

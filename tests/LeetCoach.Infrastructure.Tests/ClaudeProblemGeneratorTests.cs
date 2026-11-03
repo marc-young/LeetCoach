@@ -18,6 +18,8 @@ public sealed class ClaudeProblemGeneratorTests
 {
     private static readonly string[] PatternSlugs = ["sliding-window"];
 
+    private static readonly string[] LinqPatternSlugs = ["linq-filtering-projection"];
+
     private static readonly Pattern Window = new() { Id = 2, Slug = "sliding-window", Name = "Sliding window", Description = "Grow and shrink a range." };
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -167,13 +169,72 @@ public sealed class ClaudeProblemGeneratorTests
     [Fact]
     public void The_schema_is_strict_and_lists_every_field()
     {
-        var schema = GenerationPrompt.Schema();
+        var schema = GenerationPrompt.Schema(VerificationProfile.Algorithmic);
 
         Assert.False(schema["additionalProperties"].GetBoolean());
         var required = schema["required"].EnumerateArray().Select(e => e.GetString()!).ToHashSet();
         var properties = schema["properties"].EnumerateObject().Select(p => p.Name).ToHashSet();
         Assert.Equal(properties, required);
         Assert.Contains("bruteForceSolution", required);
+    }
+
+    [Fact]
+    public void The_fluency_schema_is_strict_and_trades_large_cases_for_rules_and_a_plain_solution()
+    {
+        var schema = GenerationPrompt.Schema(VerificationProfile.Fluency);
+
+        Assert.False(schema["additionalProperties"].GetBoolean());
+        var required = schema["required"].EnumerateArray().Select(e => e.GetString()!).ToHashSet();
+        var properties = schema["properties"].EnumerateObject().Select(p => p.Name).ToHashSet();
+        Assert.Equal(properties, required);
+        Assert.Contains("answerRules", required);
+        Assert.Contains("plainSolution", required);
+        Assert.Contains("providedTypes", required);
+        Assert.DoesNotContain("largeTestCaseGenerators", required);
+        Assert.DoesNotContain("bruteForceSolution", required);
+        Assert.DoesNotContain("similarLeetCodeUrl", required);
+
+        // The rule names offered are exactly the ones the judge knows (spec §12.6).
+        var offered = schema["properties"].GetProperty("answerRules").GetProperty("items").GetProperty("enum").EnumerateArray().Select(e => e.GetString());
+        Assert.Equal(AnswerRuleCatalog.All.Select(r => r.Rule.ToString()), offered);
+    }
+
+    [Fact]
+    public async Task A_linq_request_sends_the_fluency_prompt_and_schema_and_reads_the_fluency_fields()
+    {
+        var handler = new FakeAnthropic { Body = Stream(FluencyDraftJsonText(), "end_turn") };
+        using var generator = Generator(handler);
+        var linq = new ProblemSet { Id = 2, Slug = "linq", Name = "LINQ", Verification = VerificationProfile.Fluency };
+        var filtering = new Pattern { Id = 20, Slug = "linq-filtering-projection", Name = "Filtering and projection", ProblemSetId = 2 };
+
+        var reply = await generator.GenerateAsync(new GenerationRequest(filtering, Difficulty.Easy, null, [], [], [], linq), [], Token);
+
+        Assert.True(reply.Draft is not null, reply.Error);
+        Assert.Equal("public record Loan(string Member, string Title, int DaysOut);", reply.Draft.ProvidedTypes);
+        Assert.Equal(["NoLoops"], reply.Draft.AnswerRules);
+        Assert.Equal(Drafts.OverduePlain, reply.Draft.PlainSolution);
+        Assert.Contains("\"maxPasses\":1", reply.Draft.VisibleTestCases[1].Input, StringComparison.Ordinal);
+
+        using var body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        var root = body.RootElement;
+        Assert.Equal(GenerationPrompt.FluencySystem, root.GetProperty("system")[0].GetProperty("text").GetString());
+        var properties = root.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetProperty("properties");
+        Assert.True(properties.TryGetProperty("plainSolution", out _));
+        Assert.False(properties.TryGetProperty("bruteForceSolution", out _));
+        Assert.Contains("problem for the LINQ pattern **Filtering and projection**", root.GetProperty("messages")[0].GetProperty("content").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_algorithms_request_still_sends_the_algorithmic_prompt()
+    {
+        var handler = new FakeAnthropic { Body = Stream(DraftJsonText(), "end_turn") };
+        using var generator = Generator(handler);
+
+        await generator.GenerateAsync(Request with { ProblemSet = ProblemSet.CreateAlgorithms() }, [], Token);
+
+        using var body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.Equal(GenerationPrompt.System, body.RootElement.GetProperty("system")[0].GetProperty("text").GetString());
+        Assert.Contains("problem for the pattern **Sliding window**", body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -258,6 +319,36 @@ public sealed class ClaudeProblemGeneratorTests
             bruteForceSolution = draft.BruteForceSolution,
             similarLeetCodeUrl = draft.SimilarLeetCodeUrl,
             patternSlugs = PatternSlugs,
+        });
+    }
+
+    private static string FluencyDraftJsonText()
+    {
+        var draft = Drafts.OverdueLoans();
+        return JsonSerializer.Serialize(new
+        {
+            title = draft.Title,
+            slug = draft.Slug,
+            difficulty = "Easy",
+            expectedMinutes = 5,
+            statementMarkdown = draft.StatementMarkdown,
+            providedTypes = draft.ProvidedTypes,
+            signature = new
+            {
+                methodName = "Overdue",
+                returnType = "IEnumerable<string>",
+                parameters = new[] { new { name = "loans", type = "IEnumerable<Loan>" }, new { name = "limit", type = "int" } },
+                outputParameterIndex = (int?)null,
+            },
+            comparison = "Exact",
+            checkerCode = (string?)null,
+            answerRules = draft.AnswerRules,
+            visibleTestCases = draft.VisibleTestCases.Select(c => new { input = c.Input, expected = c.Expected }),
+            hiddenTestCases = draft.HiddenTestCases.Select(c => new { input = c.Input, expected = c.Expected }),
+            hints = draft.Hints,
+            referenceSolution = draft.ReferenceSolution,
+            plainSolution = draft.PlainSolution,
+            patternSlugs = LinqPatternSlugs,
         });
     }
 

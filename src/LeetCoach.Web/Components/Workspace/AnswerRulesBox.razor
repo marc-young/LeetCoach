@@ -1,0 +1,22 @@
+@* The Rules box under a Fluency Problem's statement. Generated from the Answer Rules the judge checks, so the text and the
+   check can't disagree (spec §12.6). Shared by the workspace and the Drafts view, so a reviewer sees what the user will. *@
+@inject MarkdownRenderer Markdown
+
+@if (AnswerRuleCatalog.In(Rules) is { Count: > 0 } rules)
+{
+    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Dense="true" Icon="@Icons.Material.Outlined.Rule" Class="@($"answer-rules {Class}")">
+        <MudText Typo="Typo.subtitle2">Rules</MudText>
+        @foreach (var rule in rules)
+        {
+            <div class="answer-rule">@Markdown.Render($"**{rule.Title}.** {rule.Description}")</div>
+        }
+    </MudAlert>
+}
+
+@code {
+    [Parameter]
+    public AnswerRules Rules { get; set; }
+
+    [Parameter]
+    public string Class { get; set; } = "mb-3";
+}

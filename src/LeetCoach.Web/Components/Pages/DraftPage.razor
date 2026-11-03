@@ -27,6 +27,7 @@
     {
         var problem = _problem;
         var isDraft = problem.Status == ProblemStatus.Draft;
+        var fluency = Fluency;
 
         <MudBreadcrumbs Items="_breadcrumbs" Class="px-0 pt-0" />
 
@@ -35,6 +36,10 @@
                 <MudText Typo="Typo.h4" HtmlTag="h1">@problem.Title</MudText>
                 <div class="chips">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(isDraft ? Color.Info : problem.Status == ProblemStatus.Accepted ? Color.Success : Color.Error)">@Display.ProblemStatus(problem.Status)</MudChip>
+                    @if (_problemSet is { Id: not ProblemSet.AlgorithmsId } problemSet)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Category">@problemSet.Name</MudChip>
+                    }
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(problem.Difficulty)">@problem.Difficulty</MudChip>
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Timer">@Display.ExpectedTime(problem.ExpectedMinutes)</MudChip>
                     @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
@@ -59,6 +64,14 @@
         @if (problem.Status == ProblemStatus.Rejected)
         {
             <MudAlert Severity="Severity.Warning" Class="mb-4">Rejected@(problem.ReviewedAt is { } at ? $" on {Display.LocalTime(at)}" : ""): @problem.RejectionReason</MudAlert>
+        }
+        else if (isDraft && _edit is null && fluency)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
+                Verified: the Reference Solution keeps its Answer Rules and passes all @problem.TestCases.Count test cases,
+                and the Plain Solution agrees on every case but breaks a rule, so the rules really constrain the answer.
+                Check that the statement is clear and original, says how its input may be read when a case limits it, the hints only name operators at the end, and the test cases make sense.
+            </MudAlert>
         }
         else if (isDraft && _edit is null)
         {
@@ -106,8 +119,31 @@
                     <div class="statement pa-3">@Markdown.Render(edit.StatementMarkdown ?? "")</div>
                 </details>
 
-                <MudTextField T="string" @bind-Value="edit.SimilarLeetCodeUrl" Label="Similar LeetCode problem (optional)" Variant="Variant.Outlined" Class="mt-3"
-                              HelperText="https://leetcode.com/problems/… — anything else is dropped." />
+                @if (fluency)
+                {
+                    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Answer Rules</MudText>
+                    <MudText Typo="Typo.caption" Class="muted d-block mb-2">
+                        At least one. The Reference Solution must keep them all and the Plain Solution must break one; changing them re-runs verification when you save.
+                    </MudText>
+                    <div class="d-flex flex-wrap gap-4">
+                        @foreach (var rule in AnswerRuleCatalog.All)
+                        {
+                            <MudTooltip Text="@rule.Description">
+                                <MudCheckBox T="bool" Value="(edit.AnswerRules & rule.Rule) != AnswerRules.None" ValueChanged="on => SetRule(rule.Rule, on)"
+                                             Label="@rule.Title" Color="Color.Primary" Dense="true" />
+                            </MudTooltip>
+                        }
+                    </div>
+                    @if (AnswerRuleCatalog.AreContradictory(edit.AnswerRules))
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Query syntax and Method syntax can't both be required: no answer could keep both.</MudAlert>
+                    }
+                }
+                else
+                {
+                    <MudTextField T="string" @bind-Value="edit.SimilarLeetCodeUrl" Label="Similar LeetCode problem (optional)" Variant="Variant.Outlined" Class="mt-3"
+                                  HelperText="https://leetcode.com/problems/… — anything else is dropped." />
+                }
 
                 <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Hints</MudText>
                 @foreach (var hint in edit.Hints.OrderBy(h => h.Order))
@@ -125,7 +161,14 @@
                 <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Test cases</MudText>
                 <MudText Typo="Typo.caption" Class="muted d-block mb-2">
                     Inputs are JSON arrays with one value per parameter (@string.Join(", ", problem.Signature.Parameters.Select(p => $"{p.Type} {p.Name}"))).
-                    A large case's input comes from generator code and its output is computed by the Reference Solution.
+                    @if (fluency)
+                    {
+                        @:An <code>IEnumerable</code> parameter can take a sequence object, such as <code>{"items": [1, 2], "maxPasses": 1}</code>, to check how it is read.
+                    }
+                    else
+                    {
+                        @:A large case's input comes from generator code and its output is computed by the Reference Solution.
+                    }
                     Changing any test case or solution re-runs verification when you save.
                 </MudText>
                 @foreach (var testCase in edit.TestCases)
@@ -135,7 +178,11 @@
                             <MudSelect T="string" Value="KindOf(testCase)" ValueChanged="kind => SetKind(testCase, kind)" Label="Kind" Variant="Variant.Outlined" Dense="true" Margin="Margin.Dense" Class="narrow">
                                 <MudSelectItem T="string" Value="@("Visible")">Visible example</MudSelectItem>
                                 <MudSelectItem T="string" Value="@("Hidden")">Hidden</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("Large")">Large (generated)</MudSelectItem>
+                                @* A Fluency Problem has no large cases (ADR 0008). *@
+                                @if (!fluency || testCase.IsLarge)
+                                {
+                                    <MudSelectItem T="string" Value="@("Large")">Large (generated)</MudSelectItem>
+                                }
                             </MudSelect>
                             <MudSpacer />
                             <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Remove test case" OnClick="() => edit.TestCases.Remove(testCase)" />
@@ -158,7 +205,14 @@
 
                 <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Solutions</MudText>
                 <MudTextField T="string" @bind-Value="edit.ReferenceSolution" Label="Reference Solution" Variant="Variant.Outlined" Lines="12" Class="code-field" />
-                <MudTextField T="string" @bind-Value="edit.BruteForceSolution" Label="Brute force (optional, cross-checks the test cases)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+                @if (fluency)
+                {
+                    <MudTextField T="string" @bind-Value="edit.PlainSolution" Label="Plain Solution (ignores the rules; must pass every case and break one)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+                }
+                else
+                {
+                    <MudTextField T="string" @bind-Value="edit.BruteForceSolution" Label="Brute force (optional, cross-checks the test cases)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+                }
                 @if (problem.Comparison == ComparisonMode.Checker)
                 {
                     <MudTextField T="string" @bind-Value="edit.CheckerCode" Label="Checker" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
@@ -182,6 +236,7 @@
             <div class="draft-grid">
                 <MudPaper Class="pa-5" Elevation="1">
                     <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
+                    <AnswerRulesBox Rules="problem.AnswerRules" />
                     @foreach (var (example, index) in problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).Select((e, i) => (e, i)))
                     {
                         <div class="example">
@@ -211,6 +266,10 @@
                     <MudSimpleTable Dense="true" Elevation="0" Class="mt-2 facts">
                         <tbody>
                             <tr><td class="muted">Comparison</td><td>@Display.Comparison(problem.Comparison)</td></tr>
+                            @if (fluency)
+                            {
+                                <tr><td class="muted">Answer Rules</td><td>@string.Join(", ", AnswerRuleCatalog.In(problem.AnswerRules).Select(r => r.Title))</td></tr>
+                            }
                             <tr><td class="muted">Time Limit</td><td>@problem.TimeLimitMs ms per test case</td></tr>
                             <tr><td class="muted">Source</td><td>@(problem.Source == ProblemSource.Generated ? "Generated" : "Seed")@(problem.Source == ProblemSource.Generated ? $", {Display.LocalTime(problem.CreatedAt)}" : "")</td></tr>
                         </tbody>
@@ -247,6 +306,13 @@
                 <MudExpansionPanel Text="Reference Solution" Expanded="true">
                     <pre class="code-view">@problem.ReferenceSolution</pre>
                 </MudExpansionPanel>
+                @if (!string.IsNullOrWhiteSpace(problem.PlainSolution))
+                {
+                    <MudExpansionPanel Text="Plain Solution">
+                        <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent solution that ignores the Answer Rules: it must pass every case and break at least one rule.</MudText>
+                        <pre class="code-view">@problem.PlainSolution</pre>
+                    </MudExpansionPanel>
+                }
                 @if (!string.IsNullOrWhiteSpace(problem.BruteForceSolution))
                 {
                     <MudExpansionPanel Text="Brute force">
@@ -271,6 +337,7 @@
     private bool _loading = true;
     private string? _loadError;
     private Problem? _problem;
+    private ProblemSet? _problemSet;
     private Problem? _edit;
     private PipelineResult? _result;
     private bool _busy;
@@ -279,6 +346,9 @@
 
     [Parameter]
     public string Slug { get; set; } = "";
+
+    /// <summary>Whether the draft is verified by the Fluency profile (spec §12.3): Answer Rules and a Plain Solution, no large cases.</summary>
+    private bool Fluency => _problemSet?.Verification == VerificationProfile.Fluency;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -300,6 +370,7 @@
         try
         {
             _problem = await Review.GetAsync(Slug, _lifetime.Token);
+            _problemSet = _problem is null ? null : await Review.ProblemSetOfAsync(_problem, _lifetime.Token);
             _breadcrumbs =
             [
                 new BreadcrumbItem("Drafts", "/drafts"),
@@ -331,6 +402,14 @@
     {
         _edit = null;
         _result = null;
+    }
+
+    private void SetRule(AnswerRules rule, bool on)
+    {
+        if (_edit is not null)
+        {
+            _edit.AnswerRules = on ? _edit.AnswerRules | rule : _edit.AnswerRules & ~rule;
+        }
     }
 
     private void AddHint() => _edit?.Hints.Add(new Hint { Order = (_edit.Hints.Count == 0 ? 0 : _edit.Hints.Max(h => h.Order)) + 1, Text = "" });

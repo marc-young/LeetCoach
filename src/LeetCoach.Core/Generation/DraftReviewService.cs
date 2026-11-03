@@ -1,4 +1,5 @@
 using LeetCoach.Core.Common;
+using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
 
@@ -7,8 +8,9 @@ namespace LeetCoach.Core.Generation;
 /// <summary>
 /// The Drafts view's operations (spec §8.3): accept a Draft into the Catalogue, edit it first (an edit to its Test Cases
 /// or solutions re-runs verification), or reject it with a reason that later generation requests learn from.
+/// A Draft is verified by its Problem Set's Verification Profile (spec §12.3), found from its Patterns.
 /// </summary>
-public sealed class DraftReviewService(IProblemStore problems, IDraftStore drafts, ProblemVerifier verifier, IClock clock)
+public sealed class DraftReviewService(IProblemStore problems, IDraftStore drafts, IPatternStore patterns, ProblemVerifier verifier, IClock clock)
 {
     public const int MinReasonLength = 3;
     public const int MaxReasonLength = 500;
@@ -17,6 +19,22 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
 
     /// <summary>A Problem of any status, with everything needed to review it.</summary>
     public Task<Problem?> GetAsync(string slug, CancellationToken cancellationToken) => problems.GetBySlugAsync(slug, cancellationToken);
+
+    /// <summary>
+    /// The Problem Set a Problem belongs to: its first Pattern's, following merges. All of a Problem's Patterns are in one
+    /// Problem Set (spec §12.1). A Problem with no Patterns left is treated as Algorithms, as the plan treats such a Pattern.
+    /// </summary>
+    public async Task<ProblemSet> ProblemSetOfAsync(Problem problem, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        var allPatterns = await patterns.ListAsync(cancellationToken);
+        var problemSets = await patterns.ListProblemSetsAsync(cancellationToken);
+        var resolve = Planner.PatternResolver(allPatterns);
+        var first = problem.Patterns.OrderBy(p => p.Position).Select(p => resolve(p.PatternId)).FirstOrDefault();
+        return allPatterns.FirstOrDefault(p => p.Id == first) is { } pattern
+            ? Planner.ProblemSetOf(pattern, problemSets)
+            : problemSets.FirstOrDefault(s => s.Id == ProblemSet.AlgorithmsId) ?? ProblemSet.CreateAlgorithms();
+    }
 
     public async Task<OperationResult<bool>> AcceptAsync(int problemId, CancellationToken cancellationToken) =>
         await drafts.ReviewAsync(problemId, ProblemStatus.Accepted, null, clock.UtcNow, cancellationToken)
@@ -60,8 +78,9 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
             return PipelineResult.Failure("This problem was already reviewed, so it can't be edited here.");
         }
 
-        var merged = Merge(current, edited);
-        var errors = CheckEdits(merged);
+        var profile = (await ProblemSetOfAsync(current, cancellationToken)).Verification;
+        var merged = Merge(current, edited, profile);
+        var errors = CheckEdits(merged, profile);
         if (errors.Count > 0)
         {
             return PipelineResult.Failure("Fix these first:", errors);
@@ -69,7 +88,7 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
 
         if (NeedsVerification(current, merged))
         {
-            var verification = await verifier.VerifyAsync(merged, progress, cancellationToken);
+            var verification = await verifier.VerifyAsync(merged, profile, progress, cancellationToken);
             if (verification.Problem is not { } verified)
             {
                 return PipelineResult.Failure("The edited draft didn't pass verification, so it wasn't saved:", verification.Errors);
@@ -95,21 +114,31 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
     public static bool NeedsVerification(Problem before, Problem after) =>
         before.ReferenceSolution != after.ReferenceSolution
         || before.BruteForceSolution != after.BruteForceSolution
+        || before.PlainSolution != after.PlainSolution
+        || before.AnswerRules != after.AnswerRules
+        || before.ProvidedTypes != after.ProvidedTypes
         || before.CheckerCode != after.CheckerCode
         || !Cases(before).SequenceEqual(Cases(after));
 
-    /// <summary>The reviewer's changes applied to the stored Draft. Identity, signature, comparison and Patterns stay as stored.</summary>
-    private static Problem Merge(Problem current, Problem edited)
+    /// <summary>
+    /// The reviewer's changes applied to the stored Draft. Identity, signature, comparison, Provided Types and Patterns stay
+    /// as stored: the signature names the Provided Types, so changing them would invalidate everything else (spec §11,
+    /// slice 3, item 7). A Fluency Draft's Answer Rules and Plain Solution can be edited; an Algorithmic one has neither.
+    /// </summary>
+    private static Problem Merge(Problem current, Problem edited, VerificationProfile profile)
     {
+        var fluency = profile == VerificationProfile.Fluency;
         var merged = current.Clone();
         merged.Title = DraftValidator.Clean(edited.Title);
         merged.Difficulty = Enum.IsDefined(edited.Difficulty) ? edited.Difficulty : current.Difficulty;
         merged.ExpectedMinutes = edited.ExpectedMinutes;
         merged.StatementMarkdown = DraftValidator.Clean(edited.StatementMarkdown);
         merged.ReferenceSolution = DraftValidator.Clean(edited.ReferenceSolution);
-        merged.BruteForceSolution = string.IsNullOrWhiteSpace(edited.BruteForceSolution) ? null : DraftValidator.Clean(edited.BruteForceSolution);
+        merged.BruteForceSolution = fluency || string.IsNullOrWhiteSpace(edited.BruteForceSolution) ? null : DraftValidator.Clean(edited.BruteForceSolution);
+        merged.PlainSolution = fluency && !string.IsNullOrWhiteSpace(edited.PlainSolution) ? DraftValidator.Clean(edited.PlainSolution) : null;
+        merged.AnswerRules = fluency ? edited.AnswerRules : AnswerRules.None;
         merged.CheckerCode = current.Comparison == ComparisonMode.Checker ? DraftValidator.Clean(edited.CheckerCode) : null;
-        merged.SimilarLeetCodeUrl = DraftValidator.SafeLeetCodeUrl(edited.SimilarLeetCodeUrl);
+        merged.SimilarLeetCodeUrl = fluency ? null : DraftValidator.SafeLeetCodeUrl(edited.SimilarLeetCodeUrl);
         merged.Hints = edited.Hints
             .Where(h => !string.IsNullOrWhiteSpace(h.Text))
             .OrderBy(h => h.Order)
@@ -135,7 +164,7 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
         return merged;
     }
 
-    private static List<string> CheckEdits(Problem problem)
+    private static List<string> CheckEdits(Problem problem, VerificationProfile profile)
     {
         var errors = new List<string>();
         if (problem.Title.Length is 0 or > DraftValidator.MaxTitleLength)
@@ -158,7 +187,7 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
             errors.Add("Keep at least one small hidden Test Case, so the Reference Solution is checked against more than the examples.");
         }
 
-        errors.AddRange(ProblemValidator.Validate(problem));
+        errors.AddRange(ProblemValidator.Validate(problem, profile));
         return errors;
     }
 

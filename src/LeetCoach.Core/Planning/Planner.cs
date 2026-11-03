@@ -225,6 +225,17 @@ public static class Planner
     /// The Problem Sets in order, without duplicate ids. None stored (or a broken store) means Algorithms alone, so the
     /// planner always has somewhere to put Patterns.
     /// </summary>
+    /// <summary>
+    /// The Problem Set a Pattern belongs to, resolved as the plan resolves it (spec §12.13, item 4): a Pattern pointing at
+    /// a Problem Set that isn't stored joins the first one, and no stored Problem Sets at all means Algorithms.
+    /// </summary>
+    public static ProblemSet ProblemSetOf(Pattern pattern, IReadOnlyList<ProblemSet>? problemSets)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        var sets = SafeProblemSets(problemSets);
+        return sets.FirstOrDefault(s => s.Id == pattern.ProblemSetId) ?? sets[0];
+    }
+
     private static List<ProblemSet> SafeProblemSets(IReadOnlyList<ProblemSet>? problemSets)
     {
         var sets = (problemSets ?? [])

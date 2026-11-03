@@ -2,14 +2,22 @@ using LeetCoach.Core.Problems;
 
 namespace LeetCoach.Core.Generation;
 
-/// <summary>What to generate (spec §8.1), with the context that keeps a new Problem from repeating old ones.</summary>
+/// <summary>
+/// What to generate (spec §8.1), with the context that keeps a new Problem from repeating old ones. The Pattern's
+/// Problem Set decides the Verification Profile, and with it the prompt, the draft schema and the checks (spec §12.7).
+/// Without one the request is for Algorithms, as before Problem Sets existed.
+/// </summary>
 public sealed record GenerationRequest(
     Pattern Pattern,
     Difficulty Difficulty,
     string? Description,
     IReadOnlyList<string> RecentRejectionReasons,
     IReadOnlyList<Pattern> OtherPatterns,
-    IReadOnlyList<string> ExistingTitles);
+    IReadOnlyList<string> ExistingTitles,
+    ProblemSet? ProblemSet = null)
+{
+    public VerificationProfile Profile => ProblemSet?.Verification ?? VerificationProfile.Algorithmic;
+}
 
 /// <summary>An earlier reply in the same generation, and what was wrong with it (spec §8.2, step 4).</summary>
 public sealed record RepairRound(string ReplyJson, IReadOnlyList<string> Errors);

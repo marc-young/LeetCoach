@@ -79,6 +79,74 @@ internal static class Drafts
         SimilarLeetCodeUrl = "https://leetcode.com/problems/max-consecutive-ones/",
         PatternSlugs = [patternSlug],
     };
+
+    public const string OverdueReference = """
+        public class Solution
+        {
+            public IEnumerable<string> Overdue(IEnumerable<Loan> loans, int limit) =>
+                loans.Where(loan => loan.DaysOut > limit).Select(loan => loan.Title);
+        }
+        """;
+
+    /// <summary>Correct, but with a loop, so it breaks <c>NoLoops</c>.</summary>
+    public const string OverduePlain = """
+        public class Solution
+        {
+            public IEnumerable<string> Overdue(IEnumerable<Loan> loans, int limit)
+            {
+                var titles = new List<string>();
+                foreach (var loan in loans)
+                {
+                    if (loan.DaysOut > limit)
+                    {
+                        titles.Add(loan.Title);
+                    }
+                }
+
+                return titles;
+            }
+        }
+        """;
+
+    /// <summary>
+    /// A LINQ draft as the Fluency schema returns it (spec §12.7): a Provided Type, an Answer Rule, a Plain Solution and
+    /// sequence objects in the inputs, with no large cases and no Brute Force.
+    /// </summary>
+    public static ProblemDraft OverdueLoans(string patternSlug = "linq-filtering-projection") => new()
+    {
+        Title = "Overdue Shelf",
+        Slug = "overdue-shelf",
+        Difficulty = Difficulty.Easy,
+        ExpectedMinutes = 5,
+        StatementMarkdown = "A library lists its `loans`. Return the titles of the loans that have been out for more than `limit` days, in the order the loans are listed. `loans` can be enumerated only once.\n\n**Constraints**\n\n- `0 <= loans.length <= 100`\n- `0 <= DaysOut, limit <= 365`",
+        ProvidedTypes = "public record Loan(string Member, string Title, int DaysOut);",
+        Signature = new ProblemSignature
+        {
+            MethodName = "Overdue",
+            ReturnType = "IEnumerable<string>",
+            Parameters = [new SignatureParameter("loans", "IEnumerable<Loan>"), new SignatureParameter("limit", "int")],
+        },
+        Comparison = ComparisonMode.Exact,
+        AnswerRules = ["NoLoops"],
+        VisibleTestCases =
+        [
+            new("""[[{"member":"Ann","title":"Dune","daysOut":30},{"member":"Bo","title":"Emma","daysOut":10},{"member":"Cy","title":"Ulysses","daysOut":22}], 21]""", """["Dune","Ulysses"]"""),
+            new("""[{"items":[{"member":"Ann","title":"Kim","daysOut":5}],"maxPasses":1}, 5]""", "[]"),
+        ],
+        HiddenTestCases =
+        [
+            new("[[], 0]", "[]"),
+            new("""[[{"member":"Ann","title":"Kim","daysOut":6}], 5]""", """["Kim"]"""),
+            new("""[[{"member":"Ann","title":"Kim","daysOut":9},{"member":"Bo","title":"Kim","daysOut":9}], 1]""", """["Kim","Kim"]"""),
+            new("""[{"items":[{"member":"A","title":"X","daysOut":3},{"member":"B","title":"Y","daysOut":4}],"maxPasses":1}, 3]""", """["Y"]"""),
+            new("""[[{"member":"A","title":"b","daysOut":40},{"member":"B","title":"a","daysOut":50}], 0]""", """["b","a"]"""),
+            new("""[[{"member":"A","title":"Q","daysOut":0}], 0]""", "[]"),
+        ],
+        Hints = ["Two steps: decide which loans to keep, then turn each kept loan into its title.", "`Where` keeps the overdue loans and `Select` projects each to its `Title`."],
+        ReferenceSolution = OverdueReference,
+        PlainSolution = OverduePlain,
+        PatternSlugs = [patternSlug],
+    };
 }
 
 /// <summary>Returns queued replies in order, and records every request it was given.</summary>
@@ -168,7 +236,7 @@ internal sealed class GenerationWorld : IAsyncDisposable
 
     public GenerationService Service(IProblemGenerator generator) => new(generator, Patterns, Drafts, Verifier, Clock);
 
-    public DraftReviewService Review() => new(Problems, Drafts, Verifier, Clock);
+    public DraftReviewService Review() => new(Problems, Drafts, Patterns, Verifier, Clock);
 
     public async Task<Pattern> PatternAsync(string slug) =>
         (await Patterns.ListAsync(TestContext.Current.CancellationToken)).Single(p => p.Slug == slug);
