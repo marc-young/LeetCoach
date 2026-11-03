@@ -52,7 +52,14 @@ public static class ValueConverter
                 var parameter = parameters[i];
                 try
                 {
-                    arguments[i] = FromJson(element, parameter.ParameterType);
+                    // A sequence object (spec §12.5) is only for a parameter, not a value nested inside one.
+                    arguments[i] = element.ValueKind == JsonValueKind.Object && SequenceObjects.IsSequenceType(parameter.ParameterType, out var itemType)
+                        ? SequenceObjects.Build(element, itemType)
+                        : FromJson(element, parameter.ParameterType);
+                    if (arguments[i] is SequenceProbe probe)
+                    {
+                        probe.Name = parameter.Name ?? probe.Name;
+                    }
                 }
                 catch (HarnessInputException ex)
                 {

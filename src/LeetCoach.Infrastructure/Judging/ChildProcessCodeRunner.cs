@@ -386,6 +386,12 @@ internal sealed partial class ChildProcessCodeRunner(
             case CaseStatuses.TimeLimitExceeded:
                 return Make(CaseVerdict.TimeLimitExceeded, text: $"Exceeded the time limit of {request.TimeLimitMs} ms.");
 
+            case CaseStatuses.SequenceMisuse:
+                // Reported like a wrong answer (spec §12.5), but with the line that broke the limit, for an inline marker.
+                return Make(
+                    CaseVerdict.SequenceMisuse,
+                    new RuntimeErrorInfo(message.ErrorType ?? "SequenceMisuse", message.ErrorMessage ?? "The input sequence was used in a way this case doesn't allow.", message.ErrorLine));
+
             case CaseStatuses.InvalidInput:
                 return testCase.IsCustom
                     ? Make(CaseVerdict.InvalidInput, text: message.ErrorMessage)
@@ -461,7 +467,7 @@ internal sealed partial class ChildProcessCodeRunner(
             message);
     }
 
-    /// <summary>Shows a JSON argument list as <c>name = value</c> lines.</summary>
+    /// <summary>Shows a JSON argument list as <c>name = value</c> lines, with sequence objects described (spec §12.5).</summary>
     private static string? InputDisplay(ProblemSignature signature, string? inputJson)
     {
         if (inputJson is null)
@@ -480,7 +486,7 @@ internal sealed partial class ChildProcessCodeRunner(
             var lines = document.RootElement.EnumerateArray().Select((value, i) =>
             {
                 var name = i < signature.Parameters.Count ? signature.Parameters[i].Name : $"arg{i}";
-                return $"{name} = {Truncate(value.GetRawText())}";
+                return $"{name} = {Truncate(SequenceInputs.DescribeArgument(signature, i, value))}";
             });
             return string.Join('\n', lines);
         }

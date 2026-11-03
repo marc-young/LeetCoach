@@ -35,6 +35,16 @@
     </MudButton>
     <MudText Typo="Typo.caption" Class="muted d-block mt-1">
         Values are JSON: <code>[1,2,3]</code>, <code>"text"</code>, <code>true</code>. Linked lists and trees are arrays in LeetCode's order, with <code>null</code> for gaps.
+        @if (Signature.Parameters.Any(p => SequenceInputs.IsSequenceType(p.Type)))
+        {
+            @* Spec §12.5: the same sequence objects the Test Cases use, so a limit can be tried before submitting. *@
+            <br />
+            <span>
+                An <code>IEnumerable</code> can also be a sequence object that checks how it is read:
+                <code>{"items": [1,2,3], "maxPasses": 1, "maxRead": 2, "deferred": true}</code>, or <code>"cycle"</code> instead of
+                <code>"items"</code> for elements that repeat forever (it needs <code>"maxRead"</code>).
+            </span>
+        }
     </MudText>
 </div>
 

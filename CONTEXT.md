@@ -56,6 +56,14 @@ _Avoid_: Style rule, restriction, lint
 A record declared by a Problem and compiled alongside the user's code, so the signature can use domain data such as `Employee`.
 _Avoid_: Model, helper class
 
+**Sequence object**:
+In a Test Case, the value of an `IEnumerable<T>` parameter written as an object (`items` or an endless `cycle`, with `maxPasses`, `maxRead` and `deferred` limits) rather than an array. The solution receives a sequence that records how it was consumed, so a case can check laziness and single enumeration, not only the answer.
+_Avoid_: Stream, tracked list, probe (that's the harness's internal name)
+
+**Sequence Misuse**:
+The verdict for a Test Case whose sequence object's limits the solution broke: enumerated too often, read too far, or read before its result was enumerated. It fails the case even when the answer is right.
+_Avoid_: Wrong Answer, laziness error
+
 **Draft Problem**:
 A generated Problem whose Reference Solution has passed all its Test Cases but that hasn't been accepted by hand yet. Never offered for a Review.
 _Avoid_: Pending problem, candidate

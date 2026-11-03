@@ -969,7 +969,7 @@ else
         {
             markers.Add(new MarkerData
             {
-                Message = $"{error.Type}: {error.Message}",
+                Message = Display.ErrorText(error),
                 Severity = MarkerSeverity.Error,
                 StartLineNumber = line,
                 StartColumn = 1,

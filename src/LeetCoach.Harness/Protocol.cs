@@ -83,6 +83,9 @@ public static class CaseStatuses
     public const string TimeLimitExceeded = "tle";
     public const string MemoryLimitExceeded = "mle";
     public const string InvalidInput = "invalid-input";
+
+    /// <summary>The solution broke a sequence object's limits (spec §12.5); the message explains which.</summary>
+    public const string SequenceMisuse = "sequence-misuse";
 }
 
 public static class HarnessExitCodes

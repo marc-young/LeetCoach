@@ -186,6 +186,13 @@
       "problemSet": "linq",
       "teachingOrder": 9,
       "description": "Matching the elements of two sequences by a key: `Join` for the pairs that match, `GroupJoin` for each element with all of its matches, and a left join (`GroupJoin`, or `SelectMany` with `DefaultIfEmpty`) that keeps the elements with none."
+    },
+    {
+      "slug": "linq-deferred-execution",
+      "name": "Deferred execution",
+      "problemSet": "linq",
+      "teachingOrder": 10,
+      "description": "Queries that do their work only when they are enumerated: returning a lazy pipeline rather than a list, enumerating a source once, and stopping as soon as the answer is known, so an endless or expensive source is read no further than it must be. `yield return` builds the same laziness by hand."
     }
   ],
   "problems": [
@@ -40608,6 +40615,8 @@
         "",
         "Return the day's takings: the total of quantity × unit price over every sale, refunds included. A day with no sales took nothing.",
         "",
+        "The sales are read from the till's live feed, so `sales` can be enumerated only once.",
+        "",
         "Prices are money, so work in `decimal`: three sales at 0.10 must total exactly 0.30.",
         "",
         "**Constraints**",
@@ -40684,11 +40693,14 @@
         },
         {
           "input": [
-            [
-              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
-              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
-              { "item": "Mint", "quantity": 1, "unitPrice": 0.10 }
-            ]
+            {
+              "items": [
+                { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
+                { "item": "Mint", "quantity": 1, "unitPrice": 0.10 },
+                { "item": "Mint", "quantity": 1, "unitPrice": 0.10 }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": 0.30,
           "hidden": true
@@ -40744,6 +40756,8 @@
         "Return the account's low point: the lowest balance it ever reached and the date of the movement that first brought it there. If the balance never went below the opening balance (including when there are no movements), return the date `\"opening\"` with the opening balance.",
         "",
         "When the same lowest balance is reached more than once, report the first time. Dates are labels: they may repeat, and they aren't sorted or compared.",
+        "",
+        "The statement is downloaded as it is read, so `movements` can be enumerated only once.",
         "",
         "**Constraints**",
         "",
@@ -40830,11 +40844,14 @@
         {
           "input": [
             0,
-            [
-              { "date": "d1", "amount": -10 },
-              { "date": "d2", "amount": 10 },
-              { "date": "d3", "amount": -10 }
-            ]
+            {
+              "items": [
+                { "date": "d1", "amount": -10 },
+                { "date": "d2", "amount": 10 },
+                { "date": "d3", "amount": -10 }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": { "date": "d1", "balance": -10 },
           "hidden": true
@@ -40899,9 +40916,12 @@
         {
           "input": [
             7,
-            [
-              { "date": "out", "amount": -7 }
-            ]
+            {
+              "items": [
+                { "date": "out", "amount": -7 }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": { "date": "out", "balance": 0 },
           "hidden": true
@@ -40990,6 +41010,8 @@
         "",
         "List the departments from the largest payroll to the smallest; departments with equal payrolls go alphabetically by name. Department names are matched exactly, so `Sales` and `sales` are different departments.",
         "",
+        "The staff list comes from the HR system's export, which can be enumerated only once.",
+        "",
         "**Constraints**",
         "",
         "- `0 <= staff.length <= 100`",
@@ -41072,12 +41094,15 @@
       "testCases": [
         {
           "input": [
-            [
-              { "name": "Ana", "department": "IT", "salary": 5200 },
-              { "name": "Ben", "department": "Sales", "salary": 4100 },
-              { "name": "Cy", "department": "IT", "salary": 4800 },
-              { "name": "Dee", "department": "Sales", "salary": 4100 }
-            ]
+            {
+              "items": [
+                { "name": "Ana", "department": "IT", "salary": 5200 },
+                { "name": "Ben", "department": "Sales", "salary": 4100 },
+                { "name": "Cy", "department": "IT", "salary": 4800 },
+                { "name": "Dee", "department": "Sales", "salary": 4100 }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": [
             { "department": "IT", "headcount": 2, "payroll": 10000, "topEarner": "Ana" },
@@ -41123,11 +41148,14 @@
         },
         {
           "input": [
-            [
-              { "name": "Zed", "department": "Lab", "salary": 900 },
-              { "name": "Amy", "department": "Lab", "salary": 900 },
-              { "name": "Max", "department": "Lab", "salary": 100 }
-            ]
+            {
+              "items": [
+                { "name": "Zed", "department": "Lab", "salary": 900 },
+                { "name": "Amy", "department": "Lab", "salary": 900 },
+                { "name": "Max", "department": "Lab", "salary": 100 }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": [
             { "department": "Lab", "headcount": 3, "payroll": 1900, "topEarner": "Amy" }
@@ -41187,6 +41215,8 @@
         "",
         "Print a label for every parcel whose locker exists, in the order the parcels are listed: the parcel's code, then ` @ `, then the locker's site (for example `P1 @ Library`). A parcel addressed to a locker that isn't in the list gets no label.",
         "",
+        "Both lists are read from the courier's database, so each can be enumerated only once: look each parcel's locker up rather than searching the lockers again for every parcel.",
+        "",
         "**Constraints**",
         "",
         "- `0 <= parcels.length, lockers.length <= 100`",
@@ -41218,15 +41248,18 @@
         "{",
         "    public IEnumerable<string> Labels(IEnumerable<Parcel> parcels, IEnumerable<Locker> lockers)",
         "    {",
+        "        var sites = new Dictionary<int, string>();",
+        "        foreach (var locker in lockers)",
+        "        {",
+        "            sites[locker.Id] = locker.Site;",
+        "        }",
+        "",
         "        var labels = new List<string>();",
         "        foreach (var parcel in parcels)",
         "        {",
-        "            foreach (var locker in lockers)",
+        "            if (sites.TryGetValue(parcel.LockerId, out var site))",
         "            {",
-        "                if (locker.Id == parcel.LockerId)",
-        "                {",
-        "                    labels.Add($\"{parcel.Code} @ {locker.Site}\");",
-        "                }",
+        "                labels.Add($\"{parcel.Code} @ {site}\");",
         "            }",
         "        }",
         "",
@@ -41243,15 +41276,21 @@
       "testCases": [
         {
           "input": [
-            [
-              { "code": "P1", "lockerId": 2 },
-              { "code": "P2", "lockerId": 1 },
-              { "code": "P3", "lockerId": 2 }
-            ],
-            [
-              { "id": 1, "site": "Station" },
-              { "id": 2, "site": "Library" }
-            ]
+            {
+              "items": [
+                { "code": "P1", "lockerId": 2 },
+                { "code": "P2", "lockerId": 1 },
+                { "code": "P3", "lockerId": 2 }
+              ],
+              "maxPasses": 1
+            },
+            {
+              "items": [
+                { "id": 1, "site": "Station" },
+                { "id": 2, "site": "Library" }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": [ "P1 @ Library", "P2 @ Station", "P3 @ Library" ]
         },
@@ -41303,27 +41342,39 @@
         },
         {
           "input": [
-            [
-              { "code": "C1", "lockerId": 3 }
-            ],
-            [
-              { "id": 1, "site": "North" },
-              { "id": 2, "site": "South" },
-              { "id": 3, "site": "East Gate" }
-            ]
+            {
+              "items": [
+                { "code": "C1", "lockerId": 3 }
+              ],
+              "maxPasses": 1
+            },
+            {
+              "items": [
+                { "id": 1, "site": "North" },
+                { "id": 2, "site": "South" },
+                { "id": 3, "site": "East Gate" }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": [ "C1 @ East Gate" ],
           "hidden": true
         },
         {
           "input": [
-            [
-              { "code": "D", "lockerId": 1 },
-              { "code": "D", "lockerId": 1 }
-            ],
-            [
-              { "id": 1, "site": "Hub" }
-            ]
+            {
+              "items": [
+                { "code": "D", "lockerId": 1 },
+                { "code": "D", "lockerId": 1 }
+              ],
+              "maxPasses": 1
+            },
+            {
+              "items": [
+                { "id": 1, "site": "Hub" }
+              ],
+              "maxPasses": 1
+            }
           ],
           "expected": [ "D @ Hub", "D @ Hub" ],
           "hidden": true
@@ -41583,6 +41634,257 @@
             { "name": "Kim", "sessions": 1, "total": 15, "favourite": "Climb" },
             { "name": "Lou", "sessions": 2, "total": 30, "favourite": "Climb" }
           ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "alarm-feed",
+      "title": "Alarm Feed",
+      "difficulty": "Easy",
+      "patterns": [ "linq-deferred-execution" ],
+      "statement": [
+        "An air-quality sensor streams its readings for as long as it is switched on, so `readings` may never end. A dashboard wants the first `count` readings that are strictly above `threshold`, in the order they arrive.",
+        "",
+        "Return them as a sequence the dashboard enumerates when it is ready:",
+        "",
+        "- the result must be **deferred**: `readings` isn't touched until the result is enumerated;",
+        "- reading stops at the last alert returned, so an endless feed is never read to its end;",
+        "- if the feed ends first, the result holds the alerts found so far, and if `count` is 0 it is empty and nothing is read.",
+        "",
+        "Test cases show these limits next to the input, e.g. `[5, 90, 20, …] repeating · read at most 5 · deferred`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= count <= 20`",
+        "- `-1000 <= readings[i], threshold <= 1000`"
+      ],
+      "signature": {
+        "methodName": "Alerts",
+        "returnType": "IEnumerable<int>",
+        "parameters": [
+          { "name": "readings", "type": "IEnumerable<int>" },
+          { "name": "threshold", "type": "int" },
+          { "name": "count", "type": "int" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<int> Alerts(IEnumerable<int> readings, int threshold, int count) =>",
+        "        readings.Where(reading => reading > threshold).Take(count);",
+        "}"
+      ],
+      "answerRules": [ "NoLoops", "SingleExpression" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public IEnumerable<int> Alerts(IEnumerable<int> readings, int threshold, int count)",
+        "    {",
+        "        if (count <= 0)",
+        "        {",
+        "            yield break;",
+        "        }",
+        "",
+        "        var found = 0;",
+        "        foreach (var reading in readings)",
+        "        {",
+        "            if (reading > threshold)",
+        "            {",
+        "                yield return reading;",
+        "                found++;",
+        "                if (found == count)",
+        "                {",
+        "                    yield break;",
+        "                }",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Nothing has to happen when the method is called. Describe the answer, and let whoever enumerates it pull the readings through.",
+        "There are two steps: keep the readings above the threshold, then stop once you have enough of them. Both can be operators that only read as far as they are asked to; a list built inside the method would read everything up front.",
+        "`Where` then `Take`: `readings.Where(r => r > threshold).Take(count)`. Neither runs until the result is enumerated, and `Take` stops pulling as soon as it has `count` readings."
+      ],
+      "testCases": [
+        {
+          "input": [
+            { "items": [ 12, 40, 7, 55, 61, 3 ], "maxRead": 4, "deferred": true },
+            30,
+            2
+          ],
+          "expected": [ 40, 55 ]
+        },
+        {
+          "input": [
+            { "cycle": [ 5, 90, 20 ], "maxRead": 5, "deferred": true },
+            50,
+            2
+          ],
+          "expected": [ 90, 90 ]
+        },
+        { "input": [ [], 10, 3 ], "expected": [], "hidden": true },
+        {
+          "input": [
+            { "items": [ 1, 2, 3 ], "maxPasses": 1, "deferred": true },
+            10,
+            3
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            { "cycle": [ 100 ], "maxRead": 0, "deferred": true },
+            1,
+            0
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            { "items": [ 30, 30, 31, 32 ], "maxRead": 3, "deferred": true },
+            30,
+            1
+          ],
+          "expected": [ 31 ],
+          "hidden": true
+        },
+        { "input": [ [ -5, -1, -3 ], -4, 5 ], "expected": [ -1, -3 ], "hidden": true },
+        {
+          "input": [
+            { "cycle": [ 7, 7 ], "maxRead": 3, "maxPasses": 1, "deferred": true },
+            6,
+            3
+          ],
+          "expected": [ 7, 7, 7 ],
+          "hidden": true
+        },
+        {
+          "input": [
+            { "items": [ 100, 1, 100, 1, 100 ], "maxRead": 3, "deferred": true },
+            50,
+            2
+          ],
+          "expected": [ 100, 100 ],
+          "hidden": true
+        },
+        { "input": [ [ 60, 70, 80 ], 0, 20 ], "expected": [ 60, 70, 80 ], "hidden": true }
+      ]
+    },
+    {
+      "slug": "return-visit",
+      "title": "Return Visit",
+      "difficulty": "Medium",
+      "patterns": [ "linq-deferred-execution" ],
+      "statement": [
+        "A museum's entrance scanner streams the badge code of every visitor who comes in. It runs all day, so `scans` may be very long, or never end.",
+        "",
+        "Return the code from the first scan of a badge that has been scanned before: the moment someone comes back. Codes are compared ignoring case (`ab12` and `AB12` are the same badge), and the code is returned as it was written in that returning scan. A scan the reader couldn't read is `null` and is skipped. If no badge comes back before the feed ends, return `null`.",
+        "",
+        "The feed can be enumerated only once, and reading must stop at the returning scan. Test cases show these limits next to the input, e.g. `[\"K9\", \"L0\", …] repeating · read at most 3`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= scans.length <= 100` when the feed ends",
+        "- Codes are 1 to 8 letters and digits"
+      ],
+      "signature": {
+        "methodName": "FirstReturn",
+        "returnType": "string?",
+        "parameters": [
+          { "name": "scans", "type": "IEnumerable<string>" }
+        ]
+      },
+      "comparison": "Exact",
+      "referenceSolution": [
+        "public class Solution",
+        "{",
+        "    public string? FirstReturn(IEnumerable<string> scans)",
+        "    {",
+        "        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);",
+        "        return scans.OfType<string>().FirstOrDefault(code => !seen.Add(code));",
+        "    }",
+        "}"
+      ],
+      "answerRules": [ "NoLoops" ],
+      "plainSolution": [
+        "public class Solution",
+        "{",
+        "    public string? FirstReturn(IEnumerable<string> scans)",
+        "    {",
+        "        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);",
+        "        foreach (var code in scans)",
+        "        {",
+        "            if (code is not null && !seen.Add(code))",
+        "            {",
+        "                return code;",
+        "            }",
+        "        }",
+        "",
+        "        return null;",
+        "    }",
+        "}"
+      ],
+      "timeLimitMs": 2000,
+      "hints": [
+        "Grouping or counting the scans needs the whole feed, and the feed may never end. What do you need to remember about the scans so far to recognise a return the moment it happens?",
+        "Walk the feed once, remembering each code you have seen in a set that ignores case. The answer is the first scan the set already holds. Skip the unreadable scans before they reach the set.",
+        "`FirstOrDefault` with a predicate stops at the first match. A `HashSet<string>` with `StringComparer.OrdinalIgnoreCase` makes `!seen.Add(code)` true exactly for a returning badge, and `OfType<string>()` drops the nulls."
+      ],
+      "testCases": [
+        {
+          "input": [
+            { "items": [ "A1", "B2", "C3", "b2", "A1" ], "maxRead": 4, "maxPasses": 1 }
+          ],
+          "expected": "b2"
+        },
+        {
+          "input": [
+            { "items": [ "X", "Y", "Z" ], "maxPasses": 1 }
+          ],
+          "expected": null
+        },
+        { "input": [ [] ], "expected": null, "hidden": true },
+        {
+          "input": [
+            { "cycle": [ "K9", "L0", "M3" ], "maxRead": 4, "maxPasses": 1 }
+          ],
+          "expected": "K9",
+          "hidden": true
+        },
+        {
+          "input": [
+            { "items": [ null, "Q", null, "q", "Q" ], "maxRead": 4, "maxPasses": 1 }
+          ],
+          "expected": "q",
+          "hidden": true
+        },
+        { "input": [ [ "Same", "same" ] ], "expected": "same", "hidden": true },
+        {
+          "input": [
+            { "items": [ "a", "b", "c", "B", "A" ], "maxRead": 4, "maxPasses": 1 }
+          ],
+          "expected": "B",
+          "hidden": true
+        },
+        {
+          "input": [
+            { "cycle": [ "solo" ], "maxRead": 2 }
+          ],
+          "expected": "solo",
+          "hidden": true
+        },
+        { "input": [ [ null, null ] ], "expected": null, "hidden": true },
+        {
+          "input": [
+            { "items": [ "ab1", "AB2", "aB1", "ab2" ], "maxRead": 3, "maxPasses": 1 }
+          ],
+          "expected": "aB1",
           "hidden": true
         }
       ]

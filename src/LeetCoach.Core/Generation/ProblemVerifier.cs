@@ -409,6 +409,9 @@ public sealed class ProblemVerifier(ICodeRunner runner)
             CaseVerdict.WrongAnswer => $"a wrong answer ({Shorten(result.ActualDisplay)} instead of {Shorten(result.ExpectedDisplay)})",
             CaseVerdict.TimeLimitExceeded => "Time Limit Exceeded",
             CaseVerdict.MemoryLimitExceeded => "Memory Limit Exceeded",
+            CaseVerdict.SequenceMisuse => $"Sequence Misuse ({result.Error?.Message ?? result.Message})"
+                + (result.Error?.Line is { } misuseLine ? $" (line {misuseLine})" : "")
+                + ". Check the case's limits, and that the solution reads its input the way the Problem asks",
             _ => result.Error is { } error
                 ? $"{error.Type}: {error.Message}" + (error.Line is { } line ? $" (line {line})" : "")
                 : result.Message ?? result.Verdict.ToString(),
