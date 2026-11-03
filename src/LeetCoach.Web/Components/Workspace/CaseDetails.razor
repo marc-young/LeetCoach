@@ -12,8 +12,8 @@
     @if (Case.Error is { } error)
     {
         <div class="field">
-            <div class="label">Error</div>
-            <pre class="error">@error.Type: @error.Message@(error.Line is { } line ? $"\n    at line {line}" : "")</pre>
+            <div class="label">@(Case.Verdict == CaseVerdict.SequenceMisuse ? "How the input was misused" : "Error")</div>
+            <pre class="error">@Display.ErrorText(error)@(error.Line is { } line ? $"\n    at line {line}" : "")</pre>
         </div>
     }
 

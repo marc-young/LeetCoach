@@ -57,7 +57,7 @@ public static class ProblemValidator
 
             if (hasInput)
             {
-                ValidateInput(errors, label, testCase.InputJson!, problem.Signature.Parameters.Count);
+                ValidateInput(errors, label, testCase.InputJson!, problem.Signature);
             }
 
             if (!IsJson(testCase.ExpectedJson))
@@ -94,14 +94,29 @@ public static class ProblemValidator
         }
     }
 
-    private static void ValidateInput(List<string> errors, string label, string inputJson, int parameterCount)
+    private static void ValidateInput(List<string> errors, string label, string inputJson, ProblemSignature signature)
     {
+        var parameterCount = signature.Parameters.Count;
         try
         {
             using var document = JsonDocument.Parse(inputJson);
             if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() != parameterCount)
             {
                 errors.Add($"{label}'s input must be a JSON array of {parameterCount} argument(s).");
+                return;
+            }
+
+            // Sequence objects (spec §12.5) are checked here, so a mistake is explained when the Problem is stored rather
+            // than as broken test data when it runs. Their elements are converted, and checked, by the harness.
+            var returnsSequence = SequenceInputs.IsSequenceType(signature.ReturnType);
+            var i = 0;
+            foreach (var value in document.RootElement.EnumerateArray())
+            {
+                var parameter = signature.Parameters[i++];
+                if (SequenceInputs.IsSequenceObject(parameter.Type, value))
+                {
+                    errors.AddRange(SequenceInputs.Validate(value, returnsSequence).Select(e => $"{label}, '{parameter.Name}': {e}"));
+                }
             }
         }
         catch (JsonException)

@@ -24,6 +24,12 @@ public enum CaseVerdict
 
     /// <summary>A custom input ran; it has no expected output to compare with.</summary>
     Executed,
+
+    /// <summary>
+    /// The solution consumed an instrumented sequence in a way the case forbids (spec §12.5): enumerated it too often, read
+    /// too much of it, or read it before its result was enumerated. <see cref="CaseResult.Error"/> says which, and where.
+    /// </summary>
+    SequenceMisuse,
 }
 
 public sealed record CompileDiagnostic(string Id, string Message, int Line, int Column, int EndLine, int EndColumn);

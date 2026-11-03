@@ -470,9 +470,9 @@ Supported types (§6.1) gain:
 
 #### 12.5 Sequence inputs
 
-An `IEnumerable<T>` parameter isn't passed as an array. The harness passes an **instrumented sequence** that records how the solution consumed it. A Test Case can then check the behaviour LINQ is really about, not only the answer. In `InputJson`, the parameter's value is either:
+An `IEnumerable<T>` parameter can be given an **instrumented sequence**, which records how the solution consumed it. A Test Case can then check the behaviour LINQ is really about, not only the answer. In `InputJson`, the parameter's value is either:
 
-- a plain array: an ordinary sequence, with nothing checked; or
+- a plain array: an ordinary sequence (a list), with nothing checked; or
 - a **sequence object** with some of these properties:
 
 | Property | Meaning | Fails when |
@@ -481,9 +481,9 @@ An `IEnumerable<T>` parameter isn't passed as an array. The harness passes an **
 | `cycle` | elements repeated forever, instead of `items` | (see `maxRead`) |
 | `maxPasses` | how many times the sequence may be enumerated | `GetEnumerator` is called more often, e.g. `Count()` then `Where(...)` |
 | `maxRead` | how many elements may be pulled in total | more are read, e.g. `ToList()` before `First`. Required with `cycle`. |
-| `deferred` | `true`: the method must not read the sequence until its result is enumerated | an element is read before the method returns |
+| `deferred` | `true`: the method must not read the sequence until its result is enumerated. Only for a method returning `IEnumerable<T>`. | an element is asked for before the method returns |
 
-- A violation is a new verdict, **Sequence Misuse**, reported like a wrong answer with a plain explanation: "`numbers` was enumerated 2 times; at most 1 is allowed" or "`numbers` was read before the result was enumerated, so the query isn't deferred". The case counts as failed.
+- A violation is a new verdict, **Sequence Misuse**, reported like a wrong answer with a plain explanation: "`numbers` was enumerated twice; at most once is allowed" or "`numbers` was read before the result was enumerated, so the query isn't deferred", and the line that broke the limit when it is in the user's code. The case counts as failed, even if the answer was right.
 - A `cycle` sequence with `maxRead` makes "stops early" testable without waiting for the Time Limit: an eager solution fails as soon as it reads one element too many.
 - Test feedback shows a sequence object's input as its elements followed by its limits (`[1, 2, 3, …] repeating · read at most 10`).
 
@@ -595,5 +595,20 @@ These came up while building `decimal`, `Dictionary<K, V>`, Provided Types, `IEn
 4. **Only results that may still run the solution's code are written on its thread**: anything other than v1's scalars, arrays, lists, linked lists and trees. A lazy `IEnumerable<T>` result, or one inside a record or dictionary, is read under the Time Limit, so an endless sequence can't hang the judge. v1's types are written as before, so Algorithms timings and Time Limits don't move.
 5. **`SingleExpression` looks only at the method being solved**, so helpers may have bodies; `QuerySyntax` is satisfied by a query anywhere in the user's code, helpers included; `MethodSyntax` marks every query's `from`. A Problem requiring both `QuerySyntax` and `MethodSyntax` is refused, since no answer could keep both.
 6. **Statements don't restate the Answer Rules**; the Rules box under the statement lists them, generated from `AnswerRules` (§12.6).
+
+#### 12.15 Decisions made while building slice 3
+
+These came up while building sequence objects, the Sequence Misuse verdict and Pattern 10. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **A plain array is still passed as a list**, and only a sequence object is instrumented, so slice 2's Problems behave and time exactly as before. The instrumented sequence implements nothing but `IEnumerable<T>`, so LINQ can't take a shortcut through `ICollection<T>`: `Count()`, `Last()` and `ElementAt` really enumerate it.
+2. **A broken limit stops the solution at once.** The sequence throws an `InvalidOperationException` at the call that broke it, so an eager read of a `cycle` fails in milliseconds rather than at the Time Limit. The first violation is remembered, and it is the verdict whatever it led to: an exception, an answer from a solution that caught it (right or wrong), a timeout, or a crash on a thread the solution started (PLINQ included).
+3. **`deferred` counts every request for an element**, including the one that finds an empty sequence's end, so an eager `ToList()` fails even on an empty case. Calling `GetEnumerator` alone doesn't count, since `GetEnumerator` alone reads nothing.
+4. **Sequence Misuse carries the line** in the user's code that broke the limit, so the editor marks it like a runtime error. Feedback shows the explanation without an exception type.
+5. **The shape is checked in Core, the elements in the harness.** The validator refuses an unknown property (so a typo like `maxReads` can't silently check nothing), both or neither of `items` and `cycle`, an empty `cycle`, a `cycle` without `maxRead`, a limit that isn't a whole number of at least 0, and `deferred` on a method that doesn't return `IEnumerable<T>` (any other result is built before the method returns, so the check could only fail). `maxPasses: 0` and `maxRead: 0` are allowed: they say the input mustn't be touched, e.g. when `count` is 0. The harness checks the elements against the parameter's item type, as for arrays.
+6. **Only a parameter takes a sequence object**, not a value nested in an array, dictionary or record. An object given for a parameter that isn't `IEnumerable<T>` is a record or dictionary, as before.
+7. **Custom inputs can use sequence objects.** The harness checks them with the same rules, so the user can try a limit before submitting.
+8. **Feedback wording**: `[1, 2, 3, …] repeating` for a cycle, then `enumerated at most once`, `read at most 10` and `deferred`, joined by ` · `. The statement's examples use the same form.
+9. **Statements state their limits** ("can be enumerated only once"), so a hidden case never fails a rule the statement didn't mention.
+10. **Slice 2's Problems gained `maxPasses: 1` cases** where both their Reference and Plain Solutions honour it: Till Takings, Lowest Balance, Department Payroll and Parcel Labels. Parcel Labels' Plain Solution now builds a dictionary of the lockers first, since searching the lockers again for each parcel is what a join avoids. Member Spend is unchanged: its Plain Solution reads the bookings once per member. Databases that already hold these Problems keep their old versions (§8.4).
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.

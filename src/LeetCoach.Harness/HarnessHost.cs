@@ -28,6 +28,9 @@ public static class HarnessHost
     private static string _nonce = "";
     private static int _currentCase = -1;
 
+    // The current case's instrumented sequences (spec §12.5), for the handlers that report a case the process can't finish.
+    private static volatile SequenceProbe[] _probes = [];
+
     public static int Run(Assembly assembly)
     {
         _channel = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false), 1 << 16) { NewLine = "\n" };
@@ -60,6 +63,12 @@ public static class HarnessHost
             if (solutionType is null || method is null)
             {
                 return Fatal($"Couldn't find a public method {job.MethodName} on class Solution.");
+            }
+
+            if (method.ContainsGenericParameters)
+            {
+                // Its arguments couldn't be built (what would T be?), so say why rather than failing inside reflection.
+                return Fatal($"{job.MethodName} must not be generic: declare it with the Problem's own parameter types.");
             }
 
             MethodInfo? checker = null;
@@ -120,6 +129,17 @@ public static class HarnessHost
             return Result(testCase, CaseStatuses.InvalidInput, errorMessage: ex.Message);
         }
 
+        var probes = arguments.OfType<SequenceProbe>().ToArray();
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if (arguments[i] is SequenceProbe probe && i < job.ParameterNames.Count)
+            {
+                probe.Name = job.ParameterNames[i];
+            }
+        }
+
+        _probes = probes;
+
         capture.Take();
         object? returned = null;
         Exception? error = null;
@@ -134,6 +154,12 @@ public static class HarnessHost
                 {
                     var instance = method.IsStatic ? null : Activator.CreateInstance(solutionType);
                     returned = method.Invoke(instance, BindingFlags.DoNotWrapExceptions, null, arguments, CultureInfo.InvariantCulture);
+
+                    // From here on, reading a deferred sequence is the result being enumerated, which is allowed.
+                    foreach (var probe in probes)
+                    {
+                        probe.MethodReturned();
+                    }
 
                     // A lazy result runs the solution's lambdas as it is read, so it is read here, timed and under the
                     // Time Limit, and an exception from inside it is reported against this case and line (spec §12.4).
@@ -161,7 +187,11 @@ public static class HarnessHost
         if (!thread.Join(testCase.TimeLimitMs))
         {
             var (partialConsole, partialTruncated) = capture.Take();
-            var timeout = Result(testCase, CaseStatuses.TimeLimitExceeded, elapsedMs: testCase.TimeLimitMs, inputDisplay: inputDisplay);
+
+            // A solution that caught the misuse and kept going: the misuse is the better explanation of the two.
+            var timeout = Misused(testCase, probes, testCase.TimeLimitMs)
+                ?? Result(testCase, CaseStatuses.TimeLimitExceeded, elapsedMs: testCase.TimeLimitMs, inputDisplay: inputDisplay);
+            timeout.InputDisplay = inputDisplay;
             timeout.Console = partialConsole;
             timeout.ConsoleTruncated = partialTruncated;
             Emit(timeout);
@@ -183,6 +213,10 @@ public static class HarnessHost
             message = Output(job, testCase, method, arguments, returned, elapsed, checker, originalInputJson, written);
         }
 
+        // Checked last, so it wins over whatever the misuse led to: the exception it threw, or an answer from a solution
+        // that caught it. Even a right answer fails, since the case is about how the input was consumed.
+        message = Misused(testCase, probes, elapsed) ?? message;
+        _probes = [];
         message.InputDisplay = inputDisplay;
         message.Console = console;
         message.ConsoleTruncated = truncated;
@@ -297,10 +331,22 @@ public static class HarnessHost
         return arguments;
     }
 
-    /// <summary>The line in the solution's own file where the exception was thrown, if known.</summary>
-    private static int? SolutionLine(Exception exception)
+    /// <summary>The Sequence Misuse result for the first limit a case broke, or null if it broke none.</summary>
+    private static HarnessMessage? Misused(HarnessCase testCase, SequenceProbe[] probes, double elapsed)
     {
-        var frames = new StackTrace(exception, fNeedFileInfo: true).GetFrames();
+        var first = probes.Where(p => p.Violation is not null).MinBy(p => p.ViolationOrder);
+        return first is null
+            ? null
+            : Result(testCase, CaseStatuses.SequenceMisuse, elapsed, errorType: "SequenceMisuse", errorMessage: first.Violation, errorLine: first.ViolationLine);
+    }
+
+    /// <summary>The line in the solution's own file where the exception was thrown, if known.</summary>
+    private static int? SolutionLine(Exception exception) => SolutionLine(new StackTrace(exception, fNeedFileInfo: true));
+
+    /// <summary>The innermost line of the solution's own file on a stack, if any.</summary>
+    internal static int? SolutionLine(StackTrace trace)
+    {
+        var frames = trace.GetFrames();
         foreach (var frame in frames)
         {
             var file = frame.GetFileName();
@@ -320,6 +366,12 @@ public static class HarnessHost
         var exception = e.ExceptionObject as Exception;
         if (index < 0)
         {
+            return;
+        }
+
+        if (Misused(new HarnessCase { Index = index }, _probes, 0) is { } misuse)
+        {
+            Emit(misuse);
             return;
         }
 

@@ -21,8 +21,19 @@ public static class Display
         CaseVerdict.MemoryLimitExceeded => "Memory Limit Exceeded",
         CaseVerdict.InvalidInput => "Invalid Input",
         CaseVerdict.Executed => "Ran",
+        CaseVerdict.SequenceMisuse => "Sequence Misuse",
         _ => verdict.ToString(),
     };
+
+    /// <summary>An error as one line: a Sequence Misuse explains itself, anything else is prefixed by its type.</summary>
+    public static string ErrorText(RuntimeErrorInfo error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Type == SequenceMisuseType ? error.Message : $"{error.Type}: {error.Message}";
+    }
+
+    /// <summary>The error type the judge gives a Sequence Misuse (spec §12.5).</summary>
+    public const string SequenceMisuseType = "SequenceMisuse";
 
     public static Color VerdictColor(CaseVerdict verdict) => verdict switch
     {
@@ -207,8 +218,13 @@ public static class Display
         try
         {
             using var document = JsonDocument.Parse(inputJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return inputJson;
+            }
+
             return string.Join(", ", document.RootElement.EnumerateArray().Select((value, i) =>
-                $"{(i < signature.Parameters.Count ? signature.Parameters[i].Name : $"arg{i}")} = {value.GetRawText()}"));
+                $"{(i < signature.Parameters.Count ? signature.Parameters[i].Name : $"arg{i}")} = {SequenceInputs.DescribeArgument(signature, i, value)}"));
         }
         catch (JsonException)
         {
@@ -222,6 +238,11 @@ public static class Display
         try
         {
             using var document = JsonDocument.Parse(inputJson ?? "[]");
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return Enumerable.Repeat("", count).ToList();
+            }
+
             var values = document.RootElement.EnumerateArray().Select(v => v.GetRawText()).ToList();
             return values.Count == count ? values : Enumerable.Repeat("", count).ToList();
         }
