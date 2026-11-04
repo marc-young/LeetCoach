@@ -253,6 +253,7 @@ Task<RunResult> RunAsync(Problem problem, string userCode, IReadOnlyList<TestCas
    - Pass Test Cases on stdin and read results from stdout as JSON lines.
    - Cap memory with the runtime config's `System.GC.HeapHardLimit` (default 256 MB). On Windows a job object also forbids starting other processes, caps the process at 1 GB and kills it with the job.
    - Enforce each case's `TimeLimitMs` inside the harness, and also apply a wall-clock limit to the whole process, then kill the process tree if it is exceeded.
+   - Run every solution under the **Turkish (`tr-TR`) culture**, with cultural data on, whatever the machine's culture. Culture-sensitive casing, sorting and number formatting then fail visibly instead of passing by accident (ADR 0009).
 3. **Stack overflows** take down the child process. Report them as a runtime error on the case that was running.
 4. Per ADR 0006, this is **not a security boundary**. Hosting needs a container-based `ICodeRunner` first.
 
@@ -406,6 +407,13 @@ These came up while adding the choice of difficulties the plan offers (§5.6). T
 5. **Items hand over a contested Problem.** Fewer difficulties make it likelier that a Problem linked to two Patterns is the only one one of them can use; choosing in plan order would leave that item empty, so the other item takes its next choice instead.
 6. **Stored as flags in one integer column.** A stored value outside the known levels keeps the levels it does name, and one naming none means every difficulty, so a hand-edited database can't empty the plan or crash it. Settings saved before this existed practise every difficulty.
 7. **Settings show what a choice leaves out**: the Problem count at each difficulty, and which Patterns would have nothing to offer.
+
+### Decisions made while fixing the judge's culture
+
+These came up when the judge was found to hide culture bugs (ADR 0009). They are listed here for the author to confirm.
+
+1. **One fixed culture, not the user's own.** Verdicts must not depend on Windows settings, so every run uses `tr-TR`, chosen because it breaks upper-casing, default string sorting and decimal formatting at once.
+2. **Not several cultures per run.** Running every case under two or more cultures would catch more, but it would multiply run time, and the judge serialises runs so their timings mean something (§7.2).
 
 ## 12. Planned for v2
 

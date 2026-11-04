@@ -338,7 +338,7 @@ public sealed class SequenceCheckTests : IDisposable
             public class Solution
             {
                 public IEnumerable<string> Solve(IEnumerable<Order> orders, IEnumerable<string> vip) =>
-                    orders.Where(o => vip.Contains(o.Customer)).Select(o => o.Customer + ":" + o.Total);
+                    orders.Where(o => vip.Contains(o.Customer)).Select(o => o.Customer + ":" + o.Total.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
             """;
 

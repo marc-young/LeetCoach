@@ -101,6 +101,9 @@ internal sealed partial class RunDirectory : IDisposable
     {
         var version = Environment.Version;
         var heapLimit = (long)memoryLimitMb * 1024 * 1024;
+
+        // Cultural data stays on so culture-sensitive code behaves as it would on a real machine; invariant mode
+        // made every comparison ordinal and hid those bugs. The harness then picks the culture itself (ADR 0009).
         return string.Create(CultureInfo.InvariantCulture, $$"""
             {
               "runtimeOptions": {
@@ -110,7 +113,7 @@ internal sealed partial class RunDirectory : IDisposable
                   "System.GC.HeapHardLimit": {{heapLimit}},
                   "System.GC.Concurrent": false,
                   "System.GC.Server": false,
-                  "System.Globalization.Invariant": true
+                  "System.Globalization.Invariant": false
                 }
               }
             }

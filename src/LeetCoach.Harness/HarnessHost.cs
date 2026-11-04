@@ -23,6 +23,13 @@ public static class HarnessHost
     private const int MaxOutputBytes = 8 * 1024 * 1024;
     private const int SolutionStackBytes = 256 * 1024 * 1024;
 
+    /// <summary>
+    /// The culture every solution runs under, whatever the machine's own (ADR 0009). Turkish exposes the common
+    /// culture bugs: <c>"i".ToUpper()</c> is <c>"İ"</c>, the default string sort isn't ordinal, and the decimal
+    /// separator is a comma. The harness's own reading and writing of values passes the invariant culture explicitly.
+    /// </summary>
+    public const string JudgeCultureName = "tr-TR";
+
     private static readonly Lock Gate = new();
     private static StreamWriter? _channel;
     private static string _nonce = "";
@@ -48,6 +55,14 @@ public static class HarnessHost
         }
 
         _nonce = job.Nonce;
+
+        // Set before any case thread starts: new threads take the default culture, the current thread doesn't.
+        var judgeCulture = CultureInfo.GetCultureInfo(JudgeCultureName);
+        CultureInfo.DefaultThreadCurrentCulture = judgeCulture;
+        CultureInfo.DefaultThreadCurrentUICulture = judgeCulture;
+        CultureInfo.CurrentCulture = judgeCulture;
+        CultureInfo.CurrentUICulture = judgeCulture;
+
         var capture = new BoundedTextWriter(ConsoleLimitChars);
         Console.SetOut(capture);
         Console.SetError(capture);
