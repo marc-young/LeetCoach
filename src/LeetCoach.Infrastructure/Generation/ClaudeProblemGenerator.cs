@@ -121,9 +121,10 @@ internal sealed partial class ClaudeProblemGenerator : IProblemGenerator, IDispo
             LogApiFailure(ex, model);
             return GeneratorReply.Failed($"The request to Anthropic failed: {ex.Message}");
         }
-        catch (Exception ex) when (ex is AnthropicIOException or HttpRequestException or TimeoutException or OperationCanceledException)
+        catch (Exception ex) when (ex is AnthropicIOException or HttpRequestException or IOException or TimeoutException or OperationCanceledException)
         {
-            // OperationCanceledException without our token cancelled is the HTTP client's own timeout.
+            // OperationCanceledException without our token cancelled is the HTTP client's own timeout. A connection
+            // that drops while the reply streams in surfaces from the body as an HttpIOException, an IOException.
             LogApiFailure(ex, model);
             return GeneratorReply.Failed("Couldn't reach Anthropic's API (network error or timeout). Check the connection and try again.");
         }
