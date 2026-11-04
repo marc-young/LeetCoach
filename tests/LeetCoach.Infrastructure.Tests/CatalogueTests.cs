@@ -123,16 +123,21 @@ public sealed class CatalogueTests
     }
 
     [Fact]
-    public void The_catalogue_has_two_linq_problems_for_each_of_its_ten_patterns()
+    public void The_catalogue_has_ten_linq_problems_of_each_difficulty_for_each_of_its_ten_patterns()
     {
         using var stream = File.OpenRead(Repo.CataloguePath);
         var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
         var linqPatterns = file.Patterns.Where(p => p.ProblemSet == "linq").Select(p => p.Slug).ToList();
+
+        // A Problem counts for the Pattern it was written for: its first.
         var linqProblems = file.Problems.Where(p => linqPatterns.Contains(p.Patterns[0])).ToList();
 
         Assert.Equal(10, linqPatterns.Count);
         Assert.All(linqPatterns, pattern =>
-            Assert.Equal([Difficulty.Easy, Difficulty.Medium], linqProblems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).Order()));
+        {
+            var difficulties = linqProblems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).ToList();
+            Assert.All(Enum.GetValues<Difficulty>(), d => Assert.Equal(10, difficulties.Count(x => x == d)));
+        });
     }
 
     [Theory]
@@ -162,7 +167,18 @@ public sealed class CatalogueTests
 
         Assert.Equal(RunStatus.CompileError, result.Status);
         var lines = problem.PlainSolution!.Split('\n');
-        Assert.Contains(result.Diagnostics, d => d.Id == "LC0101");
+        if (problem.AnswerRules.HasFlag(LeetCoach.Core.Problems.AnswerRules.NoLoops))
+        {
+            Assert.Contains(result.Diagnostics, d => d.Id == "LC0101");
+        }
+        else
+        {
+            // Only an iterator may go without NoLoops: Deferred execution teaches building laziness by hand with
+            // `yield return`, which needs a loop. Its Plain Solution then breaks a syntax rule instead (spec §12.3).
+            Assert.Contains("yield return", problem.ReferenceSolution, StringComparison.Ordinal);
+            Assert.NotEmpty(result.Diagnostics);
+        }
+
         Assert.All(result.Diagnostics, d =>
         {
             Assert.True(AnswerRuleCatalog.IsAnswerRuleDiagnostic(d.Id), $"{slug}: {d.Id} {d.Message}");
