@@ -157,6 +157,20 @@ public sealed class ClaudeProblemGeneratorTests
     }
 
     [Fact]
+    public async Task A_reply_cut_off_mid_stream_becomes_a_message()
+    {
+        // A connection that drops part-way through the streamed reply surfaces from the response body as an
+        // HttpIOException, which is an IOException rather than an HttpRequestException.
+        var body = Stream(DraftJsonText(), "end_turn");
+        using var generator = Generator(new FakeAnthropic { Body = body, CutOffAfter = Encoding.UTF8.GetByteCount(body) / 2 });
+
+        var reply = await generator.GenerateAsync(Request, [], Token);
+
+        Assert.False(reply.CanRepair);
+        Assert.Contains("Couldn't reach", reply.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Cancelling_stops_the_request()
     {
         using var cancelled = new CancellationTokenSource();
@@ -373,6 +387,9 @@ public sealed class ClaudeProblemGeneratorTests
 
         public Exception? Throw { get; init; }
 
+        /// <summary>When set, the response body breaks off after this many bytes, as a dropped connection does.</summary>
+        public int? CutOffAfter { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -386,7 +403,68 @@ public sealed class ClaudeProblemGeneratorTests
                 throw Throw;
             }
 
+            if (CutOffAfter is { } cutOff)
+            {
+                var content = new StreamContent(new CutOffStream(Encoding.UTF8.GetBytes(Body), cutOff));
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(ContentType) { CharSet = "utf-8" };
+                return new HttpResponseMessage(Status) { Content = content };
+            }
+
             return new HttpResponseMessage(Status) { Content = new StringContent(Body, Encoding.UTF8, ContentType) };
         }
+    }
+
+    /// <summary>Reads like a response body until <paramref name="cutOff"/> bytes, then fails as HttpClient does when the connection drops.</summary>
+    private sealed class CutOffStream(byte[] bytes, int cutOff) : Stream
+    {
+        private int _position;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= cutOff)
+            {
+                throw new HttpIOException(HttpRequestError.ResponseEnded, "The response ended prematurely. (ResponseEnded)");
+            }
+
+            var read = Math.Min(count, Math.Min(cutOff, bytes.Length) - _position);
+            Array.Copy(bytes, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromResult(Read(buffer, offset, count));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var chunk = new byte[buffer.Length];
+            var read = Read(chunk, 0, chunk.Length);
+            chunk.AsSpan(0, read).CopyTo(buffer.Span);
+            return ValueTask.FromResult(read);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
