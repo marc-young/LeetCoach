@@ -13,6 +13,15 @@ Using culture-safe APIs on purpose (`StringComparer.Ordinal`, `ToUpperInvariant`
 ## Consequences
 
 - A culture bug is caught only when a Test Case exercises it, for example an `i` in a word that gets upper-cased, or mixed-case strings that get sorted. Problems whose statements specify ordinal order or invariant casing should include such a case.
+- `CatalogueCultureTests` enforces this for the LINQ Catalogue. A LINQ Problem's Reference and Plain Solutions must make no culture-sensitive call. Every culture-naive variant of its Reference Solution must also fail a Test Case. The variants include `ToUpperInvariant` → `ToUpper`, `OrdinalIgnoreCase` → `CurrentCultureIgnoreCase`, an ordering without its `StringComparer.Ordinal`, and `InvariantCulture` → `CurrentCulture`. The test lists, with reasons, the few variants that no allowed input can expose. Under tr-TR these inputs expose a culture-naive variant:
+
+  | Culture-naive code | Input that exposes it |
+  | --- | --- |
+  | Casing (`ToUpper`, `ToLower`) | an `i` or `I` |
+  | Case-insensitive matching | an `I`/`i` pair |
+  | Sorting | mixed case: culture order puts `"apple"` before `"Banana"`, ordinal order doesn't |
+  | Case-sensitive `StartsWith`/`EndsWith` | only an ignorable character such as a soft hyphen (U+00AD) |
+  | Integer parsing | nothing: tr-TR reads integers like the invariant culture |
 - The failing case shows only expected vs actual (e.g. `PİNK` vs `PINK`). The culture is named in this ADR and in spec §7.2, not yet in the feedback itself.
 - Loading ICU adds a small, constant start-up cost per run. It doesn't affect per-case timings or Time Limits.
 - A Problem that genuinely wanted culture-aware behaviour would now be judged in Turkish. None does. Such a Problem would need its own culture setting.

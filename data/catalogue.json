@@ -40286,7 +40286,8 @@
         { "input": [ [ "a-1", "A-1" ], "A" ], "expected": "A-1", "hidden": true },
         { "input": [ [ "X-1", "X-12" ], "X-1" ], "expected": "ambiguous", "hidden": true },
         { "input": [ [ "X-1", "X-12" ], "X-12" ], "expected": "X-12", "hidden": true },
-        { "input": [ [ "Q-9", "R-9", "Q-9", "S-9" ], "Q-9" ], "expected": "Q-9", "hidden": true }
+        { "input": [ [ "Q-9", "R-9", "Q-9", "S-9" ], "Q-9" ], "expected": "Q-9", "hidden": true },
+        { "input": [ [ "­B7", "B7" ], "B" ], "expected": "B7", "hidden": true }
       ]
     },
     {
@@ -40357,7 +40358,8 @@
         { "input": [ [ "Fay", "Gus", "Fay" ], [ "gus" ] ], "expected": [ "Fay" ], "hidden": true },
         { "input": [ [ "Hal" ], [ "Ivy" ] ], "expected": [ "Hal" ], "hidden": true },
         { "input": [ [ "jo", "Jo", "JO" ], [ "Kim" ] ], "expected": [ "jo" ], "hidden": true },
-        { "input": [ [ "Lu", "Mo", "Ned", "Lu" ], [ "Ned", "Mo" ] ], "expected": [ "Lu" ], "hidden": true }
+        { "input": [ [ "Lu", "Mo", "Ned", "Lu" ], [ "Ned", "Mo" ] ], "expected": [ "Lu" ], "hidden": true },
+        { "input": [ [ "Ivy" ], [ "ivy" ] ], "expected": [], "hidden": true }
       ]
     },
     {
@@ -40992,7 +40994,8 @@
         { "input": [ [ "b", "B", "c" ] ], "expected": { "B": 2, "C": 1 }, "hidden": true },
         { "input": [ [ "Dune", "Dune" ] ], "expected": { "D": 2 }, "hidden": true },
         { "input": [ [ "x" ] ], "expected": { "X": 1 }, "hidden": true },
-        { "input": [ [ "Moby", "map", "Emma", "_under" ] ], "expected": { "M": 2, "E": 1, "#": 1 }, "hidden": true }
+        { "input": [ [ "Moby", "map", "Emma", "_under" ] ], "expected": { "M": 2, "E": 1, "#": 1 }, "hidden": true },
+        { "input": [ [ "iliad", "Ivanhoe" ] ], "expected": { "I": 2 }, "hidden": true }
       ]
     },
     {
@@ -41006,9 +41009,9 @@
         "- `Department`: its name;",
         "- `Headcount`: how many employees it has;",
         "- `Payroll`: the total of their salaries;",
-        "- `TopEarner`: the name of its best-paid employee. If several share the highest salary, the one whose name comes first alphabetically.",
+        "- `TopEarner`: the name of its best-paid employee. If several share the highest salary, the one whose name comes first in ordinal order.",
         "",
-        "List the departments from the largest payroll to the smallest; departments with equal payrolls go alphabetically by name. Department names are matched exactly, so `Sales` and `sales` are different departments.",
+        "List the departments from the largest payroll to the smallest; departments with equal payrolls go in ordinal order of their names. Names are compared ordinally and case-sensitively, so `Sales` and `sales` are different departments and `Zed` comes before `amy`.",
         "",
         "The staff list comes from the HR system's export, which can be enumerated only once.",
         "",
@@ -41033,16 +41036,17 @@
       "referenceSolution": [
         "public class Solution",
         "{",
+        "    // A query's orderby can't take a comparer, so the ordinal sort of the names is done in method syntax.",
         "    public IEnumerable<DepartmentSummary> Summarise(IEnumerable<Employee> staff) =>",
-        "        from employee in staff",
-        "        group employee by employee.Department into department",
-        "        let payroll = department.Sum(e => e.Salary)",
-        "        orderby payroll descending, department.Key",
-        "        select new DepartmentSummary(",
-        "            department.Key,",
-        "            department.Count(),",
-        "            payroll,",
-        "            department.OrderByDescending(e => e.Salary).ThenBy(e => e.Name).First().Name);",
+        "        (from employee in staff",
+        "         group employee by employee.Department into department",
+        "         select new DepartmentSummary(",
+        "             department.Key,",
+        "             department.Count(),",
+        "             department.Sum(e => e.Salary),",
+        "             department.OrderByDescending(e => e.Salary).ThenBy(e => e.Name, StringComparer.Ordinal).First().Name))",
+        "        .OrderByDescending(summary => summary.Payroll)",
+        "        .ThenBy(summary => summary.Department, StringComparer.Ordinal);",
         "}"
       ],
       "answerRules": [ "NoLoops", "QuerySyntax" ],
@@ -41071,7 +41075,7 @@
         "            foreach (var employee in members)",
         "            {",
         "                payroll += employee.Salary;",
-        "                if (employee.Salary > top.Salary || (employee.Salary == top.Salary && Comparer<string>.Default.Compare(employee.Name, top.Name) < 0))",
+        "                if (employee.Salary > top.Salary || (employee.Salary == top.Salary && string.CompareOrdinal(employee.Name, top.Name) < 0))",
         "                {",
         "                    top = employee;",
         "                }",
@@ -41080,7 +41084,7 @@
         "            lines.Add(new DepartmentSummary(name, members.Count, payroll, top.Name));",
         "        }",
         "",
-        "        lines.Sort((a, b) => a.Payroll != b.Payroll ? b.Payroll.CompareTo(a.Payroll) : Comparer<string>.Default.Compare(a.Department, b.Department));",
+        "        lines.Sort((a, b) => a.Payroll != b.Payroll ? b.Payroll.CompareTo(a.Payroll) : string.CompareOrdinal(a.Department, b.Department));",
         "        return lines;",
         "    }",
         "}"
@@ -41088,8 +41092,8 @@
       "timeLimitMs": 2000,
       "hints": [
         "Every line of the answer is about one department, so the employees need to be gathered by department before anything is added up.",
-        "Gather the staff by department, then build one summary from each group: its size, its total, and its best-paid member (sort the group by salary, then name). Finally sort the summaries by payroll, largest first, then by name.",
-        "In query syntax: `from e in staff group e by e.Department into d let payroll = d.Sum(x => x.Salary) orderby payroll descending, d.Key select new DepartmentSummary(…)`."
+        "Gather the staff by department, then build one summary from each group: its size, its total, and its best-paid member (sort the group by salary, then by name in ordinal order). Finally sort the summaries by payroll, largest first, then by name in ordinal order.",
+        "In query syntax: `from e in staff group e by e.Department into d select new DepartmentSummary(…)`. A query's `orderby` can't take a comparer, so sort the summaries afterwards with `.OrderByDescending(s => s.Payroll).ThenBy(s => s.Department, StringComparer.Ordinal)`."
       ],
       "testCases": [
         {
@@ -41200,6 +41204,20 @@
             { "department": "B", "headcount": 1, "payroll": 3, "topEarner": "Ana" },
             { "department": "C", "headcount": 1, "payroll": 2, "topEarner": "Ana" },
             { "department": "A", "headcount": 1, "payroll": 1, "topEarner": "Ana" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "ana", "department": "art", "salary": 100 },
+              { "name": "Bob", "department": "art", "salary": 100 },
+              { "name": "Cy", "department": "Ops", "salary": 200 }
+            ]
+          ],
+          "expected": [
+            { "department": "Ops", "headcount": 1, "payroll": 200, "topEarner": "Cy" },
+            { "department": "art", "headcount": 2, "payroll": 200, "topEarner": "Bob" }
           ],
           "hidden": true
         }
@@ -41885,6 +41903,13 @@
             { "items": [ "ab1", "AB2", "aB1", "ab2" ], "maxRead": 3, "maxPasses": 1 }
           ],
           "expected": "aB1",
+          "hidden": true
+        },
+        {
+          "input": [
+            { "items": [ "Ki9", "KI9" ], "maxPasses": 1 }
+          ],
+          "expected": "KI9",
           "hidden": true
         }
       ]
@@ -44285,7 +44310,17 @@
           "expected": [ "only" ],
           "hidden": true
         },
-        { "input": [ [], [] ], "expected": [], "hidden": true }
+        { "input": [ [], [] ], "expected": [], "hidden": true },
+        {
+          "input": [
+            [ "ISBN 978-0-13" ],
+            [
+              { "isbn": "isbn 978-0-13", "reviewer": "Ann" }
+            ]
+          ],
+          "expected": [],
+          "hidden": true
+        }
       ]
     },
     {
@@ -50812,7 +50847,8 @@
           ],
           "expected": { "C": [ "Cal", "Cy" ], "D": [ "Di" ] },
           "hidden": true
-        }
+        },
+        { "input": [ [ "ida", "Ivo" ] ], "expected": { "I": [ "Ivo", "ida" ] }, "hidden": true }
       ]
     },
     {
@@ -51637,6 +51673,19 @@
             1
           ],
           "expected": [ [ "s" ], [ "r" ], [ "p" ] ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "Case ia", "title": "Amber" },
+              { "code": "Case Iz", "title": "Bronze" }
+            ],
+            "",
+            "Z",
+            5
+          ],
+          "expected": [ [ "Amber", "Bronze" ] ],
           "hidden": true
         }
       ]
@@ -54214,7 +54263,9 @@
         },
         { "input": [ [ [ "Q" ], [ "mango", "Q" ], [ "MANGO" ] ], 2 ], "expected": [ "Q", "mango" ], "hidden": true },
         { "input": [ [ [ "a " ], [ "a" ] ], 2 ], "expected": [], "hidden": true },
-        { "input": [ [ [ "Ann", "ANN" ], [ "Bob" ] ], 2 ], "expected": [], "hidden": true }
+        { "input": [ [ [ "Ann", "ANN" ], [ "Bob" ] ], 2 ], "expected": [], "hidden": true },
+        { "input": [ [ [ "Iris", "IRIS" ] ], 2 ], "expected": [], "hidden": true },
+        { "input": [ [ [ "Iris" ], [ "IRIS" ] ], 2 ], "expected": [ "Iris" ], "hidden": true }
       ]
     },
     {
@@ -55960,6 +56011,18 @@
           ],
           "expected": [ "H-1-A" ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": "a-1-B", "totalKg": 10, "rejectedKg": 5 },
+              { "id": "Z-2-B", "totalKg": 10, "rejectedKg": 5 }
+            ],
+            0,
+            5
+          ],
+          "expected": [ "Z-2-B", "a-1-B" ],
+          "hidden": true
         }
       ]
     },
@@ -56496,6 +56559,52 @@
             5
           ],
           "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "ann", "rating": 1500, "modes": [ "duo" ] },
+              { "name": "Bo", "rating": 1500, "modes": [ "duo" ] }
+            ],
+            [
+              { "winner": "ann", "loser": "Bo" }
+            ],
+            100
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Al", "rating": 1500, "modes": [ "duo", "Solo" ] },
+              { "name": "Bo", "rating": 1500, "modes": [ "Solo", "duo" ] }
+            ],
+            [],
+            0
+          ],
+          "expected": [
+            { "first": "Al", "second": "Bo", "mode": "Solo", "gap": 0 },
+            { "first": "Al", "second": "Bo", "mode": "duo", "gap": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Al", "rating": 1500, "modes": [ "duo" ] },
+              { "name": "bo", "rating": 1500, "modes": [ "duo" ] },
+              { "name": "Cy", "rating": 1500, "modes": [ "duo" ] }
+            ],
+            [],
+            0
+          ],
+          "expected": [
+            { "first": "Al", "second": "Cy", "mode": "duo", "gap": 0 },
+            { "first": "Al", "second": "bo", "mode": "duo", "gap": 0 },
+            { "first": "Cy", "second": "bo", "mode": "duo", "gap": 0 }
+          ],
           "hidden": true
         }
       ]
@@ -60445,6 +60554,19 @@
             { "film": "X", "seats": 1, "guests": [ "Eve" ] }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "film": "alien", "customer": "Al", "seats": 2, "cancelled": false },
+              { "film": "Dune", "customer": "Bo", "seats": 2, "cancelled": false }
+            ]
+          ],
+          "expected": [
+            { "film": "Dune", "seats": 2, "guests": [ "Bo" ] },
+            { "film": "alien", "seats": 2, "guests": [ "Al" ] }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -62041,6 +62163,18 @@
           ],
           "expected": { "added": [], "removed": [], "changed": [ "M1" ] },
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "i9", "gardener": "Ann", "area": 10 }
+            ],
+            [
+              { "code": "I9", "gardener": "Ann", "area": 10 }
+            ]
+          ],
+          "expected": { "added": [], "removed": [], "changed": [] },
+          "hidden": true
         }
       ]
     },
@@ -63415,6 +63549,18 @@
           ],
           "expected": [
             { "name": " Sun", "count": 2, "peak": 2, "latest": 2 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "channel": "wind", "tick": 1, "reading": 5 },
+              { "channel": "WIND", "tick": 2, "reading": 6 }
+            ]
+          ],
+          "expected": [
+            { "name": "wind", "count": 2, "peak": 6, "latest": 6 }
           ],
           "hidden": true
         }
@@ -66056,7 +66202,9 @@
         { "input": [ [ [ "a", "b" ], [ "b", "a" ] ], [ "A", "B" ] ], "expected": [], "hidden": true },
         { "input": [ [ [], [ "a" ] ], [] ], "expected": [], "hidden": true },
         { "input": [ [ [ "Ab", "aB", "cd" ], [ "AB", "CD" ] ], [] ], "expected": [ "Ab", "cd" ], "hidden": true },
-        { "input": [ [ [ "m", "n" ], [ "n", "m" ] ], [ "z", "z" ] ], "expected": [ "m", "n" ], "hidden": true }
+        { "input": [ [ [ "m", "n" ], [ "n", "m" ] ], [ "z", "z" ] ], "expected": [ "m", "n" ], "hidden": true },
+        { "input": [ [ [ "kiwi-1" ] ], [ "KIWI-1" ] ], "expected": [], "hidden": true },
+        { "input": [ [ [ "kiwi-1" ], [ "KIWI-1" ] ], [] ], "expected": [ "kiwi-1" ], "hidden": true }
       ]
     },
     {
@@ -68746,6 +68894,20 @@
           "expected": [
             { "id": "U1", "email": "c@d.e", "exhibit": "Ex", "day": 7 },
             { "id": "U3", "email": "c@d.e", "exhibit": "ex", "day": 7 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": "T1", "email": "kim@x.org", "exhibit": "Iron Age", "day": 2 }
+            ],
+            [
+              { "id": "T2", "email": "KIM@X.ORG", "exhibit": "Iron Age", "day": 2 }
+            ]
+          ],
+          "expected": [
+            { "id": "T1", "email": "kim@x.org", "exhibit": "Iron Age", "day": 2 }
           ],
           "hidden": true
         }
@@ -72408,6 +72570,22 @@
           ],
           "expected": [],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "room": "lab", "day": 1, "subject": "Chem", "start": 540, "end": 600 },
+              { "room": "lab", "day": 1, "subject": "Bio", "start": 660, "end": 720 },
+              { "room": "R2", "day": 1, "subject": "Maths", "start": 540, "end": 600 },
+              { "room": "R2", "day": 1, "subject": "Art", "start": 630, "end": 690 }
+            ],
+            0
+          ],
+          "expected": [
+            { "room": "R2", "day": 1, "before": "Maths", "after": "Art", "minutes": 30 },
+            { "room": "lab", "day": 1, "before": "Chem", "after": "Bio", "minutes": 60 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -72860,7 +73038,8 @@
           "expected": [ "cape", "cape", "cove" ],
           "hidden": true
         },
-        { "input": [ [ null, null ] ], "expected": [], "hidden": true }
+        { "input": [ [ null, null ] ], "expected": [], "hidden": true },
+        { "input": [ [ "­wx-lake_RAW", "wx-hill_RAW­", "WX-HILL_RAW" ] ], "expected": [ "hill" ], "hidden": true }
       ]
     },
     {
@@ -73766,6 +73945,30 @@
             [ "B" ]
           ],
           "expected": [ "A", "C" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "home": "Inter", "away": "Lyon" }
+            ],
+            [],
+            [ "inter" ]
+          ],
+          "expected": [ "Lyon" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "home": "Lyon", "away": "Nice" }
+            ],
+            [
+              { "home": "Ly­on", "away": "Nice" }
+            ],
+            []
+          ],
+          "expected": [ "Lyon", "Nice", "Ly­on" ],
           "hidden": true
         }
       ]
@@ -75913,7 +76116,8 @@
           ],
           "expected": "Dune",
           "hidden": true
-        }
+        },
+        { "input": [ [ "Iris at her best", "inspired" ], "I" ], "expected": "Iris at her best", "hidden": true }
       ]
     },
     {
@@ -76147,6 +76351,38 @@
             0
           ],
           "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "apex", "region": "N", "km": 5 },
+              { "name": "Bluff", "region": "S", "km": 5 },
+              { "name": "Cove", "region": "E", "km": 5 }
+            ],
+            10
+          ],
+          "expected": [
+            { "first": "Bluff", "second": "Cove", "totalKm": 10 },
+            { "first": "apex", "second": "Bluff", "totalKm": 10 },
+            { "first": "apex", "second": "Cove", "totalKm": 10 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Apex", "region": "N", "km": 5 },
+              { "name": "bay", "region": "S", "km": 5 },
+              { "name": "Cove", "region": "E", "km": 5 }
+            ],
+            10
+          ],
+          "expected": [
+            { "first": "Apex", "second": "Cove", "totalKm": 10 },
+            { "first": "Apex", "second": "bay", "totalKm": 10 },
+            { "first": "bay", "second": "Cove", "totalKm": 10 }
+          ],
           "hidden": true
         }
       ]
@@ -76847,6 +77083,19 @@
             { "stall": "Tart Tent", "item": "tart", "amount": 3.75 }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "stall": "Jam Jar", "item": "Fig Jam", "method": "DEBIT", "amount": 3 }
+            ],
+            "debit",
+            []
+          ],
+          "expected": [
+            { "stall": "Jam Jar", "item": "fig jam", "amount": 3 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -77096,7 +77345,8 @@
           "expected": false,
           "hidden": true
         },
-        { "input": [ [ "Goat Cheese" ], [ "GoatCheese" ] ], "expected": false, "hidden": true }
+        { "input": [ [ "Goat Cheese" ], [ "GoatCheese" ] ], "expected": false, "hidden": true },
+        { "input": [ [ "Iris Honey" ], [ "IRIS HONEY" ] ], "expected": true, "hidden": true }
       ]
     },
     {
@@ -79065,7 +79315,8 @@
           "expected": [ "Ivy", null ],
           "hidden": true
         },
-        { "input": [ [ "", null, "" ], [ "" ] ], "expected": [ null ], "hidden": true }
+        { "input": [ [ "", null, "" ], [ "" ] ], "expected": [ null ], "hidden": true },
+        { "input": [ [ "Iris", "iris" ], [] ], "expected": [ "Iris" ], "hidden": true }
       ]
     },
     {
@@ -81318,6 +81569,18 @@
           ],
           "expected": [ "T1", "T3" ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "tray": "t1", "species": "Basil", "heightCm": 10, "ready": true },
+              { "tray": "T2", "species": "Basil", "heightCm": 10, "ready": true }
+            ],
+            1,
+            5
+          ],
+          "expected": [ "T2", "t1" ],
+          "hidden": true
         }
       ]
     },
@@ -81664,6 +81927,23 @@
             { "white": "A", "black": "B", "result": "1-0" },
             { "white": "C", "black": "D", "result": "0-1" },
             { "white": "G", "black": "H", "result": "0-1" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            {
+              "items": [
+                { "white": "Iris", "black": "Bo", "result": "1-0" },
+                { "white": "bo", "black": "iris", "result": "0-1" }
+              ],
+              "maxPasses": 1,
+              "deferred": true
+            },
+            { "items": [], "maxPasses": 1, "deferred": true }
+          ],
+          "expected": [
+            { "white": "Iris", "black": "Bo", "result": "1-0" }
           ],
           "hidden": true
         }
@@ -82542,6 +82822,29 @@
           ],
           "expected": [
             { "code": "Z", "street": "A", "pickups": 1, "heaviestKg": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "tag": "bin-1", "street": "Mill Lane" },
+              { "tag": "Lid-2", "street": "elm Road" },
+              { "tag": " lid-2", "street": "Oak Road" },
+              { "tag": "AB", "street": "Pier" },
+              { "tag": "a_1", "street": "Pier" }
+            ],
+            [
+              { "binTag": "BIN-1", "kg": 5 },
+              { "binTag": "lid-2", "kg": 7 }
+            ]
+          ],
+          "expected": [
+            { "code": "AB", "street": "Pier", "pickups": 0, "heaviestKg": null },
+            { "code": "A_1", "street": "Pier", "pickups": 0, "heaviestKg": null },
+            { "code": "BIN-1", "street": "Mill Lane", "pickups": 1, "heaviestKg": 5 },
+            { "code": "LID-2", "street": "Oak Road", "pickups": 1, "heaviestKg": 7 },
+            { "code": "LID-2", "street": "elm Road", "pickups": 1, "heaviestKg": 7 }
           ],
           "hidden": true
         }
@@ -83452,6 +83755,17 @@
             2
           ],
           "expected": [ "Go by c to go by b", "Go Deep by a to Go Deep by a" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "title": "ia", "speaker": "Bo" },
+              { "title": "Iz", "speaker": "Al" }
+            ],
+            1
+          ],
+          "expected": [ "ia by Bo to ia by Bo", "Iz by Al to Iz by Al" ],
           "hidden": true
         }
       ]
@@ -85783,7 +86097,8 @@
           "input": [ [ "N5", "n5", "M4" ], [ "m4", "L3", "l3", "N5" ], [ "X0" ] ],
           "expected": [ "N5", "M4", "L3" ],
           "hidden": true
-        }
+        },
+        { "input": [ [ "Ki7" ], [], [ "KI7" ] ], "expected": [], "hidden": true }
       ]
     },
     {
@@ -91842,6 +92157,46 @@
             { "code": "u1", "customer": "Tia", "loaves": 7 }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "KI1", "customer": "Ann", "loaves": 1 }
+            ],
+            [
+              { "code": "ki1", "customer": "Ann", "loaves": 1 }
+            ]
+          ],
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "code": "R1", "customer": "Ann", "loaves": 1 },
+              { "code": "R­1", "customer": "Bo", "loaves": 2 }
+            ],
+            []
+          ],
+          "expected": [
+            { "code": "R1", "customer": "Ann", "loaves": 1 },
+            { "code": "R­1", "customer": "Bo", "loaves": 2 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [],
+            [
+              { "code": "R1", "customer": "Ann", "loaves": 1 },
+              { "code": "R­1", "customer": "Bo", "loaves": 2 }
+            ]
+          ],
+          "expected": [
+            { "code": "R1", "customer": "Ann", "loaves": 1 },
+            { "code": "R­1", "customer": "Bo", "loaves": 2 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -93345,6 +93700,20 @@
             { "zone": "B", "names": [ "R3" ] }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "name": "Al", "zone": "a", "priority": 1, "checkInMinute": 10 },
+              { "name": "Al", "zone": "B", "priority": 1, "checkInMinute": 10 }
+            ],
+            1
+          ],
+          "expected": [
+            { "zone": "B", "names": [ "Al" ] },
+            { "zone": "a", "names": [ "Al" ] }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -93824,6 +94193,19 @@
             { "vet": "Lee", "patients": 1, "billed": 50 }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "id": 1, "patient": "Rex", "vet": "lee", "fee": 50, "cancelled": false },
+              { "id": 2, "patient": "Tom", "vet": "Ortiz", "fee": 50, "cancelled": false }
+            ]
+          ],
+          "expected": [
+            { "vet": "Ortiz", "patients": 1, "billed": 50 },
+            { "vet": "lee", "patients": 1, "billed": 50 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -94293,6 +94675,19 @@
             [ "A1", "B2" ]
           ],
           "expected": 2,
+          "hidden": true
+        },
+        {
+          "input": [
+            {
+              "items": [
+                { "seat": "I7", "accepted": true }
+              ],
+              "maxPasses": 1
+            },
+            [ "i7" ]
+          ],
+          "expected": 1,
           "hidden": true
         }
       ]
@@ -98156,6 +98551,19 @@
             { "stationId": "south-1", "hour": 8, "temperature": 9.5 }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "stationId": "kit-01", "hour": 6, "temperature": 3 },
+              { "stationId": "KIT-01", "hour": 7, "temperature": 4 }
+            ],
+            []
+          ],
+          "expected": [
+            { "stationId": "kit-01", "hour": 6, "temperature": 3 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -99770,6 +100178,37 @@
           ],
           "expected": [ "Solo/One/Only/Me" ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              {
+                "name": "east",
+                "sections": [
+                  {
+                    "name": "Art",
+                    "titles": [
+                      { "name": "dune", "holds": [ "Al" ] },
+                      { "name": "Emma", "holds": [ "Bo" ] }
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "West",
+                "sections": [
+                  {
+                    "name": "Art",
+                    "titles": [
+                      { "name": "Odes", "holds": [ "Cy" ] }
+                    ]
+                  }
+                ]
+              }
+            ]
+          ],
+          "expected": [ "West/Art/Odes/Cy", "east/Art/Emma/Bo", "east/Art/dune/Al" ],
+          "hidden": true
         }
       ]
     },
@@ -100761,6 +101200,19 @@
             { "title": "Promo", "format": "Ebook", "orders": 1, "copies": 5, "revenue": 0 }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "orderId": 1, "title": "dune", "format": "Ebook", "copies": 1, "unitPrice": 5 },
+              { "orderId": 2, "title": "Emma", "format": "Ebook", "copies": 1, "unitPrice": 5 }
+            ]
+          ],
+          "expected": [
+            { "title": "Emma", "format": "Ebook", "orders": 1, "copies": 1, "revenue": 5 },
+            { "title": "dune", "format": "Ebook", "orders": 1, "copies": 1, "revenue": 5 }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -101002,6 +101454,18 @@
           ],
           "expected": [
             { "tag": "J2", "species": "Sage", "heightCm": 9 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "tag": "A1", "species": "Iris", "heightCm": 10 }
+            ],
+            [ "Iris", "IRIS" ]
+          ],
+          "expected": [
+            { "tag": "A1", "species": "Iris", "heightCm": 10 }
           ],
           "hidden": true
         }
@@ -103104,6 +103568,21 @@
             { "stall": "Solo", "day": 5, "total": 4.5, "topProduct": "Soap" }
           ],
           "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "stall": "Honey Hut", "day": 1 }
+            ],
+            [
+              { "stall": "Honey Hut", "day": 1, "product": "apples", "amount": 5 },
+              { "stall": "Honey Hut", "day": 1, "product": "Cider", "amount": 5 }
+            ]
+          ],
+          "expected": [
+            { "stall": "Honey Hut", "day": 1, "total": 10, "topProduct": "Cider" }
+          ],
+          "hidden": true
         }
       ]
     },
@@ -103431,6 +103910,17 @@
             [ "+Yoga", "&Spin", "&Spin", "-HIIT" ]
           ],
           "expected": [ "Ann", "bob" ],
+          "hidden": true
+        },
+        {
+          "input": [
+            [
+              { "class": "Yoga", "member": "Iris" },
+              { "class": "Spin", "member": "iris" }
+            ],
+            [ "+Yoga", "&Spin" ]
+          ],
+          "expected": [ "Iris" ],
           "hidden": true
         }
       ]
