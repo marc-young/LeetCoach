@@ -64,9 +64,19 @@ internal static class SqlQueryChecker
         }
 
         var first = statements[0];
+        if (first is ExecuteStatement && !IsExecKeyword(first, script))
+        {
+            // T-SQL reads a batch that starts with an unknown word as a call to a procedure of that name, so a typo such
+            // as SELEC parses: say what it most likely is rather than "not SELEC".
+            diagnostics.Add(At(first, script, $"{Keyword(first, script)} isn't a T-SQL keyword (SQL Server would call a procedure of that name). Did you mean SELECT?"));
+            return diagnostics;
+        }
+
         if (first is not SelectStatement select)
         {
+            // What follows a refused first statement is usually the query it was setting up; one marker says enough.
             diagnostics.Add(At(first, script, $"Only a query is allowed here, not {Keyword(first, script)}. Write a SELECT, optionally led by WITH."));
+            return diagnostics.Take(MaxDiagnostics).ToList();
         }
         else
         {
@@ -75,9 +85,18 @@ internal static class SqlQueryChecker
                 diagnostics.Add(At(select.Into, script, "SELECT … INTO creates a table. Return the rows instead: remove the INTO clause."));
             }
 
-            var assignments = new AssignmentFinder();
-            select.Accept(assignments);
-            diagnostics.AddRange(assignments.Found.Take(3).Select(a => At(a, script, "This assigns a variable. Return the value as a column instead.")));
+            if (select.QueryExpression?.ForClause is XmlForClause or JsonForClause)
+            {
+                var kind = select.QueryExpression.ForClause is XmlForClause ? "XML" : "JSON";
+                diagnostics.Add(At(select.QueryExpression.ForClause, script,
+                    $"FOR {kind} turns the result into one text value. Return the rows themselves: remove the FOR {kind} clause."));
+            }
+
+            var finder = new RefusedFragmentFinder();
+            select.Accept(finder);
+            diagnostics.AddRange(finder.Assignments.Take(3).Select(a => At(a, script, "This assigns a variable. Return the value as a column instead.")));
+            diagnostics.AddRange(finder.ExternalReads.Take(3).Select(r => At(r, script,
+                $"{Keyword(r, script)} reads data from outside the database. Use the Problem's tables.")));
         }
 
         diagnostics.AddRange(statements.Skip(1).Take(3).Select(s =>
@@ -86,11 +105,81 @@ internal static class SqlQueryChecker
         return diagnostics.Take(MaxDiagnostics).ToList();
     }
 
-    private sealed class AssignmentFinder : TSqlFragmentVisitor
+    /// <summary>
+    /// Parts of a SELECT that make it more than a query over the Problem's tables: assigning a variable, or reading files,
+    /// linked servers and other databases' rowsets through OPENROWSET and its relatives. ADR 0006 still holds (this is not
+    /// a sandbox), but an answer has no business reaching the user's files, and refusing it keeps the error plain.
+    /// </summary>
+    private sealed class RefusedFragmentFinder : TSqlFragmentVisitor
     {
-        public List<SelectSetVariable> Found { get; } = [];
+        public List<SelectSetVariable> Assignments { get; } = [];
 
-        public override void Visit(SelectSetVariable node) => Found.Add(node);
+        public List<TSqlFragment> ExternalReads { get; } = [];
+
+        public override void Visit(SelectSetVariable node) => Assignments.Add(node);
+
+        public override void Visit(OpenRowsetTableReference node) => ExternalReads.Add(node);
+
+        public override void Visit(BulkOpenRowset node) => ExternalReads.Add(node);
+
+        public override void Visit(InternalOpenRowset node) => ExternalReads.Add(node);
+
+        public override void Visit(OpenQueryTableReference node) => ExternalReads.Add(node);
+
+        public override void Visit(AdHocTableReference node) => ExternalReads.Add(node);
+
+        public override void Visit(OpenXmlTableReference node) => ExternalReads.Add(node);
+    }
+
+    private static bool IsExecKeyword(TSqlFragment statement, TSqlScript script) =>
+        Keyword(statement, script) is "EXEC" or "EXECUTE";
+
+    /// <summary>
+    /// The line of the first place a name from a SQL Server error message appears in the query. A runtime error carries the
+    /// line its statement starts on, which for a one-statement answer is always its first line; for an unknown or
+    /// ambiguous name the name itself says where the mistake is. Null when the name can't be found.
+    /// </summary>
+    public static int? LineOfName(string code, string name)
+    {
+        var parts = name.Split('.').Select(Unquote).Where(p => p.Length > 0).ToArray();
+        if (parts.Length == 0)
+        {
+            return null;
+        }
+
+        var parser = new TSql170Parser(initialQuotedIdentifiers: true);
+        IList<TSqlParserToken> tokens;
+        using (var reader = new StringReader(code))
+        {
+            tokens = parser.GetTokenStream(reader, out _);
+        }
+
+        var words = tokens.Where(t => t.TokenType is not (TSqlTokenType.WhiteSpace or TSqlTokenType.SingleLineComment or TSqlTokenType.MultilineComment)).ToList();
+        for (var i = 0; i + 2 * (parts.Length - 1) < words.Count; i++)
+        {
+            // A bare name (an ambiguous `id`) is the unqualified one, not the `c.id` that qualified it correctly.
+            var matches = parts.Length > 1 || i == 0 || words[i - 1].TokenType != TSqlTokenType.Dot;
+            for (var p = 0; p < parts.Length && matches; p++)
+            {
+                matches = string.Equals(Unquote(words[i + 2 * p].Text), parts[p], StringComparison.OrdinalIgnoreCase)
+                    && (p == parts.Length - 1 || words[i + 2 * p + 1].TokenType == TSqlTokenType.Dot);
+            }
+
+            if (matches)
+            {
+                return Math.Max(1, words[i].Line);
+            }
+        }
+
+        return null;
+    }
+
+    private static string Unquote(string? text)
+    {
+        var value = (text ?? "").Trim();
+        return value.Length >= 2 && ((value[0] == '[' && value[^1] == ']') || (value[0] == '"' && value[^1] == '"'))
+            ? value[1..^1]
+            : value;
     }
 
     /// <summary>The statement's first keyword, upper case, e.g. <c>DELETE</c>.</summary>

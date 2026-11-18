@@ -182,6 +182,7 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
 
         await using var connection = new SqlConnection(database);
         await connection.OpenAsync(cancellationToken);
+        await PinSessionAsync(connection, cancellationToken);
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
         try
         {
@@ -203,6 +204,20 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
         }
 
         return Judge(runCase, index, input, outcome, request);
+    }
+
+    /// <summary>
+    /// Settings a query's meaning depends on, pinned rather than inherited from the login, whose defaults follow how SQL
+    /// Server was installed: month and weekday names (<c>DATENAME</c>), which day <c>DATEPART(weekday)</c> counts from, how
+    /// an ambiguous date string reads, and the ANSI behaviour of NULL comparisons and concatenation. An answer can't change
+    /// them, since <c>SET</c> isn't a query (spec §13.3).
+    /// </summary>
+    private static async Task PinSessionAsync(SqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET LANGUAGE us_english; SET DATEFIRST 7; SET DATEFORMAT mdy; SET ANSI_NULLS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET QUOTED_IDENTIFIER ON;";
+        command.CommandTimeout = 30;
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static async Task RollBackQuietlyAsync(SqlTransaction transaction)
@@ -253,6 +268,12 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
         {
             reader = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, timeout.Token);
             var columns = ColumnNames(reader, out var namingProblems);
+            if (UnreadableColumn(reader, columns) is { } unreadable)
+            {
+                stopwatch.Stop();
+                return new QueryOutcome(QueryStatus.Failed, stopwatch.Elapsed.TotalMilliseconds, Error: unreadable);
+            }
+
             var rows = new JsonArray();
             var chars = 0L;
             var tooLarge = false;
@@ -293,11 +314,12 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
         {
             stopwatch.Stop();
             var first = ex.Errors.Count > 0 ? ex.Errors[0] : null;
-            var line = first?.LineNumber ?? ex.LineNumber;
+            var number = first?.Number ?? ex.Number;
+            var message = first?.Message ?? ex.Message;
             return new QueryOutcome(
                 QueryStatus.Failed,
                 stopwatch.Elapsed.TotalMilliseconds,
-                Error: new RuntimeErrorInfo($"Msg {first?.Number ?? ex.Number}", first?.Message ?? ex.Message, line > 0 ? line : null));
+                Error: new RuntimeErrorInfo($"Msg {number}", message + Advice(number), ErrorLine(code, number, message, first?.LineNumber ?? ex.LineNumber)));
         }
         finally
         {
@@ -319,6 +341,67 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// SQL Server reports the line a statement starts on, which for a one-statement answer is always its first line, so
+    /// a multi-line query's error would point at the top. An unknown or ambiguous name is marked where it appears; any
+    /// other error keeps its line only when the query is one line long, where it can't mislead.
+    /// </summary>
+    private static int? ErrorLine(string code, int number, string message, int reported)
+    {
+        if (number is 207 or 208 or 209 or 4104 or 8120 or 4108 or 1011 or 102)
+        {
+            var quoted = System.Text.RegularExpressions.Regex.Match(message, "['\"]([^'\"]+)['\"]");
+            if (quoted.Success && SqlQueryChecker.LineOfName(code, quoted.Groups[1].Value) is { } line)
+            {
+                return line;
+            }
+        }
+
+        var oneLine = code.Trim().AsSpan().IndexOfAny('\r', '\n') < 0;
+        return oneLine && reported > 0 ? reported : null;
+    }
+
+    /// <summary>What to do about the errors the later Patterns run into, beyond what SQL Server's message says.</summary>
+    private static string Advice(int number) => number switch
+    {
+        530 => " If the recursion should go deeper, end the query with OPTION (MAXRECURSION n), where 0 means no limit; if it should have stopped, check the recursive part's WHERE.",
+        9829 => " Cast the value inside STRING_AGG to nvarchar(max) to lift the limit.",
+        8134 => " Guard the divisor with NULLIF(divisor, 0).",
+        _ => "",
+    };
+
+    /// <summary>
+    /// A result column the judge can't turn into JSON: the CLR types (hierarchyid, geometry, geography) need an assembly
+    /// the app doesn't ship. Asking for it as text is the user's fix, so it is a runtime error on the case, not a judge
+    /// failure to retry.
+    /// </summary>
+    private static RuntimeErrorInfo? UnreadableColumn(SqlDataReader reader, List<string> columns)
+    {
+        for (var i = 0; i < columns.Count; i++)
+        {
+            string typeName;
+            try
+            {
+                typeName = reader.GetDataTypeName(i);
+                _ = reader.GetFieldType(i);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or TypeLoadException or InvalidCastException or NotSupportedException)
+            {
+                typeName = "CLR";
+            }
+
+            var shortName = typeName[(typeName.LastIndexOf('.') + 1)..];
+            if (shortName is "CLR" || shortName.Equals("hierarchyid", StringComparison.OrdinalIgnoreCase)
+                || shortName.Equals("geometry", StringComparison.OrdinalIgnoreCase) || shortName.Equals("geography", StringComparison.OrdinalIgnoreCase))
+            {
+                var described = shortName is "CLR" ? "a CLR type" : shortName;
+                return new RuntimeErrorInfo("Unreadable column", $"Column `{columns[i]}` is {described}, which can't be compared as a result. Return it as text with CAST({columns[i]} AS nvarchar(4000)), or .ToString().", null);
+            }
+        }
+
+        return null;
     }
 
     private static void CancelQuietly(SqlCommand command)
@@ -374,7 +457,7 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
         }
 
         var type = reader.GetFieldType(ordinal);
-        if (type == typeof(decimal))
+        if (type == typeof(decimal) && IsDecimalType(reader.GetDataTypeName(ordinal)))
         {
             // decimal(38, s) can hold more digits than .NET's decimal; keep them as an exact JSON number.
             var exact = reader.GetSqlDecimal(ordinal);
@@ -388,6 +471,12 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
             }
         }
 
+        if (type == typeof(decimal))
+        {
+            // money and smallmoney: four decimal places, always within .NET's decimal.
+            return JsonValue.Create(reader.GetDecimal(ordinal));
+        }
+
         if (type == typeof(DateTime))
         {
             var moment = reader.GetDateTime(ordinal);
@@ -398,6 +487,9 @@ internal sealed partial class SqlQueryRunner(SqlServerHost host, JudgeGate gate,
 
         return ToNode(reader.GetValue(ordinal));
     }
+
+    private static bool IsDecimalType(string typeName) =>
+        typeName.Equals("decimal", StringComparison.OrdinalIgnoreCase) || typeName.Equals("numeric", StringComparison.OrdinalIgnoreCase);
 
     private static JsonValue? ToNode(object value) => value switch
     {

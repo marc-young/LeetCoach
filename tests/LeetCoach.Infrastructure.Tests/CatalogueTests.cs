@@ -77,7 +77,10 @@ public sealed class CatalogueTests
         Assert.Equal((VerificationProfile.Relational, false, 1, 1), (sql.Verification, sql.IsActive, sql.ProblemsPerDay, sql.NewPatternsPerDay));
         Assert.Equal((5, 12, 25), (sql.EasyMinutes, sql.MediumMinutes, sql.HardMinutes));
         Assert.Equal(
-            ["sql-filtering-null-logic", "sql-joins", "sql-semi-anti-joins", "sql-aggregation"],
+            [
+                "sql-filtering-null-logic", "sql-joins", "sql-semi-anti-joins", "sql-aggregation", "sql-subqueries", "sql-set-operations",
+                "sql-strings-dates", "sql-ranking-top-n", "sql-window-aggregates", "sql-gaps-islands", "sql-recursive-ctes", "sql-pivoting",
+            ],
             (await store.ListAsync(Token)).Where(p => p.ProblemSetId == sql.Id).OrderBy(p => p.TeachingOrder).Select(p => p.Slug));
 
         var problems = (await LoadProblemsAsync()).Where(p => p.IsSql).ToList();
@@ -90,7 +93,7 @@ public sealed class CatalogueTests
         });
     }
 
-    /// <summary>Spec §13.11, slice 1: one Easy and one Medium Problem for each of the first four SQL Patterns.</summary>
+    /// <summary>Spec §13.9: one Easy and one Medium hand-written Problem for each of the twelve SQL Patterns.</summary>
     [Fact]
     public void The_catalogue_has_an_easy_and_a_medium_sql_problem_for_each_of_its_patterns()
     {
@@ -98,7 +101,7 @@ public sealed class CatalogueTests
         var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
         var sqlPatterns = file.Patterns.Where(p => p.ProblemSet == "sql").Select(p => p.Slug).ToList();
 
-        Assert.NotEmpty(sqlPatterns);
+        Assert.Equal(12, sqlPatterns.Count);
         Assert.All(sqlPatterns, pattern =>
         {
             var difficulties = file.Problems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).ToList();

@@ -76,7 +76,17 @@ internal static class SqlDatabase
                 bulk.ColumnMappings.Add(column.Name, column.Name);
             }
 
-            await bulk.WriteToServerAsync(data, cancellationToken);
+            try
+            {
+                await bulk.WriteToServerAsync(data, cancellationToken);
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is SqlException inner)
+            {
+                // Bulk copy wraps a server error met while it looks up the table ("Cannot access destination table") in
+                // an InvalidOperationException, which would hide a killed session or a stopped server from the runner's
+                // handling of SQL Server failures. Rethrow the server's own error.
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+            }
         }
     }
 

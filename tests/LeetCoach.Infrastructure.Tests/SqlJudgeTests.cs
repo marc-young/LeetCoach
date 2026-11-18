@@ -112,6 +112,10 @@ public sealed class SqlJudgeTests
     [InlineData("-- just a comment", 1, "only comments")]
     [InlineData("EXEC sp_who", 1, "not EXEC")]
     [InlineData("WITH t AS (SELECT 1 AS x) DELETE FROM Orders", 1, "not WITH")]
+    [InlineData(@"SELECT x.* FROM OPENROWSET(BULK 'C:\Windows\win.ini', SINGLE_CLOB) AS x", 1, "OPENROWSET reads data from outside the database")]
+    [InlineData("SELECT name\nFROM Customers\nFOR JSON PATH", 3, "FOR JSON turns the result into one text value")]
+    [InlineData("SELEC 1", 1, "SELEC isn't a T-SQL keyword")]
+    [InlineData("SET LANGUAGE French;\nSELECT name FROM Customers", 1, "not SET")]
     public async Task Anything_but_one_query_is_refused_before_it_runs(string query, int line, string message)
     {
         // No server needed: the check runs first.
@@ -147,9 +151,75 @@ public sealed class SqlJudgeTests
         Assert.Equal(CaseVerdict.RuntimeError, divide.Cases[0].Verdict);
         Assert.Equal("Msg 8134", divide.Cases[0].Error!.Type);
         Assert.Contains("Divide by zero", divide.Cases[0].Error!.Message, StringComparison.Ordinal);
-        Assert.Equal(1, divide.Cases[0].Error!.Line);
+        Assert.Contains("NULLIF", divide.Cases[0].Error!.Message, StringComparison.Ordinal);
+
+        // SQL Server reports the line the statement starts on: misleading for a multi-line query, so it is dropped.
+        Assert.Null(divide.Cases[0].Error!.Line);
         Assert.Equal("Msg 207", unknown.Cases[0].Error!.Type);
         Assert.Contains("nmae", unknown.Cases[0].Error!.Message, StringComparison.Ordinal);
+        Assert.Equal(1, unknown.Cases[0].Error!.Line);
+    }
+
+    [Theory]
+    [InlineData("WITH t AS (\n  SELECT c.name, o.amount\n  FROM Customers c JOIN Orders o ON o.customer_id = c.id\n)\nSELECT name, SUM(amout) AS total\nFROM t GROUP BY name", 5, "amout")]
+    [InlineData("SELECT c.name, 0 AS total\nFROM Customers c\nJOIN Orders o ON o.customer_id = c.id\nWHERE id > 0", 4, "id")]
+    [InlineData("SELECT c.name, SUM(o.amount) AS total\nFROM Customers c\nJOIN Orders o ON o.customer_id = c.id\nGROUP BY c.name\nHAVING x.total > 0", 5, "x.total")]
+    [InlineData("SELECT name, 0 AS total\nFROM [Customer]", 2, "Customer")]
+    public async Task An_unknown_or_ambiguous_name_is_reported_on_the_line_it_appears(string query, int line, string name)
+    {
+        SqlJudge.SkipUnlessAvailable();
+
+        var result = await SqlJudge.Create().RunAsync(SqlJudge.Request(Shop, query, [SqlJudge.Case(Data, Totals)]), Token);
+
+        var error = result.Cases[0].Error!;
+        Assert.Contains(name, error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(line, error.Line);
+    }
+
+    [Fact]
+    public async Task Exhausted_recursion_says_how_to_allow_more()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        const string deep = "WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 150) SELECT MAX(i) AS name, 0 AS total FROM n";
+
+        var limited = await SqlJudge.Create().RunAsync(SqlJudge.Request(Shop, deep, [SqlJudge.Case(Data, Totals)]), Token);
+        var allowed = await SqlJudge.Create().RunAsync(SqlJudge.Request(Shop, deep + " OPTION (MAXRECURSION 200)", [SqlJudge.Case(Data, """[{"name": 150, "total": 0}]""")]), Token);
+
+        Assert.Equal("Msg 530", limited.Cases[0].Error!.Type);
+        Assert.Contains("OPTION (MAXRECURSION n)", limited.Cases[0].Error!.Message, StringComparison.Ordinal);
+        Assert.True(allowed.AllPassed, Describe(allowed));
+    }
+
+    [Fact]
+    public async Task Money_results_compare_by_value_and_clr_types_ask_for_text()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        var judge = SqlJudge.Create();
+        const string money = "SELECT c.name, CAST(COALESCE(SUM(o.amount), 0) AS money) AS total FROM Customers c LEFT JOIN Orders o ON o.customer_id = c.id GROUP BY c.id, c.name";
+        const string small = "SELECT c.name, CAST(COALESCE(SUM(o.amount), 0) AS smallmoney) AS total FROM Customers c LEFT JOIN Orders o ON o.customer_id = c.id GROUP BY c.id, c.name";
+        const string tree = "SELECT name, hierarchyid::GetRoot() AS total FROM Customers";
+
+        var asMoney = await judge.RunAsync(SqlJudge.Request(Shop, money, [SqlJudge.Case(Data, Totals)]), Token);
+        var asSmall = await judge.RunAsync(SqlJudge.Request(Shop, small, [SqlJudge.Case(Data, Totals)]), Token);
+        var asTree = await judge.RunAsync(SqlJudge.Request(Shop, tree, [SqlJudge.Case(Data, Totals)]), Token);
+
+        Assert.True(asMoney.AllPassed, Describe(asMoney));
+        Assert.True(asSmall.AllPassed, Describe(asSmall));
+        Assert.Equal(RunStatus.Completed, asTree.Status);
+        Assert.Equal(CaseVerdict.RuntimeError, asTree.Cases[0].Verdict);
+        Assert.Contains("CAST(total AS nvarchar", asTree.Cases[0].Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Language_and_date_settings_are_the_judges_not_the_servers()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        const string query = "SELECT DATENAME(weekday, CAST('2024-03-01' AS date)) + ' ' + DATENAME(month, CAST('2024-03-01' AS date)) AS name, DATEPART(weekday, CAST('2024-03-03' AS date)) + MONTH(CAST('02/01/2024' AS datetime2)) AS total";
+
+        var result = await SqlJudge.Create().RunAsync(SqlJudge.Request(Shop, query, [SqlJudge.Case(Data, """[{"name": "Friday March", "total": 3}]""")]), Token);
+
+        // Sunday is day 1 (DATEFIRST 7) and 02/01 is the first of February (DATEFORMAT mdy), on every machine.
+        Assert.True(result.AllPassed, Describe(result));
     }
 
     [Fact]
@@ -264,6 +334,9 @@ public sealed class SqlJudgeTests
         var judge = SqlJudge.Create();
         await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token);
 
+        // Leftovers from an earlier crashed run, or another process's Run in flight, aren't this test's to answer for.
+        var before = await SqlJudge.JudgeDatabasesAsync();
+        await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         cancel.CancelAfter(300);
         var cancelled = await judge.RunAsync(
@@ -271,7 +344,7 @@ public sealed class SqlJudgeTests
             cancel.Token);
 
         Assert.Equal(RunStatus.InternalError, cancelled.Status);
-        Assert.Empty(await SqlJudge.JudgeDatabasesAsync());
+        Assert.Empty((await SqlJudge.JudgeDatabasesAsync()).Except(before));
     }
 
     [Fact]
