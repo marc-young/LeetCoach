@@ -1,4 +1,5 @@
 using LeetCoach.Core.Generation;
+using LeetCoach.Core.Judging;
 using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 using LeetCoach.Infrastructure.Generation;
@@ -9,12 +10,12 @@ using MudBlazor;
 namespace LeetCoach.Web.Services;
 
 /// <summary>Starts a background generation from any page, and tells the user where to follow it.</summary>
-public sealed partial class GenerationLauncher(GenerationJobs jobs, IDialogService dialogs, ISnackbar snackbar, NavigationManager navigation, ILogger<GenerationLauncher> logger)
+public sealed partial class GenerationLauncher(GenerationJobs jobs, ISqlEngine sqlEngine, IDialogService dialogs, ISnackbar snackbar, NavigationManager navigation, ILogger<GenerationLauncher> logger)
 {
     public string? UnavailableReason => jobs.UnavailableReason;
 
     /// <summary>Why this Problem Set's Problems can't be generated (spec §12.7), or null when they can.</summary>
-    public string? UnavailableReasonFor(ProblemSet problemSet) => GenerationService.UnavailableFor(problemSet);
+    public string? UnavailableReasonFor(ProblemSet problemSet) => GenerationService.UnavailableFor(problemSet, sqlEngine);
 
     /// <summary>
     /// Asks what to generate, then starts it. Only Patterns whose Problem Set generation supports are offered, and the

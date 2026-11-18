@@ -107,7 +107,7 @@ internal sealed class EfDraftStore(IDbContextFactory<LeetCoachDbContext> context
         row.PlainSolution = draft.PlainSolution;
         row.AnswerRules = draft.AnswerRules;
         row.ProvidedTypes = draft.ProvidedTypes;
-        row.Schema = draft.Schema;
+        // The Schema is not copied: a draft's tables stay as generated (spec §13.7), so an edit can't change them.
         row.AlternativeSolution = draft.AlternativeSolution;
         row.PlausibleMistakes = [.. draft.PlausibleMistakes];
         row.TimeLimitMs = draft.TimeLimitMs;
