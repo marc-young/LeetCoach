@@ -340,7 +340,7 @@ internal static class GenerationPrompt
         - Verification runs all of them. If a Plausible Mistake passes every hidden case, you must keep that mistake exactly as written and **add a hidden test case that it gets wrong** (with a correct `expected`). Never drop or rewrite the mistake to make the problem pass.
 
         # Hints
-        2–3 hints, each more specific than the last. The first points at the key observation in the data without naming the technique; only the last names the technique and may sketch the query's shape without giving the full code. Markdown is allowed.
+        2–3 hints, each more specific than the last. The first points at the key observation in the data without naming the technique; only the last names the technique and may sketch the query's shape without giving the full code. The earlier hints must not give it away indirectly either: no SQL keywords or operators (`EXISTS`, `NOT IN`, `LAG`, `RANK`, `GROUP BY`, …), and no warning about one of the Plausible Mistakes, since naming a trap points at the method that avoids it. Markdown is allowed.
 
         # Other fields
         - `title`: short and evocative (2–5 words), not a SQL feature's name. `slug`: the title in kebab-case.
