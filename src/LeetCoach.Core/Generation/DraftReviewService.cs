@@ -118,16 +118,22 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
         || before.AnswerRules != after.AnswerRules
         || before.ProvidedTypes != after.ProvidedTypes
         || before.CheckerCode != after.CheckerCode
+        || before.Schema != after.Schema
+        || before.AlternativeSolution != after.AlternativeSolution
+        || !before.PlausibleMistakes.SequenceEqual(after.PlausibleMistakes)
         || !Cases(before).SequenceEqual(Cases(after));
 
     /// <summary>
     /// The reviewer's changes applied to the stored Draft. Identity, signature, comparison, Provided Types and Patterns stay
     /// as stored: the signature names the Provided Types, so changing them would invalidate everything else (spec §11,
     /// slice 3, item 7). A Fluency Draft's Answer Rules and Plain Solution can be edited; an Algorithmic one has neither.
+    /// A Relational Draft's schema stays as stored, like a signature, since every Test Case's rows follow it; its
+    /// Alternative Solution and Plausible Mistakes can be edited, and re-verified (spec §13.7).
     /// </summary>
     private static Problem Merge(Problem current, Problem edited, VerificationProfile profile)
     {
         var fluency = profile == VerificationProfile.Fluency;
+        var relational = profile == VerificationProfile.Relational;
         var merged = current.Clone();
         merged.Title = DraftValidator.Clean(edited.Title);
         merged.Difficulty = Enum.IsDefined(edited.Difficulty) ? edited.Difficulty : current.Difficulty;
@@ -139,6 +145,13 @@ public sealed class DraftReviewService(IProblemStore problems, IDraftStore draft
         merged.AnswerRules = fluency ? edited.AnswerRules : AnswerRules.None;
         merged.CheckerCode = current.Comparison == ComparisonMode.Checker ? DraftValidator.Clean(edited.CheckerCode) : null;
         merged.SimilarLeetCodeUrl = fluency ? null : DraftValidator.SafeLeetCodeUrl(edited.SimilarLeetCodeUrl);
+        merged.AlternativeSolution = relational ? DraftValidator.Clean(edited.AlternativeSolution) : null;
+        merged.PlausibleMistakes = relational
+            ? edited.PlausibleMistakes
+                .Where(m => m is not null && !(string.IsNullOrWhiteSpace(m.Query) && string.IsNullOrWhiteSpace(m.Description)))
+                .Select(m => new PlausibleMistake(DraftValidator.Clean(m.Query), DraftValidator.Clean(m.Description)))
+                .ToList()
+            : [];
         merged.Hints = edited.Hints
             .Where(h => !string.IsNullOrWhiteSpace(h.Text))
             .OrderBy(h => h.Order)

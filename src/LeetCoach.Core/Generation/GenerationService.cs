@@ -1,4 +1,5 @@
 using LeetCoach.Core.Common;
+using LeetCoach.Core.Judging;
 using LeetCoach.Core.Planning;
 using LeetCoach.Core.Problems;
 
@@ -16,7 +17,8 @@ public sealed class GenerationService(
     IPatternStore patterns,
     IDraftStore drafts,
     ProblemVerifier verifier,
-    IClock clock)
+    IClock clock,
+    ISqlEngine? sqlEngine = null)
 {
     public const int MaxRepairs = 2;
     public const int MaxDescriptionLength = 1_000;
@@ -52,7 +54,7 @@ public sealed class GenerationService(
         }
 
         var problemSet = Planner.ProblemSetOf(pattern, await patterns.ListProblemSetsAsync(cancellationToken));
-        if (UnavailableFor(problemSet) is { } refused)
+        if (UnavailableFor(problemSet, sqlEngine) is { } refused)
         {
             return PipelineResult.Failure(refused);
         }
@@ -77,6 +79,9 @@ public sealed class GenerationService(
 
         var repairs = new List<RepairRound>();
         IReadOnlyList<string> lastErrors = [];
+
+        // Plausible Mistakes no hidden case caught: every later draft must keep them (spec §13.7).
+        var pinned = new List<PlausibleMistake>();
         for (var round = 0; round <= MaxRepairs; round++)
         {
             progress?.Report(round == 0
@@ -107,9 +112,18 @@ public sealed class GenerationService(
                 continue;
             }
 
+            if (DraftValidator.DroppedMistakes(problem, pinned) is { Count: > 0 } dropped)
+            {
+                lastErrors = dropped;
+                repairs.Add(new RepairRound(reply.ReplyJson, lastErrors));
+                progress?.Report($"The draft dropped or changed {dropped.Count} uncaught Plausible Mistake(s)");
+                continue;
+            }
+
             var verification = await verifier.VerifyAsync(problem, problemSet.Verification, progress, cancellationToken);
             if (verification.Problem is not { } verified)
             {
+                pinned.AddRange(verification.UncaughtMistakes.Where(m => !pinned.Any(p => DraftValidator.SameQuery(p.Query, m.Query))));
                 lastErrors = verification.Errors;
                 repairs.Add(new RepairRound(reply.ReplyJson, lastErrors));
                 progress?.Report($"Verification failed: {lastErrors[0]}");
@@ -132,25 +146,28 @@ public sealed class GenerationService(
     }
 
     /// <summary>Why Problems can't be generated for this Pattern, or null when they can.</summary>
-    public static string? CanGenerateFor(Pattern pattern, IReadOnlyList<ProblemSet> problemSets)
+    public static string? CanGenerateFor(Pattern pattern, IReadOnlyList<ProblemSet> problemSets, ISqlEngine? sqlEngine = null)
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        return UnavailableFor(Planner.ProblemSetOf(pattern, problemSets));
+        return UnavailableFor(Planner.ProblemSetOf(pattern, problemSets), sqlEngine);
     }
 
     /// <summary>
     /// Why this Problem Set's Problems can't be generated, or null when they can. A profile from a newer database is refused,
-    /// and so is Relational until its prompt and draft schema are built (spec §13.11, slice 3), rather than drafting a SQL
-    /// Problem under another profile's schema.
+    /// and so is SQL without a SQL Server to verify the draft on (spec §13.1).
     /// </summary>
-    public static string? UnavailableFor(ProblemSet problemSet) =>
+    public static string? UnavailableFor(ProblemSet problemSet, ISqlEngine? sqlEngine = null) =>
         problemSet switch
         {
             null => null,
-            { Verification: VerificationProfile.Relational } => $"{problemSet.Name} problems can't be generated yet: practise the Catalogue's for now.",
             _ when !Enum.IsDefined(problemSet.Verification) => $"This version of LeetCoach can't generate {problemSet.Name} problems.",
+            { Verification: VerificationProfile.Relational } when sqlEngine?.UnavailableReason is { } unavailable
+                => $"{problemSet.Name} problems can't be generated: their drafts are verified on SQL Server, and {Lowercase(unavailable)}",
             _ => null,
         };
+
+    private static string Lowercase(string reason) =>
+        reason.Length > 1 && char.IsUpper(reason[0]) && !char.IsUpper(reason[1]) ? char.ToLowerInvariant(reason[0]) + reason[1..] : reason;
 
     /// <summary>
     /// Why recent drafts for this Pattern were rejected, newest first (spec §8.3), so the next draft avoids the same mistakes.

@@ -61,6 +61,11 @@ public static class DraftValidator
         Require(errors, statement.Length > 0, "`statementMarkdown` is empty.");
         Require(errors, statement.Length <= MaxStatementLength, $"`statementMarkdown` is longer than {MaxStatementLength} characters.");
 
+        if (profile == VerificationProfile.Relational)
+        {
+            return ToSqlProblem(draft, request, patterns, takenSlugs, now, errors, title, statement);
+        }
+
         if (draft.Signature is not { } signature)
         {
             errors.Add("`signature` is missing.");
@@ -191,6 +196,138 @@ public static class DraftValidator
     }
 
     /// <summary>
+    /// A Relational draft (spec §13.7): a schema in place of a signature, Test Case inputs that are one array of rows per
+    /// table, and an Alternative Solution and Plausible Mistakes in place of a Brute Force. The schema and the rows are
+    /// checked by <see cref="ProblemValidator"/>, which parses them exactly as the judge will; the queries are checked by
+    /// running them, in verification.
+    /// </summary>
+    private static Conversion ToSqlProblem(
+        ProblemDraft draft,
+        GenerationRequest request,
+        IReadOnlyList<Pattern> patterns,
+        IReadOnlySet<string> takenSlugs,
+        DateTime now,
+        List<string> errors,
+        string title,
+        string statement)
+    {
+        var schema = Clean(draft.Schema);
+        Require(errors, schema.Length > 0, "`schema` is empty. Give the `CREATE TABLE` statements the queries run against.");
+        Require(errors, schema.Length <= MaxCodeLength, $"`schema` is longer than {MaxCodeLength} characters.");
+
+        // Rows match as a multiset unless the statement asks for an order (spec §13.5); a checker has no place in SQL.
+        var comparison = draft.Comparison is ComparisonMode.Exact ? ComparisonMode.Exact : ComparisonMode.Unordered;
+
+        CheckCount(errors, "visibleTestCases", draft.VisibleTestCases.Count, MinVisibleCases, MaxVisibleCases);
+        CheckCount(errors, "hiddenTestCases", draft.HiddenTestCases.Count, MinHiddenCases, MaxHiddenCases);
+        CheckCount(errors, "hints", draft.Hints.Count, MinHints, ProblemValidator.MaxHints);
+
+        var testCases = new List<TestCase>();
+        var seenInputs = new Dictionary<string, string>(StringComparer.Ordinal);
+        AddSmallCases(errors, testCases, seenInputs, draft.VisibleTestCases, "Visible test case", hidden: false, parameterCount: null);
+        AddSmallCases(errors, testCases, seenInputs, draft.HiddenTestCases, "Hidden test case", hidden: true, parameterCount: null);
+
+        var hints = draft.Hints.Select(Clean).ToList();
+        Require(errors, hints.All(h => h.Length > 0), "Every hint must have text.");
+
+        var reference = Clean(draft.ReferenceSolution);
+        var alternative = Clean(draft.AlternativeSolution);
+        CheckQuery(errors, "referenceSolution", reference);
+        CheckQuery(errors, "alternativeSolution", alternative);
+
+        var mistakes = new List<PlausibleMistake>();
+        CheckCount(errors, "plausibleMistakes", draft.PlausibleMistakes.Count, ProblemValidator.MinPlausibleMistakes, ProblemValidator.MaxPlausibleMistakes);
+        foreach (var (mistake, index) in draft.PlausibleMistakes.Select((m, i) => (m, i)))
+        {
+            var field = $"plausibleMistakes[{index}]";
+            var query = Clean(mistake?.Query);
+            var description = Clean(mistake?.Description);
+            CheckQuery(errors, $"{field}.query", query);
+            Require(errors, description.Length > 0, $"`{field}.description` is empty: say in one line what is wrong with the query.");
+            Require(
+                errors,
+                description.Length <= ProblemValidator.MaxMistakeDescriptionLength,
+                $"`{field}.description` is longer than {ProblemValidator.MaxMistakeDescriptionLength} characters.");
+            Require(
+                errors,
+                query.Length == 0 || (!SameQuery(query, reference) && !SameQuery(query, alternative)),
+                $"`{field}.query` is one of the correct solutions. A Plausible Mistake is a wrong query someone could write.");
+            Require(
+                errors,
+                query.Length == 0 || !mistakes.Any(m => SameQuery(m.Query, query)),
+                $"`{field}.query` repeats an earlier Plausible Mistake. Each one should be a different mistake.");
+            mistakes.Add(new PlausibleMistake(query, description));
+        }
+
+        if (errors.Count > 0)
+        {
+            return new Conversion(null, errors);
+        }
+
+        var problem = new Problem
+        {
+            Slug = Slugs.Unique(Slugs.From(string.IsNullOrWhiteSpace(draft.Slug) ? title : draft.Slug, "problem"), takenSlugs),
+            Title = title,
+            Difficulty = request.Difficulty,
+            ExpectedMinutes = draft.ExpectedMinutes is >= MinFluencyMinutes and <= MaxFluencyMinutes
+                ? draft.ExpectedMinutes
+                : request.ProblemSet?.DefaultExpectedMinutes(request.Difficulty) ?? Problem.DefaultExpectedMinutes(request.Difficulty),
+            StatementMarkdown = statement,
+            Signature = ProblemSignature.SqlQuery,
+            Schema = schema,
+            Comparison = comparison,
+            ReferenceSolution = reference,
+            AlternativeSolution = alternative,
+            PlausibleMistakes = mistakes,
+            TimeLimitMs = VerificationTimeLimitMs,
+
+            // Interview SQL problems have real LeetCode counterparts worth solving afterwards (spec §13.7).
+            SimilarLeetCodeUrl = SafeLeetCodeUrl(draft.SimilarLeetCodeUrl),
+            Status = ProblemStatus.Draft,
+            Source = ProblemSource.Generated,
+            CreatedAt = now,
+            Patterns = LinkedPatterns(draft.PatternSlugs, request.Pattern, patterns)
+                .Select((id, position) => new ProblemPattern { PatternId = id, Position = position })
+                .ToList(),
+            TestCases = testCases,
+            Hints = hints.Select((text, i) => new Hint { Order = i + 1, Text = text }).ToList(),
+        };
+
+        var remaining = ProblemValidator.Validate(problem, VerificationProfile.Relational);
+        return remaining.Count == 0 ? new Conversion(problem, []) : new Conversion(null, remaining);
+    }
+
+    /// <summary>
+    /// Errors for the Plausible Mistakes the hidden cases missed last time that this draft no longer has (spec §13.7). A
+    /// repair may only add a Test Case that catches an uncaught mistake, never drop or rewrite it: a check the model can
+    /// swap out is one it can quietly dodge.
+    /// </summary>
+    public static IReadOnlyList<string> DroppedMistakes(Problem problem, IReadOnlyList<PlausibleMistake> pinned)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        ArgumentNullException.ThrowIfNull(pinned);
+        return pinned
+            .Where(p => !problem.PlausibleMistakes.Any(m => SameQuery(m.Query, p.Query)))
+            .Select(p =>
+                $"The Plausible Mistake “{p.Description}” is missing or changed. It passed every hidden case, so it must stay exactly as it was, "
+                + $"and a hidden Test Case that it gets wrong must be added; it may not be dropped or rewritten. Its query was:\n{p.Query}")
+            .ToList();
+    }
+
+    /// <summary>Two queries that differ only in whitespace, semicolons and letter case are the same query.</summary>
+    public static bool SameQuery(string? a, string? b)
+    {
+        static string Squash(string? text) => string.Concat((text ?? "").Where(c => !char.IsWhiteSpace(c) && c != ';')).ToUpperInvariant();
+        return Squash(a) == Squash(b);
+    }
+
+    private static void CheckQuery(List<string> errors, string field, string query)
+    {
+        Require(errors, query.Length > 0, $"`{field}` is empty.");
+        Require(errors, query.Length <= MaxCodeLength, $"`{field}` is longer than {MaxCodeLength} characters.");
+    }
+
+    /// <summary>
     /// The Answer Rules named in a Fluency draft (spec §12.6). An unknown name is an error rather than ignored, since the
     /// model meant some constraint by it; so are no rules at all and a contradictory pair.
     /// </summary>
@@ -288,7 +425,7 @@ public static class DraftValidator
         IReadOnlyList<DraftTestCase> cases,
         string kind,
         bool hidden,
-        int parameterCount)
+        int? parameterCount)
     {
         foreach (var (testCase, index) in cases.Select((c, i) => (c, i)))
         {
@@ -299,9 +436,13 @@ public static class DraftValidator
             {
                 errors.Add($"{label}: `input` isn't valid JSON ({inputError}).");
             }
-            else if (!IsArgumentList(input, parameterCount))
+            else if (parameterCount is { } count && !IsArgumentList(input, count))
             {
-                errors.Add($"{label}: `input` must be a JSON array with exactly {parameterCount} element(s), one per parameter.");
+                errors.Add($"{label}: `input` must be a JSON array with exactly {count} element(s), one per parameter.");
+            }
+            else if (parameterCount is null && !IsObject(input))
+            {
+                errors.Add($"{label}: `input` must be a JSON object with one property per table, each an array of row objects.");
             }
             else if (input.Length > MaxCaseJsonLength)
             {
@@ -369,6 +510,12 @@ public static class DraftValidator
     {
         using var document = JsonDocument.Parse(json);
         return document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() == parameterCount;
+    }
+
+    private static bool IsObject(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Object;
     }
 
     private static void Require(List<string> errors, bool condition, string message)
