@@ -13,6 +13,12 @@ An option to hide a Problem's Patterns while practising, so the user has to reco
 
 Questions to settle: whether this is a global setting or per Attempt; whether hiding should apply only to Reviews, since a newly introduced Pattern has to be named to be taught; and how the Daily Plan avoids giving the Pattern away through the Problem's title.
 
+## Diagnosing Plausible Mistakes
+
+For the SQL Problem Set (ADR 0010): when a Submit fails and the user's results match one of the Problem's Plausible Mistakes on every Test Case, say which mistake it looks like ("this looks like `RANK` where ties shouldn't skip"). The mistakes could also be listed beside the Reference Solution once an Attempt ends.
+
+Questions to settle: whether a diagnosis counts like a Hint and caps the Outcome at Hinted; whether matching on the visible cases only is enough evidence during a Run; and how to word a diagnosis so it points at the bug without giving away the fix.
+
 ## Other ideas
 
 From the spec's "Not in v1" list (§2):
