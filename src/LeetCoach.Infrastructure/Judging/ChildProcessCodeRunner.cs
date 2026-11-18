@@ -16,17 +16,20 @@ namespace LeetCoach.Infrastructure.Judging;
 /// harness in a child process. If the process dies or times out mid-case, that case gets the verdict and,
 /// in Run mode, a fresh process carries on from the next case.
 /// </summary>
+/// <param name="gate">The gate shared with the SQL runner; a runner made without one (as in tests) has its own.</param>
 internal sealed partial class ChildProcessCodeRunner(
     SolutionCompiler compiler,
     IOptions<RunnerOptions> options,
-    ILogger<ChildProcessCodeRunner> logger) : ICodeRunner, IDisposable
+    ILogger<ChildProcessCodeRunner> logger,
+    JudgeGate? gate = null) : ICodeRunner, IDisposable
 {
     private const int MaxMessageChars = 24 * 1024 * 1024;
     private const int MaxStderrChars = 16 * 1024;
     private const int DisplayLimitChars = 2_000;
 
     // One run at a time: timings stay meaningful, and a burst of clicks queues instead of piling up processes.
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly JudgeGate _gate = gate ?? new JudgeGate();
+    private readonly bool _ownsGate = gate is null;
     private readonly RunnerOptions _options = options.Value;
     private readonly Lazy<string> _dotnet = new(DotnetHost.Find);
 
@@ -35,11 +38,7 @@ internal sealed partial class ChildProcessCodeRunner(
     public async Task<RunResult> RunAsync(RunRequest request, CancellationToken cancellationToken)
     {
         var stopwatch = Stopwatch.StartNew();
-        try
-        {
-            await _gate.WaitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
+        if (!await _gate.EnterAsync(cancellationToken))
         {
             return RunResult.Internal("The run was cancelled.", request.Cases.Count, stopwatch.Elapsed);
         }
@@ -59,11 +58,17 @@ internal sealed partial class ChildProcessCodeRunner(
         }
         finally
         {
-            _gate.Release();
+            _gate.Exit();
         }
     }
 
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        if (_ownsGate)
+        {
+            _gate.Dispose();
+        }
+    }
 
     private async Task<RunResult> RunCoreAsync(RunRequest request, Stopwatch stopwatch, CancellationToken cancellationToken)
     {

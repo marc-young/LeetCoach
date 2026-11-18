@@ -11,8 +11,10 @@ namespace LeetCoach.Infrastructure.Tests;
 
 /// <summary>
 /// Checks the real <c>data/catalogue.json</c>: every entry imports, every Reference Solution passes every Test Case,
-/// and each Problem meets its Problem Set's Verification Profile (spec §12.3): for Algorithms, the large cases
-/// separate efficient solutions from brute force; for LINQ, the Plain Solution agrees and breaks an Answer Rule.
+/// and each Problem meets its Problem Set's Verification Profile (spec §12.3, §13.2): for Algorithms, the large cases
+/// separate efficient solutions from brute force; for LINQ, the Plain Solution agrees and breaks an Answer Rule; for SQL,
+/// the Alternative Solution agrees and the hidden cases catch every Plausible Mistake. SQL needs LocalDB; without it those
+/// checks are skipped, with the reason, never passed (spec §13.8).
 /// </summary>
 public sealed class CatalogueTests
 {
@@ -55,7 +57,7 @@ public sealed class CatalogueTests
         await using var database = await TestDatabase.CreateAsync();
         var report = await Importer(database).ImportAsync(Repo.CataloguePath, Token);
 
-        Assert.Equal(1, report.ProblemSetsAdded);
+        Assert.Equal(2, report.ProblemSetsAdded);
         var store = new EfPatternStore(database.Contexts);
         var linq = (await store.ListProblemSetsAsync(Token)).Single(s => s.Slug == "linq");
         Assert.Equal((VerificationProfile.Fluency, false, 1, 1), (linq.Verification, linq.IsActive, linq.ProblemsPerDay, linq.NewPatternsPerDay));
@@ -65,15 +67,56 @@ public sealed class CatalogueTests
     }
 
     [Fact]
+    public async Task The_sql_problem_set_and_its_patterns_import_switched_off_and_its_problems_keep_their_evidence()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await Importer(database).ImportAsync(Repo.CataloguePath, Token);
+
+        var store = new EfPatternStore(database.Contexts);
+        var sql = (await store.ListProblemSetsAsync(Token)).Single(s => s.Slug == "sql");
+        Assert.Equal((VerificationProfile.Relational, false, 1, 1), (sql.Verification, sql.IsActive, sql.ProblemsPerDay, sql.NewPatternsPerDay));
+        Assert.Equal((5, 12, 25), (sql.EasyMinutes, sql.MediumMinutes, sql.HardMinutes));
+        Assert.Equal(
+            ["sql-filtering-null-logic", "sql-joins", "sql-semi-anti-joins", "sql-aggregation"],
+            (await store.ListAsync(Token)).Where(p => p.ProblemSetId == sql.Id).OrderBy(p => p.TeachingOrder).Select(p => p.Slug));
+
+        var problems = (await LoadProblemsAsync()).Where(p => p.IsSql).ToList();
+        Assert.All(problems, p =>
+        {
+            Assert.Equal(ProblemSignature.SqlQuery, p.Signature);
+            Assert.False(string.IsNullOrWhiteSpace(p.AlternativeSolution));
+            Assert.InRange(p.PlausibleMistakes.Count, 2, 4);
+            Assert.NotNull(p.SimilarLeetCodeUrl);
+        });
+    }
+
+    /// <summary>Spec §13.11, slice 1: one Easy and one Medium Problem for each of the first four SQL Patterns.</summary>
+    [Fact]
+    public void The_catalogue_has_an_easy_and_a_medium_sql_problem_for_each_of_its_patterns()
+    {
+        using var stream = File.OpenRead(Repo.CataloguePath);
+        var file = System.Text.Json.JsonSerializer.Deserialize<CatalogueFile>(stream, CatalogueFile.JsonOptions)!;
+        var sqlPatterns = file.Patterns.Where(p => p.ProblemSet == "sql").Select(p => p.Slug).ToList();
+
+        Assert.NotEmpty(sqlPatterns);
+        Assert.All(sqlPatterns, pattern =>
+        {
+            var difficulties = file.Problems.Where(p => p.Patterns[0] == pattern).Select(p => p.Difficulty).ToList();
+            Assert.Contains(Difficulty.Easy, difficulties);
+            Assert.Contains(Difficulty.Medium, difficulties);
+        });
+    }
+
+    [Fact]
     public async Task Every_reference_solution_passes_every_test_case_with_headroom()
     {
-        using var runner = Runner.Create();
-        foreach (var problem in await LoadProblemsAsync())
+        using var csharp = Runner.Create();
+        var runner = SqlJudge.CreateRouter(csharp);
+        var sqlAvailable = SqlJudge.Host.UnavailableReason is null;
+        foreach (var problem in (await LoadProblemsAsync()).Where(p => sqlAvailable || !p.IsSql))
         {
             // With the Problem's own Answer Rules, as a Submit would judge it.
-            var request = new RunRequest(
-                problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs,
-                problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit, problem.AnswerRules, problem.ProvidedTypes);
+            var request = RunRequest.For(problem, problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit);
 
             var result = await runner.RunAsync(request, Token);
 
@@ -109,6 +152,9 @@ public sealed class CatalogueTests
 
     /// <summary>Every LINQ problem (spec §12.3).</summary>
     public static TheoryData<string> FluencySlugs() => [.. SlugsIn(VerificationProfile.Fluency)];
+
+    /// <summary>Every SQL problem (spec §13.2).</summary>
+    public static TheoryData<string> RelationalSlugs() => [.. SlugsIn(VerificationProfile.Relational)];
 
     private static List<string> SlugsIn(VerificationProfile profile)
     {
@@ -188,6 +234,20 @@ public sealed class CatalogueTests
                 Assert.Matches(@"^(for|foreach|while|do|goto)\b", lines[d.Line - 1][(d.Column - 1)..]);
             }
         });
+    }
+
+    [Theory]
+    [MemberData(nameof(RelationalSlugs))]
+    public async Task A_sql_problem_passes_relational_verification_unchanged(string slug)
+    {
+        SqlJudge.SkipUnlessAvailable();
+        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+
+        var verification = await new ProblemVerifier(SqlJudge.Create()).VerifyAsync(problem, VerificationProfile.Relational, null, Token);
+
+        Assert.True(verification.Problem is not null, $"{slug}: {string.Join(" ", verification.Errors)}");
+        Assert.Equal(problem.TimeLimitMs, verification.Problem.TimeLimitMs);
+        Assert.Equal(problem.TestCases.Select(t => t.ExpectedJson), verification.Problem.TestCases.Select(t => t.ExpectedJson));
     }
 
     [Theory]

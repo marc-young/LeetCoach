@@ -8,6 +8,7 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 @inject ILogger<ProblemWorkspace> Logger
+@inject ISqlEngine SqlEngine
 
 <PageTitle>@(_problem?.Title ?? "Problem") · LeetCoach</PageTitle>
 
@@ -62,12 +63,26 @@ else
 
                 <AnswerRulesBox Rules="problem.AnswerRules" />
 
+                @if (problem.IsSql)
+                {
+                    <SqlSchemaView Schema="@problem.Schema" />
+                }
+
                 @foreach (var (example, index) in _examples.Select((e, i) => (e, i)))
                 {
                     <div class="example">
                         <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
+                        @if (problem.IsSql)
+                        {
+                            @* Spec §13.6: a SQL example's tables and its result, as tables. *@
+                            <SqlInputTables Json="@example.InputJson" Schema="@problem.Schema" />
+                            <RowsTable Json="@example.ExpectedJson" Caption="@(problem.Comparison == ComparisonMode.Exact ? "Result (in this order)" : "Result (rows in any order)")" />
+                        }
+                        else
+                        {
                         <pre><b>Input:</b> @Display.ExampleInput(problem.Signature, example.InputJson)
 <b>Output:</b> @example.ExpectedJson</pre>
+                        }
                     </div>
                 }
 
@@ -177,6 +192,11 @@ else
                     }
                 </div>
 
+                @if (problem.IsSql && _sqlUnavailable is { } unavailable)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mx-3 mb-2">Queries can't run here: @unavailable</MudAlert>
+                }
+
                 @if (_attempt is { IsAwaitingOutcome: true })
                 {
                     <MudAlert Severity="Severity.Success" Dense="true" Class="mx-3 mb-2">
@@ -219,10 +239,10 @@ else
                 <div class="bottom-panel">
                     <MudTabs @bind-ActivePanelIndex="_tab" KeepPanelsAlive="true" Elevation="0" Rounded="false" TabPanelsClass="pa-3 bottom-panel-body" Class="bottom-tabs">
                         <MudTabPanel Text="Results">
-                            <ResultsPanel Result="_result" Mode="_resultMode" Busy="_busy" />
+                            <ResultsPanel Result="_result" Mode="_resultMode" Busy="_busy" Problem="problem" />
                         </MudTabPanel>
                         <MudTabPanel Text="@(_customInputs is { Count: > 0 } inputs ? $"Custom input ({inputs.Count})" : "Custom input")">
-                            <CustomInputs @ref="_customInputs" Signature="problem.Signature" Template="_template" />
+                            <CustomInputs @ref="_customInputs" Signature="problem.Signature" Template="_template" IsSql="problem.IsSql" SqlTemplate="@_sqlTemplate" />
                         </MudTabPanel>
                     </MudTabs>
                 </div>
@@ -246,6 +266,8 @@ else
     private Problem? _problem;
     private List<TestCase> _examples = [];
     private IReadOnlyList<string> _template = [];
+    private string _sqlTemplate = "";
+    private string? _sqlUnavailable;
 
     // The Attempt being worked on, or the one that just ended in this session; null before the first action.
     private Attempt? _attempt;
@@ -316,6 +338,13 @@ else
             _targetPatternId = ValidTarget(_problem, TargetPatternId);
             _examples = _problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).ToList();
             _template = Display.ArgumentValues(_examples.FirstOrDefault()?.InputJson, _problem.Signature.Parameters.Count);
+            _sqlTemplate = Display.Indented(_examples.FirstOrDefault()?.InputJson);
+            if (_problem.IsSql)
+            {
+                // Spec §13.3: start SQL Server now, so the first Run doesn't wait for it. It never throws.
+                _sqlUnavailable = SqlEngine.UnavailableReason;
+                _ = SqlEngine.WarmUpAsync(_lifetime.Token);
+            }
 
             var latest = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token);
             if (latest is { IsOpen: true } or { IsAwaitingOutcome: true })
@@ -386,7 +415,7 @@ else
 
     private StandaloneEditorConstructionOptions EditorOptions(StandaloneCodeEditor editor) => new()
     {
-        Language = "csharp",
+        Language = _problem?.IsSql == true ? "sql" : "csharp",
         Value = _initialCode,
         AutomaticLayout = true,
         Theme = ThemeState.IsDark ? "vs-dark" : "vs",

@@ -1,0 +1,60 @@
+@using System.Text.Json
+@* A SQL Test Case's input: each table's rows, in the schema's table and column order (spec §13.6). *@
+
+@if (_tables is null)
+{
+    <pre>@Json</pre>
+}
+else
+{
+    <div class="sql-input-tables">
+        @foreach (var (name, rows, columns) in _tables)
+        {
+            <RowsTable Json="@rows" Caption="@name" ColumnOrder="columns" />
+        }
+    </div>
+}
+
+@code {
+    private List<(string Name, string Rows, IReadOnlyList<string>? Columns)>? _tables;
+
+    /// <summary>The input: an object with one array of row objects per table.</summary>
+    [Parameter]
+    public string? Json { get; set; }
+
+    [Parameter]
+    public string? Schema { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        _tables = null;
+        if (string.IsNullOrWhiteSpace(Json))
+        {
+            return;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(Json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var schema = SqlSchema.Parse(Schema);
+            var given = document.RootElement.EnumerateObject().ToList();
+            var order = schema.Tables.Select(t => t.Name).ToList();
+            _tables = given
+                .OrderBy(p => order.FindIndex(n => SqlSchema.SameName(n, p.Name)) is var i and >= 0 ? i : int.MaxValue)
+                .Select(p => (
+                    schema.Table(p.Name)?.Name ?? p.Name,
+                    p.Value.GetRawText(),
+                    (IReadOnlyList<string>?)schema.Table(p.Name)?.Columns.Select(c => c.Name).ToList()))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            _tables = null;
+        }
+    }
+}

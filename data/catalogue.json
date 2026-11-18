@@ -19,6 +19,16 @@
       "mediumMinutes": 10,
       "hardMinutes": 20,
       "description": "Fluency with C#'s query operators: recognising which operators express an answer, and writing it without loops."
+    },
+    {
+      "slug": "sql",
+      "name": "SQL",
+      "order": 3,
+      "verification": "Relational",
+      "easyMinutes": 5,
+      "mediumMinutes": 12,
+      "hardMinutes": 25,
+      "description": "Interview-style queries in T-SQL: recognising which query technique returns exactly the right rows, NULLs, ties and duplicates included."
     }
   ],
   "patterns": [
@@ -193,6 +203,34 @@
       "problemSet": "linq",
       "teachingOrder": 10,
       "description": "Queries that do their work only when they are enumerated: returning a lazy pipeline rather than a list, enumerating a source once, and stopping as soon as the answer is known, so an endless or expensive source is read no further than it must be. `yield return` builds the same laziness by hand."
+    },
+    {
+      "slug": "sql-filtering-null-logic",
+      "name": "Filtering and NULL logic",
+      "problemSet": "sql",
+      "teachingOrder": 1,
+      "description": "Choosing rows with WHERE and computing values with CASE and COALESCE, where a comparison with NULL is neither true nor false."
+    },
+    {
+      "slug": "sql-joins",
+      "name": "Joins",
+      "problemSet": "sql",
+      "teachingOrder": 2,
+      "description": "Combining tables with inner, left and self joins, and knowing whether a condition belongs in ON or in WHERE."
+    },
+    {
+      "slug": "sql-semi-anti-joins",
+      "name": "Semi- and anti-joins",
+      "problemSet": "sql",
+      "teachingOrder": 3,
+      "description": "Keeping the rows that have, or lack, a match elsewhere: EXISTS, NOT EXISTS and LEFT JOIN … IS NULL, and why NOT IN breaks on NULL."
+    },
+    {
+      "slug": "sql-aggregation",
+      "name": "Aggregation",
+      "problemSet": "sql",
+      "teachingOrder": 4,
+      "description": "Summarising groups with GROUP BY and HAVING: counting distinct values, conditional counts and sums, and averages."
     }
   ],
   "problems": [
@@ -106835,6 +106873,1655 @@
             2
           ],
           "expected": [ [ "B1" ], [ "B2" ] ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "referral-codes",
+      "title": "Referral Codes",
+      "difficulty": "Easy",
+      "patterns": [ "sql-filtering-null-logic" ],
+      "statement": [
+        "A climbing gym gives each new member a referral code to share. When someone joins with a code, `referred_by` records",
+        "the member who referred them; someone who joined without a code has no referrer.",
+        "",
+        "Member 2 is leaving, and the gym is writing to everyone **not** referred by member 2 about a new referral scheme.",
+        "",
+        "Return the `name` of every member who was not referred by member 2, in any order. Two members can share a name;",
+        "return each of them.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Members rows <= 100`",
+        "- Ids are positive."
+      ],
+      "schema": [
+        "CREATE TABLE Members (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL,",
+        "    referred_by int NULL REFERENCES Members(id)",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [ "SELECT name", "FROM Members", "WHERE referred_by <> 2", "   OR referred_by IS NULL;" ],
+      "alternativeSolution": [ "SELECT name", "FROM Members", "WHERE CASE WHEN referred_by = 2 THEN 1 ELSE 0 END = 0;" ],
+      "plausibleMistakes": [
+        {
+          "description": "Comparing with <> alone drops the members nobody referred: NULL <> 2 is unknown, not true.",
+          "query": "SELECT name FROM Members WHERE referred_by <> 2;"
+        },
+        {
+          "description": "Tests the member's own id instead of who referred them.",
+          "query": "SELECT name FROM Members WHERE id <> 2;"
+        },
+        {
+          "description": "DISTINCT merges members who share a name.",
+          "query": "SELECT DISTINCT name FROM Members WHERE referred_by <> 2 OR referred_by IS NULL;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/find-customer-referee/",
+      "hints": [
+        "Look at the members who joined without a code. What is `referred_by` for them, and what does `referred_by <> 2` give for that value?",
+        "In SQL, comparing NULL with anything is neither true nor false, and `WHERE` keeps only the rows where the condition is true.",
+        "Keep the rows where `referred_by <> 2` **or** `referred_by IS NULL`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Ana", "referred_by": null },
+              { "id": 2, "name": "Ben", "referred_by": null },
+              { "id": 3, "name": "Cara", "referred_by": 2 },
+              { "id": 4, "name": "Dev", "referred_by": 1 },
+              { "id": 5, "name": "Eli", "referred_by": 2 },
+              { "id": 6, "name": "Fay", "referred_by": null }
+            ]
+          },
+          "expected": [
+            { "name": "Ana" },
+            { "name": "Ben" },
+            { "name": "Dev" },
+            { "name": "Fay" }
+          ]
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Gus", "referred_by": null },
+              { "id": 2, "name": "Hal", "referred_by": 1 },
+              { "id": 3, "name": "Ida", "referred_by": 2 }
+            ]
+          },
+          "expected": [
+            { "name": "Gus" },
+            { "name": "Hal" }
+          ]
+        },
+        { "input": { "Members": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Members": [
+              { "id": 2, "name": "Kim", "referred_by": null },
+              { "id": 3, "name": "Lu", "referred_by": 2 },
+              { "id": 4, "name": "Max", "referred_by": 2 }
+            ]
+          },
+          "expected": [
+            { "name": "Kim" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Ned", "referred_by": null },
+              { "id": 2, "name": "Ola", "referred_by": null },
+              { "id": 3, "name": "Pat", "referred_by": null }
+            ]
+          },
+          "expected": [
+            { "name": "Ned" },
+            { "name": "Ola" },
+            { "name": "Pat" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Sam", "referred_by": null },
+              { "id": 2, "name": "Sam", "referred_by": 1 },
+              { "id": 3, "name": "Sam", "referred_by": 2 },
+              { "id": 4, "name": "Tia", "referred_by": 3 }
+            ]
+          },
+          "expected": [
+            { "name": "Sam" },
+            { "name": "Sam" },
+            { "name": "Tia" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Uma", "referred_by": null },
+              { "id": 3, "name": "Vic", "referred_by": 1 },
+              { "id": 4, "name": "Wes", "referred_by": 3 }
+            ]
+          },
+          "expected": [
+            { "name": "Uma" },
+            { "name": "Vic" },
+            { "name": "Wes" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 1, "name": "Xan", "referred_by": null },
+              { "id": 2, "name": "Yas", "referred_by": 1 },
+              { "id": 3, "name": "Zed", "referred_by": 2 },
+              { "id": 4, "name": "Abe", "referred_by": 3 },
+              { "id": 5, "name": "Bea", "referred_by": 2 }
+            ]
+          },
+          "expected": [
+            { "name": "Xan" },
+            { "name": "Yas" },
+            { "name": "Abe" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Members": [
+              { "id": 2, "name": "Cy", "referred_by": null }
+            ]
+          },
+          "expected": [
+            { "name": "Cy" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "plank-triangles",
+      "title": "Plank Triangles",
+      "difficulty": "Medium",
+      "patterns": [ "sql-filtering-null-logic" ],
+      "statement": [
+        "A woodworking class builds triangular frames. For each frame, a student measures three planks and records their",
+        "lengths in centimetres as `a`, `b` and `c`. Sometimes a length wasn't recorded.",
+        "",
+        "Three planks make a triangle when each pair of them together is **longer** than the third. Planks that only exactly",
+        "reach (such as 1, 2 and 3) lie flat and don't make a triangle.",
+        "",
+        "Return each frame's `id` with a `verdict`: `'Yes'` if its planks make a triangle, `'No'` if they don't, and",
+        "`'Unknown'` if any of its three lengths is missing. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Planks rows <= 100`",
+        "- A recorded length is between 1 and 1,000."
+      ],
+      "schema": [
+        "CREATE TABLE Planks (",
+        "    id int PRIMARY KEY,",
+        "    a int NULL,",
+        "    b int NULL,",
+        "    c int NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT id,",
+        "       CASE",
+        "           WHEN a IS NULL OR b IS NULL OR c IS NULL THEN 'Unknown'",
+        "           WHEN a + b > c AND a + c > b AND b + c > a THEN 'Yes'",
+        "           ELSE 'No'",
+        "       END AS verdict",
+        "FROM Planks;"
+      ],
+      "alternativeSolution": [
+        "-- Relies on three-valued logic: with a NULL length, both tests are unknown, so neither WHEN matches.",
+        "SELECT id,",
+        "       CASE",
+        "           WHEN a + b > c AND a + c > b AND b + c > a THEN 'Yes'",
+        "           WHEN NOT (a + b > c AND a + c > b AND b + c > a) THEN 'No'",
+        "           ELSE 'Unknown'",
+        "       END AS verdict",
+        "FROM Planks;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Tests for missing lengths with = NULL, which is never true, so they fall through to 'No'.",
+          "query": [
+            "SELECT id,",
+            "       CASE",
+            "           WHEN a = NULL OR b = NULL OR c = NULL THEN 'Unknown'",
+            "           WHEN a + b > c AND a + c > b AND b + c > a THEN 'Yes'",
+            "           ELSE 'No'",
+            "       END AS verdict",
+            "FROM Planks;"
+          ]
+        },
+        {
+          "description": "Uses >= so planks that only exactly reach count as a triangle.",
+          "query": [
+            "SELECT id,",
+            "       CASE",
+            "           WHEN a IS NULL OR b IS NULL OR c IS NULL THEN 'Unknown'",
+            "           WHEN a + b >= c AND a + c >= b AND b + c >= a THEN 'Yes'",
+            "           ELSE 'No'",
+            "       END AS verdict",
+            "FROM Planks;"
+          ]
+        },
+        {
+          "description": "Checks only a + b > c, as if c were always the longest plank.",
+          "query": [
+            "SELECT id,",
+            "       CASE",
+            "           WHEN a IS NULL OR b IS NULL OR c IS NULL THEN 'Unknown'",
+            "           WHEN a + b > c THEN 'Yes'",
+            "           ELSE 'No'",
+            "       END AS verdict",
+            "FROM Planks;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/triangle-judgement/",
+      "hints": [
+        "There are three outcomes, so think about the order you test them in. Which test has to come first?",
+        "Any arithmetic or comparison involving NULL is unknown, and a `CASE` branch is taken only when its condition is true. How do you ask whether a value is missing?",
+        "Use `CASE`: first `WHEN a IS NULL OR b IS NULL OR c IS NULL THEN 'Unknown'`, then the three strict inequalities for `'Yes'`, and `ELSE 'No'`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Planks": [
+              { "id": 1, "a": 3, "b": 4, "c": 5 },
+              { "id": 2, "a": 1, "b": 2, "c": 10 },
+              { "id": 3, "a": null, "b": 4, "c": 5 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "verdict": "Yes" },
+            { "id": 2, "verdict": "No" },
+            { "id": 3, "verdict": "Unknown" }
+          ]
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 7, "a": 5, "b": 5, "c": 5 },
+              { "id": 8, "a": 2, "b": 2, "c": null }
+            ]
+          },
+          "expected": [
+            { "id": 7, "verdict": "Yes" },
+            { "id": 8, "verdict": "Unknown" }
+          ]
+        },
+        { "input": { "Planks": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Planks": [
+              { "id": 1, "a": 1, "b": 2, "c": 3 },
+              { "id": 2, "a": 5, "b": 5, "c": 10 },
+              { "id": 3, "a": 2, "b": 3, "c": 4 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "verdict": "No" },
+            { "id": 2, "verdict": "No" },
+            { "id": 3, "verdict": "Yes" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 4, "a": 10, "b": 1, "c": 2 },
+              { "id": 5, "a": 1, "b": 10, "c": 2 },
+              { "id": 6, "a": 6, "b": 3, "c": 4 }
+            ]
+          },
+          "expected": [
+            { "id": 4, "verdict": "No" },
+            { "id": 5, "verdict": "No" },
+            { "id": 6, "verdict": "Yes" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 9, "a": null, "b": null, "c": null }
+            ]
+          },
+          "expected": [
+            { "id": 9, "verdict": "Unknown" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 10, "a": null, "b": 1, "c": 1 },
+              { "id": 11, "a": 1, "b": null, "c": 1 },
+              { "id": 12, "a": 1, "b": 1, "c": null },
+              { "id": 13, "a": 1, "b": 1, "c": 1 }
+            ]
+          },
+          "expected": [
+            { "id": 10, "verdict": "Unknown" },
+            { "id": 11, "verdict": "Unknown" },
+            { "id": 12, "verdict": "Unknown" },
+            { "id": 13, "verdict": "Yes" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 14, "a": 1000, "b": 1000, "c": 1 },
+              { "id": 15, "a": 1000, "b": 1, "c": 1 }
+            ]
+          },
+          "expected": [
+            { "id": 14, "verdict": "Yes" },
+            { "id": 15, "verdict": "No" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Planks": [
+              { "id": 16, "a": 2, "b": 3, "c": 6 }
+            ]
+          },
+          "expected": [
+            { "id": 16, "verdict": "No" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "badge-directory",
+      "title": "Badge Directory",
+      "difficulty": "Easy",
+      "patterns": [ "sql-joins" ],
+      "statement": [
+        "A hospital is printing its staff directory. Most staff members have an access badge, but new starters don't have one",
+        "yet.",
+        "",
+        "Return every staff member's `name` with their `badge_code`, or `NULL` as the `badge_code` for someone who has no",
+        "badge. Return the rows in any order. Two staff members can share a name; list each of them.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Staff rows <= 100`",
+        "- A staff member has at most one badge."
+      ],
+      "schema": [
+        "CREATE TABLE Staff (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE Badges (",
+        "    staff_id int PRIMARY KEY REFERENCES Staff(id),",
+        "    badge_code varchar(12) NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [ "SELECT s.name, b.badge_code", "FROM Staff s", "LEFT JOIN Badges b ON b.staff_id = s.id;" ],
+      "alternativeSolution": [
+        "SELECT s.name,",
+        "       (SELECT b.badge_code FROM Badges b WHERE b.staff_id = s.id) AS badge_code",
+        "FROM Staff s;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "An inner join drops the staff members who have no badge yet.",
+          "query": "SELECT s.name, b.badge_code FROM Staff s JOIN Badges b ON b.staff_id = s.id;"
+        },
+        {
+          "description": "Starts from Badges, so the left join keeps badges rather than staff members.",
+          "query": "SELECT s.name, b.badge_code FROM Badges b LEFT JOIN Staff s ON s.id = b.staff_id;"
+        },
+        {
+          "description": "DISTINCT merges two staff members who share a name and both lack a badge.",
+          "query": "SELECT DISTINCT s.name, b.badge_code FROM Staff s LEFT JOIN Badges b ON b.staff_id = s.id;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/replace-employee-id-with-the-unique-identifier/",
+      "hints": [
+        "Every staff member must appear exactly once, whether or not they have a badge. Which table decides who is listed?",
+        "An inner join keeps only the rows that match on both sides. You need a join that keeps every row of one side and fills in NULL where nothing matches.",
+        "`FROM Staff s LEFT JOIN Badges b ON b.staff_id = s.id`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" }
+            ],
+            "Badges": [
+              { "staff_id": 1, "badge_code": "B-100" },
+              { "staff_id": 3, "badge_code": "B-300" }
+            ]
+          },
+          "expected": [
+            { "name": "Ann", "badge_code": "B-100" },
+            { "name": "Bo", "badge_code": null },
+            { "name": "Cy", "badge_code": "B-300" }
+          ]
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 5, "name": "Dee" }
+            ],
+            "Badges": []
+          },
+          "expected": [
+            { "name": "Dee", "badge_code": null }
+          ]
+        },
+        { "input": { "Staff": [], "Badges": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Eve" },
+              { "id": 2, "name": "Fin" },
+              { "id": 3, "name": "Gus" }
+            ],
+            "Badges": []
+          },
+          "expected": [
+            { "name": "Eve", "badge_code": null },
+            { "name": "Fin", "badge_code": null },
+            { "name": "Gus", "badge_code": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Hal" },
+              { "id": 2, "name": "Ida" }
+            ],
+            "Badges": [
+              { "staff_id": 2, "badge_code": "B-2" },
+              { "staff_id": 1, "badge_code": "B-1" }
+            ]
+          },
+          "expected": [
+            { "name": "Hal", "badge_code": "B-1" },
+            { "name": "Ida", "badge_code": "B-2" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Sam" },
+              { "id": 2, "name": "Sam" },
+              { "id": 3, "name": "Sam" }
+            ],
+            "Badges": [
+              { "staff_id": 2, "badge_code": "B-77" }
+            ]
+          },
+          "expected": [
+            { "name": "Sam", "badge_code": null },
+            { "name": "Sam", "badge_code": "B-77" },
+            { "name": "Sam", "badge_code": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 40, "name": "Jo" },
+              { "id": 7, "name": "Kai" },
+              { "id": 19, "name": "Lea" }
+            ],
+            "Badges": [
+              { "staff_id": 19, "badge_code": "X-19" }
+            ]
+          },
+          "expected": [
+            { "name": "Jo", "badge_code": null },
+            { "name": "Kai", "badge_code": null },
+            { "name": "Lea", "badge_code": "X-19" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Mo" }
+            ],
+            "Badges": [
+              { "staff_id": 1, "badge_code": "M-1" }
+            ]
+          },
+          "expected": [
+            { "name": "Mo", "badge_code": "M-1" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Nia" },
+              { "id": 2, "name": "Oto" }
+            ],
+            "Badges": [
+              { "staff_id": 1, "badge_code": "b-1" }
+            ]
+          },
+          "expected": [
+            { "name": "Nia", "badge_code": "b-1" },
+            { "name": "Oto", "badge_code": null }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "bonus-letters",
+      "title": "Bonus Letters",
+      "difficulty": "Medium",
+      "patterns": [ "sql-joins" ],
+      "statement": [
+        "At the end of the year a company writes to two groups of employees: everyone whose bonus is **under 1,000**, to",
+        "explain how it was worked out, and everyone who got **no bonus at all**, to explain why.",
+        "",
+        "`Bonuses` has a row only for employees who got a bonus.",
+        "",
+        "Return the `name` and bonus `amount` of every employee who gets a letter, with `NULL` as the `amount` for someone",
+        "who got no bonus. Return the rows in any order. Two employees can share a name; list each of them.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Employees rows <= 100`",
+        "- `0 <= amount <= 100,000`"
+      ],
+      "schema": [
+        "CREATE TABLE Employees (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE Bonuses (",
+        "    employee_id int PRIMARY KEY REFERENCES Employees(id),",
+        "    amount int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT e.name, b.amount",
+        "FROM Employees e",
+        "LEFT JOIN Bonuses b ON b.employee_id = e.id",
+        "WHERE b.amount < 1000",
+        "   OR b.employee_id IS NULL;"
+      ],
+      "alternativeSolution": [
+        "SELECT e.name,",
+        "       (SELECT b.amount FROM Bonuses b WHERE b.employee_id = e.id) AS amount",
+        "FROM Employees e",
+        "WHERE NOT EXISTS (SELECT 1 FROM Bonuses b WHERE b.employee_id = e.id AND b.amount >= 1000);"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Puts the amount test in ON, so the left join keeps every employee and only blanks out the large bonuses.",
+          "query": [
+            "SELECT e.name, b.amount",
+            "FROM Employees e",
+            "LEFT JOIN Bonuses b ON b.employee_id = e.id AND b.amount < 1000;"
+          ]
+        },
+        {
+          "description": "Tests only amount < 1000 in WHERE, which throws away the rows the left join added for employees with no bonus.",
+          "query": [
+            "SELECT e.name, b.amount",
+            "FROM Employees e",
+            "LEFT JOIN Bonuses b ON b.employee_id = e.id",
+            "WHERE b.amount < 1000;"
+          ]
+        },
+        {
+          "description": "An inner join never produces an employee without a bonus, so the IS NULL test can't help.",
+          "query": [
+            "SELECT e.name, b.amount",
+            "FROM Employees e",
+            "JOIN Bonuses b ON b.employee_id = e.id",
+            "WHERE b.amount < 1000 OR b.amount IS NULL;"
+          ]
+        },
+        {
+          "description": "Uses <= 1000, so a bonus of exactly 1,000 gets a letter.",
+          "query": [
+            "SELECT e.name, b.amount",
+            "FROM Employees e",
+            "LEFT JOIN Bonuses b ON b.employee_id = e.id",
+            "WHERE b.amount <= 1000 OR b.employee_id IS NULL;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/employee-bonus/",
+      "hints": [
+        "Start with a join that lists every employee next to their bonus, if they have one. What does a row look like for someone with no bonus?",
+        "A condition in `ON` decides which bonus rows get attached; a condition in `WHERE` decides which finished rows are kept. Which of the two do you need here?",
+        "`LEFT JOIN Bonuses`, then `WHERE b.amount < 1000 OR b.employee_id IS NULL`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" },
+              { "id": 4, "name": "Dee" }
+            ],
+            "Bonuses": [
+              { "employee_id": 1, "amount": 500 },
+              { "employee_id": 2, "amount": 2000 },
+              { "employee_id": 4, "amount": 999 }
+            ]
+          },
+          "expected": [
+            { "name": "Ann", "amount": 500 },
+            { "name": "Cy", "amount": null },
+            { "name": "Dee", "amount": 999 }
+          ]
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Eve" }
+            ],
+            "Bonuses": []
+          },
+          "expected": [
+            { "name": "Eve", "amount": null }
+          ]
+        },
+        { "input": { "Employees": [], "Bonuses": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Fred" },
+              { "id": 2, "name": "Gil" },
+              { "id": 3, "name": "Hana" }
+            ],
+            "Bonuses": [
+              { "employee_id": 1, "amount": 1000 },
+              { "employee_id": 2, "amount": 1001 },
+              { "employee_id": 3, "amount": 0 }
+            ]
+          },
+          "expected": [
+            { "name": "Hana", "amount": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Ian" },
+              { "id": 2, "name": "Jo" }
+            ],
+            "Bonuses": [
+              { "employee_id": 1, "amount": 5000 },
+              { "employee_id": 2, "amount": 1500 }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Kai" },
+              { "id": 2, "name": "Lia" }
+            ],
+            "Bonuses": []
+          },
+          "expected": [
+            { "name": "Kai", "amount": null },
+            { "name": "Lia", "amount": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Max" },
+              { "id": 2, "name": "Max" },
+              { "id": 3, "name": "Max" }
+            ],
+            "Bonuses": [
+              { "employee_id": 1, "amount": 300 },
+              { "employee_id": 3, "amount": 4000 }
+            ]
+          },
+          "expected": [
+            { "name": "Max", "amount": 300 },
+            { "name": "Max", "amount": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 10, "name": "Ned" },
+              { "id": 20, "name": "Ola" },
+              { "id": 30, "name": "Pia" },
+              { "id": 40, "name": "Quin" },
+              { "id": 50, "name": "Rui" }
+            ],
+            "Bonuses": [
+              { "employee_id": 10, "amount": 999 },
+              { "employee_id": 20, "amount": 1000 },
+              { "employee_id": 40, "amount": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Ned", "amount": 999 },
+            { "name": "Pia", "amount": null },
+            { "name": "Quin", "amount": 1 },
+            { "name": "Rui", "amount": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Employees": [
+              { "id": 1, "name": "Sol" }
+            ],
+            "Bonuses": [
+              { "employee_id": 1, "amount": 999 }
+            ]
+          },
+          "expected": [
+            { "name": "Sol", "amount": 999 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "unsold-products",
+      "title": "Unsold Products",
+      "difficulty": "Easy",
+      "patterns": [ "sql-semi-anti-joins" ],
+      "statement": [
+        "A homeware shop wants to clear out stock that has never sold. Every order line names the product it was for, except",
+        "a custom item made to order, whose `product_id` is `NULL`.",
+        "",
+        "Return the `name` of every product that appears on no order line, in any order. Two products can share a name; list",
+        "each of them.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Products rows, OrderLines rows <= 100`"
+      ],
+      "schema": [
+        "CREATE TABLE Products (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE OrderLines (",
+        "    id int PRIMARY KEY,",
+        "    product_id int NULL REFERENCES Products(id),",
+        "    quantity int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT p.name",
+        "FROM Products p",
+        "WHERE NOT EXISTS (SELECT 1 FROM OrderLines o WHERE o.product_id = p.id);"
+      ],
+      "alternativeSolution": [
+        "SELECT p.name",
+        "FROM Products p",
+        "LEFT JOIN OrderLines o ON o.product_id = p.id",
+        "WHERE o.id IS NULL;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "NOT IN against a column holding NULL returns nothing: p.id <> NULL is unknown for every product.",
+          "query": "SELECT name FROM Products WHERE id NOT IN (SELECT product_id FROM OrderLines);"
+        },
+        {
+          "description": "Joins on <>, which pairs a product with every other product's lines, so almost every product survives.",
+          "query": "SELECT DISTINCT p.name FROM Products p JOIN OrderLines o ON o.product_id <> p.id;"
+        },
+        {
+          "description": "DISTINCT merges two unsold products that share a name.",
+          "query": "SELECT DISTINCT p.name FROM Products p WHERE NOT EXISTS (SELECT 1 FROM OrderLines o WHERE o.product_id = p.id);"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/customers-who-never-order/",
+      "hints": [
+        "You need the products for which something does **not** exist. How would you ask, for one product, whether any order line names it?",
+        "`NOT IN (subquery)` looks natural, but think about what it does when the subquery returns a NULL among its values.",
+        "Use `WHERE NOT EXISTS (SELECT 1 FROM OrderLines o WHERE o.product_id = p.id)`, or a `LEFT JOIN` keeping the rows where the order line is missing."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Lamp" },
+              { "id": 2, "name": "Desk" },
+              { "id": 3, "name": "Rug" },
+              { "id": 4, "name": "Vase" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": 1, "quantity": 2 },
+              { "id": 2, "product_id": 3, "quantity": 1 },
+              { "id": 3, "product_id": 1, "quantity": 5 }
+            ]
+          },
+          "expected": [
+            { "name": "Desk" },
+            { "name": "Vase" }
+          ]
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Pen" },
+              { "id": 2, "name": "Ink" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": 2, "quantity": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Pen" }
+          ]
+        },
+        { "input": { "Products": [], "OrderLines": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Cup" },
+              { "id": 2, "name": "Jug" }
+            ],
+            "OrderLines": []
+          },
+          "expected": [
+            { "name": "Cup" },
+            { "name": "Jug" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Bowl" },
+              { "id": 2, "name": "Tray" },
+              { "id": 3, "name": "Mat" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": null, "quantity": 4 },
+              { "id": 2, "product_id": 2, "quantity": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Bowl" },
+            { "name": "Mat" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Fork" },
+              { "id": 2, "name": "Spoon" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": 1, "quantity": 1 },
+              { "id": 2, "product_id": 2, "quantity": 1 },
+              { "id": 3, "product_id": 2, "quantity": 9 }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Mug" },
+              { "id": 2, "name": "Mug" },
+              { "id": 3, "name": "Mug" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": 2, "quantity": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Mug" },
+            { "name": "Mug" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 5, "name": "Clock" },
+              { "id": 6, "name": "Frame" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": null, "quantity": 1 },
+              { "id": 2, "product_id": null, "quantity": 3 }
+            ]
+          },
+          "expected": [
+            { "name": "Clock" },
+            { "name": "Frame" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Products": [
+              { "id": 1, "name": "Sofa" },
+              { "id": 2, "name": "Stool" },
+              { "id": 3, "name": "Shelf" }
+            ],
+            "OrderLines": [
+              { "id": 1, "product_id": 1, "quantity": 1 },
+              { "id": 2, "product_id": 1, "quantity": 1 },
+              { "id": 3, "product_id": 1, "quantity": 2 },
+              { "id": 4, "product_id": 3, "quantity": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Stool" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "full-set-collectors",
+      "title": "Full Set Collectors",
+      "difficulty": "Medium",
+      "patterns": [ "sql-semi-anti-joins" ],
+      "statement": [
+        "A post office has issued a series of commemorative stamps, and it wants to send a certificate to every collector who",
+        "has bought the **whole series**: at least one of every stamp in `Stamps`. Collectors often buy the same stamp more",
+        "than once.",
+        "",
+        "Return the `name` of every collector who has bought every stamp, in any order. Two collectors can share a name; list",
+        "each of them who qualifies.",
+        "",
+        "**Constraints**",
+        "",
+        "- The series has at least one stamp.",
+        "- `0 <= Collectors rows, Purchases rows <= 200`"
+      ],
+      "schema": [
+        "CREATE TABLE Collectors (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE Stamps (",
+        "    id int PRIMARY KEY,",
+        "    title nvarchar(60) NOT NULL",
+        ");",
+        "CREATE TABLE Purchases (",
+        "    id int PRIMARY KEY,",
+        "    collector_id int NOT NULL REFERENCES Collectors(id),",
+        "    stamp_id int NOT NULL REFERENCES Stamps(id)",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "-- A collector qualifies when there is no stamp they haven't bought.",
+        "SELECT c.name",
+        "FROM Collectors c",
+        "WHERE NOT EXISTS (",
+        "    SELECT 1",
+        "    FROM Stamps s",
+        "    WHERE NOT EXISTS (",
+        "        SELECT 1 FROM Purchases p WHERE p.collector_id = c.id AND p.stamp_id = s.id",
+        "    )",
+        ");"
+      ],
+      "alternativeSolution": [
+        "SELECT c.name",
+        "FROM Collectors c",
+        "JOIN Purchases p ON p.collector_id = c.id",
+        "GROUP BY c.id, c.name",
+        "HAVING COUNT(DISTINCT p.stamp_id) = (SELECT COUNT(*) FROM Stamps);"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Counts purchases rather than different stamps, so buying one stamp twice can make up for a missing one.",
+          "query": [
+            "SELECT c.name",
+            "FROM Collectors c",
+            "JOIN Purchases p ON p.collector_id = c.id",
+            "GROUP BY c.id, c.name",
+            "HAVING COUNT(p.stamp_id) = (SELECT COUNT(*) FROM Stamps);"
+          ]
+        },
+        {
+          "description": "Compares with the stamps anyone has bought, so a stamp nobody bought is left out of the series.",
+          "query": [
+            "SELECT c.name",
+            "FROM Collectors c",
+            "JOIN Purchases p ON p.collector_id = c.id",
+            "GROUP BY c.id, c.name",
+            "HAVING COUNT(DISTINCT p.stamp_id) = (SELECT COUNT(DISTINCT stamp_id) FROM Purchases);"
+          ]
+        },
+        {
+          "description": "Keeps every collector who bought any stamp, not every stamp.",
+          "query": "SELECT c.name FROM Collectors c WHERE c.id IN (SELECT collector_id FROM Purchases);"
+        },
+        {
+          "description": "Groups by name only, so two collectors who share a name pool their stamps.",
+          "query": [
+            "SELECT c.name",
+            "FROM Collectors c",
+            "JOIN Purchases p ON p.collector_id = c.id",
+            "GROUP BY c.name",
+            "HAVING COUNT(DISTINCT p.stamp_id) = (SELECT COUNT(*) FROM Stamps);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/customers-who-bought-all-products/",
+      "hints": [
+        "\"Bought every stamp\" is hard to test directly. Can you turn it around into something that must **not** exist?",
+        "A collector has the whole series when there is no stamp for which there is no purchase by that collector. That's two `NOT EXISTS`, one inside the other.",
+        "`WHERE NOT EXISTS (SELECT 1 FROM Stamps s WHERE NOT EXISTS (SELECT 1 FROM Purchases p WHERE p.collector_id = c.id AND p.stamp_id = s.id))`. Counting `DISTINCT` stamps per collector against the size of the series works too."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Owl" },
+              { "id": 2, "title": "Fox" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 1, "stamp_id": 2 },
+              { "id": 3, "collector_id": 2, "stamp_id": 1 },
+              { "id": 4, "collector_id": 3, "stamp_id": 2 },
+              { "id": 5, "collector_id": 3, "stamp_id": 1 },
+              { "id": 6, "collector_id": 3, "stamp_id": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Ann" },
+            { "name": "Cy" }
+          ]
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Dee" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Elk" }
+            ],
+            "Purchases": []
+          },
+          "expected": []
+        },
+        {
+          "input": {
+            "Collectors": [],
+            "Stamps": [
+              { "id": 1, "title": "Hare" }
+            ],
+            "Purchases": []
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Eve" },
+              { "id": 2, "name": "Fin" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Ram" },
+              { "id": 2, "title": "Yak" },
+              { "id": 3, "title": "Emu" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 1, "stamp_id": 1 },
+              { "id": 3, "collector_id": 1, "stamp_id": 2 },
+              { "id": 4, "collector_id": 2, "stamp_id": 1 },
+              { "id": 5, "collector_id": 2, "stamp_id": 2 },
+              { "id": 6, "collector_id": 2, "stamp_id": 3 }
+            ]
+          },
+          "expected": [
+            { "name": "Fin" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Gus" },
+              { "id": 2, "name": "Hal" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Bat" },
+              { "id": 2, "title": "Cod" },
+              { "id": 3, "title": "Doe" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 1, "stamp_id": 2 },
+              { "id": 3, "collector_id": 2, "stamp_id": 2 },
+              { "id": 4, "collector_id": 2, "stamp_id": 1 },
+              { "id": 5, "collector_id": 2, "stamp_id": 2 }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Ivy" },
+              { "id": 2, "name": "Ivy" },
+              { "id": 3, "name": "Jay" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Gnu" },
+              { "id": 2, "title": "Hen" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 2, "stamp_id": 2 },
+              { "id": 3, "collector_id": 3, "stamp_id": 1 },
+              { "id": 4, "collector_id": 3, "stamp_id": 2 }
+            ]
+          },
+          "expected": [
+            { "name": "Jay" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Kit" },
+              { "id": 2, "name": "Lou" },
+              { "id": 3, "name": "Mia" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Ant" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 3, "stamp_id": 1 },
+              { "id": 3, "collector_id": 3, "stamp_id": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Kit" },
+            { "name": "Mia" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Kim" },
+              { "id": 2, "name": "Kim" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Ape" },
+              { "id": 2, "title": "Eel" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 1 },
+              { "id": 2, "collector_id": 1, "stamp_id": 2 },
+              { "id": 3, "collector_id": 2, "stamp_id": 2 },
+              { "id": 4, "collector_id": 2, "stamp_id": 1 }
+            ]
+          },
+          "expected": [
+            { "name": "Kim" },
+            { "name": "Kim" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Collectors": [
+              { "id": 1, "name": "Ned" },
+              { "id": 2, "name": "Oz" }
+            ],
+            "Stamps": [
+              { "id": 1, "title": "Cat" },
+              { "id": 2, "title": "Dog" },
+              { "id": 3, "title": "Pig" }
+            ],
+            "Purchases": [
+              { "id": 1, "collector_id": 1, "stamp_id": 3 },
+              { "id": 2, "collector_id": 1, "stamp_id": 2 },
+              { "id": 3, "collector_id": 1, "stamp_id": 1 },
+              { "id": 4, "collector_id": 1, "stamp_id": 3 },
+              { "id": 5, "collector_id": 2, "stamp_id": 3 },
+              { "id": 6, "collector_id": 2, "stamp_id": 3 },
+              { "id": 7, "collector_id": 2, "stamp_id": 3 }
+            ]
+          },
+          "expected": [
+            { "name": "Ned" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "busy-workshops",
+      "title": "Busy Workshops",
+      "difficulty": "Easy",
+      "patterns": [ "sql-aggregation" ],
+      "statement": [
+        "A community centre runs weekend workshops and only keeps the ones that draw a crowd. The sign-up form doesn't stop",
+        "someone signing up for the same workshop twice.",
+        "",
+        "Return every `workshop` that has at least **3 different** attendees, in any order. Attendee names identify people.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Signups rows <= 200`"
+      ],
+      "schema": [
+        "CREATE TABLE Signups (",
+        "    id int PRIMARY KEY,",
+        "    workshop nvarchar(40) NOT NULL,",
+        "    attendee nvarchar(40) NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT workshop",
+        "FROM Signups",
+        "GROUP BY workshop",
+        "HAVING COUNT(DISTINCT attendee) >= 3;"
+      ],
+      "alternativeSolution": [
+        "SELECT workshop",
+        "FROM (SELECT DISTINCT workshop, attendee FROM Signups) AS people",
+        "GROUP BY workshop",
+        "HAVING COUNT(*) >= 3;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "COUNT(*) counts sign-ups, so someone who signed up twice counts twice.",
+          "query": "SELECT workshop FROM Signups GROUP BY workshop HAVING COUNT(*) >= 3;"
+        },
+        {
+          "description": "Uses > 3, so a workshop with exactly 3 attendees is dropped.",
+          "query": "SELECT workshop FROM Signups GROUP BY workshop HAVING COUNT(DISTINCT attendee) > 3;"
+        },
+        {
+          "description": "Groups by workshop and attendee, which finds someone who signed up three times.",
+          "query": "SELECT workshop FROM Signups GROUP BY workshop, attendee HAVING COUNT(*) >= 3;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/classes-more-than-5-students/",
+      "hints": [
+        "You need one number per workshop. Which rows belong together, and what are you counting in each group?",
+        "`WHERE` filters rows before they are grouped; a condition on a group's count belongs in `HAVING`. And a repeated sign-up shouldn't count twice.",
+        "`GROUP BY workshop HAVING COUNT(DISTINCT attendee) >= 3`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Pottery", "attendee": "Ann" },
+              { "id": 2, "workshop": "Pottery", "attendee": "Bo" },
+              { "id": 3, "workshop": "Knitting", "attendee": "Ann" },
+              { "id": 4, "workshop": "Pottery", "attendee": "Cy" },
+              { "id": 5, "workshop": "Knitting", "attendee": "Ann" },
+              { "id": 6, "workshop": "Knitting", "attendee": "Bo" }
+            ]
+          },
+          "expected": [
+            { "workshop": "Pottery" }
+          ]
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Chess", "attendee": "Dee" },
+              { "id": 2, "workshop": "Chess", "attendee": "Eve" },
+              { "id": 3, "workshop": "Chess", "attendee": "Fin" },
+              { "id": 4, "workshop": "Chess", "attendee": "Gus" }
+            ]
+          },
+          "expected": [
+            { "workshop": "Chess" }
+          ]
+        },
+        { "input": { "Signups": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Choir", "attendee": "Hal" },
+              { "id": 2, "workshop": "Choir", "attendee": "Ida" },
+              { "id": 3, "workshop": "Choir", "attendee": "Jo" }
+            ]
+          },
+          "expected": [
+            { "workshop": "Choir" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Baking", "attendee": "Kai" },
+              { "id": 2, "workshop": "Baking", "attendee": "Kai" },
+              { "id": 3, "workshop": "Baking", "attendee": "Lea" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Yoga", "attendee": "Mo" },
+              { "id": 2, "workshop": "Yoga", "attendee": "Mo" },
+              { "id": 3, "workshop": "Yoga", "attendee": "Mo" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Drums", "attendee": "Nia" },
+              { "id": 2, "workshop": "Drums", "attendee": "Oto" },
+              { "id": 3, "workshop": "Drums", "attendee": "Nia" },
+              { "id": 4, "workshop": "Drums", "attendee": "Pip" },
+              { "id": 5, "workshop": "Drums", "attendee": "Oto" },
+              { "id": 6, "workshop": "Drums", "attendee": "Nia" },
+              { "id": 7, "workshop": "Sewing", "attendee": "Nia" },
+              { "id": 8, "workshop": "Sewing", "attendee": "Oto" }
+            ]
+          },
+          "expected": [
+            { "workshop": "Drums" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Film", "attendee": "Rae" },
+              { "id": 2, "workshop": "Film", "attendee": "Sol" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Signups": [
+              { "id": 1, "workshop": "Jazz", "attendee": "Tom" },
+              { "id": 2, "workshop": "Jazz", "attendee": "Uli" },
+              { "id": 3, "workshop": "Jazz", "attendee": "Val" },
+              { "id": 4, "workshop": "Poetry", "attendee": "Tom" },
+              { "id": 5, "workshop": "Poetry", "attendee": "Uli" },
+              { "id": 6, "workshop": "Poetry", "attendee": "Val" },
+              { "id": 7, "workshop": "Poetry", "attendee": "Wyn" },
+              { "id": 8, "workshop": "Clay", "attendee": "Tom" }
+            ]
+          },
+          "expected": [
+            { "workshop": "Jazz" },
+            { "workshop": "Poetry" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "review-quality",
+      "title": "Review Quality",
+      "difficulty": "Medium",
+      "patterns": [ "sql-aggregation" ],
+      "statement": [
+        "An app store wants to know whether an app's good reviews are the ones people actually see. Each review has a",
+        "`rating` from 1 to 5 and the `position` at which it is shown on the app's page (1 is the top).",
+        "",
+        "For each app, return:",
+        "",
+        "- `app`",
+        "- `quality`: the average, over the app's reviews, of `rating / position`, worked out exactly (not with whole-number",
+        "  division), and rounded to 2 decimal places.",
+        "- `poor_percentage`: the percentage of the app's reviews with a rating below 3, rounded to 2 decimal places.",
+        "",
+        "Round halves away from zero, as T-SQL's `ROUND` does. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Reviews rows <= 200`",
+        "- `1 <= rating <= 5`, `1 <= position <= 500`"
+      ],
+      "schema": [
+        "CREATE TABLE Reviews (",
+        "    id int PRIMARY KEY,",
+        "    app nvarchar(40) NOT NULL,",
+        "    rating int NOT NULL,",
+        "    position int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT app,",
+        "       ROUND(AVG(CAST(rating AS decimal(10, 4)) / position), 2) AS quality,",
+        "       ROUND(100.0 * SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) / COUNT(*), 2) AS poor_percentage",
+        "FROM Reviews",
+        "GROUP BY app;"
+      ],
+      "alternativeSolution": [
+        "SELECT app,",
+        "       ROUND(SUM(rating * 1.0 / position) / COUNT(*), 2) AS quality,",
+        "       ROUND(AVG(CASE WHEN rating < 3 THEN 100.0 ELSE 0.0 END), 2) AS poor_percentage",
+        "FROM Reviews",
+        "GROUP BY app;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "rating / position divides two ints, which throws the fractions away before averaging.",
+          "query": [
+            "SELECT app,",
+            "       ROUND(AVG(rating / position), 2) AS quality,",
+            "       ROUND(100.0 * SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) / COUNT(*), 2) AS poor_percentage",
+            "FROM Reviews",
+            "GROUP BY app;"
+          ]
+        },
+        {
+          "description": "Divides the average rating by the average position, which isn't the average of the ratios.",
+          "query": [
+            "SELECT app,",
+            "       ROUND(AVG(rating * 1.0) / AVG(position * 1.0), 2) AS quality,",
+            "       ROUND(100.0 * SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) / COUNT(*), 2) AS poor_percentage",
+            "FROM Reviews",
+            "GROUP BY app;"
+          ]
+        },
+        {
+          "description": "Multiplies by 100 and divides as ints, so the percentage loses its fraction.",
+          "query": [
+            "SELECT app,",
+            "       ROUND(AVG(CAST(rating AS decimal(10, 4)) / position), 2) AS quality,",
+            "       ROUND(SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) * 100 / COUNT(*), 2) AS poor_percentage",
+            "FROM Reviews",
+            "GROUP BY app;"
+          ]
+        },
+        {
+          "description": "Counts a rating of 3 as poor.",
+          "query": [
+            "SELECT app,",
+            "       ROUND(AVG(CAST(rating AS decimal(10, 4)) / position), 2) AS quality,",
+            "       ROUND(100.0 * SUM(CASE WHEN rating <= 3 THEN 1 ELSE 0 END) / COUNT(*), 2) AS poor_percentage",
+            "FROM Reviews",
+            "GROUP BY app;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/queries-quality-and-percentage/",
+      "hints": [
+        "Both numbers are per app, so start from `GROUP BY app`. What does each one average or count?",
+        "In T-SQL, an `int` divided by an `int` is an `int`: `1 / 3` is 0. Make one side of each division a decimal before dividing. A percentage of rows is a conditional count divided by the group's size.",
+        "`ROUND(AVG(CAST(rating AS decimal(10, 4)) / position), 2)` and `ROUND(100.0 * SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) / COUNT(*), 2)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Dog", "rating": 5, "position": 1 },
+              { "id": 2, "app": "Dog", "rating": 5, "position": 2 },
+              { "id": 3, "app": "Cat", "rating": 3, "position": 1 },
+              { "id": 4, "app": "Dog", "rating": 1, "position": 200 },
+              { "id": 5, "app": "Cat", "rating": 4, "position": 2 }
+            ]
+          },
+          "expected": [
+            { "app": "Dog", "quality": 2.5, "poor_percentage": 33.33 },
+            { "app": "Cat", "quality": 2.5, "poor_percentage": 0 }
+          ]
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Fish", "rating": 2, "position": 4 },
+              { "id": 2, "app": "Fish", "rating": 4, "position": 4 }
+            ]
+          },
+          "expected": [
+            { "app": "Fish", "quality": 0.75, "poor_percentage": 50 }
+          ]
+        },
+        { "input": { "Reviews": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Owl", "rating": 1, "position": 1 },
+              { "id": 2, "app": "Owl", "rating": 5, "position": 1 },
+              { "id": 3, "app": "Owl", "rating": 5, "position": 1 }
+            ]
+          },
+          "expected": [
+            { "app": "Owl", "quality": 3.67, "poor_percentage": 33.33 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Ant", "rating": 3, "position": 3 },
+              { "id": 2, "app": "Ant", "rating": 3, "position": 6 }
+            ]
+          },
+          "expected": [
+            { "app": "Ant", "quality": 0.75, "poor_percentage": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Bee", "rating": 4, "position": 1 },
+              { "id": 2, "app": "Bee", "rating": 2, "position": 4 }
+            ]
+          },
+          "expected": [
+            { "app": "Bee", "quality": 2.25, "poor_percentage": 50 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Elk", "rating": 1, "position": 500 }
+            ]
+          },
+          "expected": [
+            { "app": "Elk", "quality": 0, "poor_percentage": 100 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Gnu", "rating": 5, "position": 3 },
+              { "id": 2, "app": "Gnu", "rating": 5, "position": 3 },
+              { "id": 3, "app": "Gnu", "rating": 4, "position": 3 },
+              { "id": 4, "app": "Hog", "rating": 2, "position": 1 },
+              { "id": 5, "app": "Jay", "rating": 5, "position": 5 },
+              { "id": 6, "app": "Jay", "rating": 1, "position": 7 },
+              { "id": 7, "app": "Jay", "rating": 2, "position": 2 }
+            ]
+          },
+          "expected": [
+            { "app": "Gnu", "quality": 1.56, "poor_percentage": 0 },
+            { "app": "Hog", "quality": 2, "poor_percentage": 100 },
+            { "app": "Jay", "quality": 0.71, "poor_percentage": 66.67 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Reviews": [
+              { "id": 1, "app": "Koi", "rating": 5, "position": 2 },
+              { "id": 2, "app": "Koi", "rating": 4, "position": 3 },
+              { "id": 3, "app": "Koi", "rating": 3, "position": 4 },
+              { "id": 4, "app": "Koi", "rating": 2, "position": 5 },
+              { "id": 5, "app": "Koi", "rating": 1, "position": 6 }
+            ]
+          },
+          "expected": [
+            { "app": "Koi", "quality": 1.03, "poor_percentage": 40 }
+          ],
           "hidden": true
         }
       ]

@@ -23,7 +23,7 @@ else if (Result.Status == RunStatus.InternalError)
 else if (Result.Status == RunStatus.CompileError)
 {
     <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
-        <MudText Typo="Typo.subtitle2">Compile error</MudText>
+        <MudText Typo="Typo.subtitle2">@(Problem?.IsSql == true ? "The query can't run" : "Compile error")</MudText>
     </MudAlert>
     <div class="diagnostics">
         @foreach (var diagnostic in Result.Diagnostics)
@@ -51,7 +51,7 @@ else if (Mode == RunMode.Submit)
             <MudText Typo="Typo.subtitle2">@Display.Verdict(failure.Verdict)</MudText>
             <MudText Typo="Typo.body2">@Result.PassedCount / @Result.TotalCases test cases passed. The first failure is shown below@(failure.IsHidden ? " (it's a hidden test case)" : "").</MudText>
         </MudAlert>
-        <CaseDetails Case="failure" />
+        <CaseDetails Case="failure" IsSql="Problem?.IsSql == true" Ordered="Ordered" Schema="@Problem?.Schema" />
     }
 }
 else
@@ -75,7 +75,7 @@ else
                     </div>
                 </TitleContent>
                 <ChildContent>
-                    <CaseDetails Case="testCase" />
+                    <CaseDetails Case="testCase" IsSql="Problem?.IsSql == true" Ordered="Ordered" Schema="@Problem?.Schema" />
                 </ChildContent>
             </MudExpansionPanel>
         }
@@ -91,4 +91,10 @@ else
 
     [Parameter]
     public bool Busy { get; set; }
+
+    /// <summary>The Problem the result is for: a SQL Problem's cases are shown as tables.</summary>
+    [Parameter]
+    public Problem? Problem { get; set; }
+
+    private bool Ordered => Problem?.Comparison == ComparisonMode.Exact;
 }

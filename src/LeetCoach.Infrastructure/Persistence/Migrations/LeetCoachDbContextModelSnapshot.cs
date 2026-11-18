@@ -176,6 +176,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AlternativeSolution")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("AnswerRules")
                         .HasColumnType("INTEGER");
 
@@ -202,6 +205,12 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                     b.Property<string>("PlainSolution")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PlausibleMistakes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
                     b.Property<string>("ProvidedTypes")
                         .HasColumnType("TEXT");
 
@@ -213,6 +222,9 @@ namespace LeetCoach.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Schema")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Signature")

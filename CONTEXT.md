@@ -9,7 +9,7 @@ The recognisable idea a Problem Set schedules: in Algorithms a problem-solving t
 _Avoid_: Topic, tag, category (LeetCode's "topics" are data structures, not techniques)
 
 **Problem Set**:
-A separate collection of Patterns and Problems testing one kind of knowledge, with its own teaching order, its own section of the Daily Plan and its own Verification Profile. **Algorithms** is everything in v1; **LINQ** tests C#'s query operators (spec §12); **SQL** is planned and tests interview-style queries written in T-SQL. A Problem's Patterns are all in one Problem Set.
+A separate collection of Patterns and Problems testing one kind of knowledge, with its own teaching order, its own section of the Daily Plan and its own Verification Profile. **Algorithms** is everything in v1; **LINQ** tests C#'s query operators (spec §12); **SQL** tests interview-style queries written in T-SQL (spec §13). A Problem's Patterns are all in one Problem Set.
 _Avoid_: Track, course, module, deck
 
 **Problem**:

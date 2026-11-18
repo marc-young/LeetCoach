@@ -1,0 +1,67 @@
+@* A SQL Problem's tables, read-only, in place of a signature (spec §13.6): each column's type, whether it may be NULL, and
+   its keys. Shared by the workspace and the Drafts view. *@
+
+@if (!_schema.IsValid)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">This problem's tables can't be read: @string.Join(" ", _schema.Errors)</MudAlert>
+}
+else
+{
+    <div class="sql-schema @Class">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Tables</MudText>
+        @foreach (var table in _schema.Tables)
+        {
+            <table class="schema-table">
+                <caption>@table.Name</caption>
+                <tbody>
+                    @foreach (var column in table.Columns)
+                    {
+                        var foreignKey = table.ForeignKeyOf(column.Name);
+                        <tr>
+                            <td class="schema-column">
+                                @if (table.IsInPrimaryKey(column.Name))
+                                {
+                                    <MudTooltip Text="Primary key"><MudIcon Icon="@Icons.Material.Outlined.Key" Size="Size.Small" Class="schema-key" /></MudTooltip>
+                                }
+                                @column.Name
+                            </td>
+                            <td class="schema-type">@column.TypeName</td>
+                            <td class="schema-null">@(column.IsNullable ? "NULL" : "NOT NULL")</td>
+                            <td class="schema-ref">
+                                @if (foreignKey is not null)
+                                {
+                                    var position = foreignKey.Columns.ToList().FindIndex(c => SqlSchema.SameName(c, column.Name));
+                                    <span>→ @foreignKey.ReferencedTable.@foreignKey.ReferencedColumns[Math.Max(0, position)]</span>
+                                }
+                                @if (table.UniqueKeys.Any(k => k.Count == 1 && SqlSchema.SameName(k[0], column.Name)))
+                                {
+                                    <span> unique</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @foreach (var key in table.UniqueKeys.Where(k => k.Count > 1))
+            {
+                <div class="schema-note">Unique together: @string.Join(", ", key)</div>
+            }
+            @if (table.PrimaryKey.Count > 1)
+            {
+                <div class="schema-note">Primary key: (@string.Join(", ", table.PrimaryKey))</div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private SqlSchema _schema = SqlSchema.Parse(null);
+
+    [Parameter]
+    public string? Schema { get; set; }
+
+    [Parameter]
+    public string Class { get; set; } = "mb-3";
+
+    protected override void OnParametersSet() => _schema = SqlSchema.Parse(Schema);
+}

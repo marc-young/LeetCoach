@@ -69,6 +69,19 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
             problem.HasMany(p => p.TestCases).WithOne().HasForeignKey(t => t.ProblemId).OnDelete(DeleteBehavior.Cascade);
             problem.HasMany(p => p.Hints).WithOne().HasForeignKey(h => h.ProblemId).OnDelete(DeleteBehavior.Cascade);
             problem.Ignore(p => p.DefaultTargetPatternId);
+            problem.Ignore(p => p.IsSql);
+
+            // A JSON column, like Signature: a SQL Problem's Plausible Mistakes (spec §13.2) are only read and written with it.
+            problem.Property(p => p.PlausibleMistakes)
+                .HasConversion(
+                    new ValueConverter<List<PlausibleMistake>, string>(
+                        mistakes => MistakesJson.Write(mistakes),
+                        json => MistakesJson.Read(json)),
+                    new ValueComparer<List<PlausibleMistake>>(
+                        (a, b) => a!.SequenceEqual(b!),
+                        mistakes => mistakes.Aggregate(0, (hash, mistake) => HashCode.Combine(hash, mistake)),
+                        mistakes => mistakes.ToList()))
+                .HasDefaultValue(new List<PlausibleMistake>());
         });
 
         modelBuilder.Entity<ProblemPattern>(link =>
@@ -116,6 +129,33 @@ public sealed class LeetCoachDbContext(DbContextOptions<LeetCoachDbContext> opti
             settings.Property(s => s.Id).ValueGeneratedNever();
             settings.Property(s => s.AnthropicModel).HasMaxLength(100);
         });
+    }
+
+    /// <summary>Reads and writes <see cref="Problem.PlausibleMistakes"/>.</summary>
+    internal static class MistakesJson
+    {
+        public static string Write(List<PlausibleMistake> mistakes) => JsonSerializer.Serialize(mistakes, SignatureJson);
+
+        /// <summary>A missing or unreadable value reads as no mistakes, so one bad row can't stop the app loading Problems.</summary>
+        public static List<PlausibleMistake> Read(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return [];
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<List<PlausibleMistake?>>(json, SignatureJson)?
+                    .Where(m => m is not null)
+                    .Select(m => new PlausibleMistake(m!.Query ?? "", m.Description ?? ""))
+                    .ToList() ?? [];
+            }
+            catch (JsonException)
+            {
+                return [];
+            }
+        }
     }
 
     /// <summary>Reads and writes <see cref="Attempt.Pauses"/>, in UTC like every other time.</summary>
