@@ -214,6 +214,89 @@ public sealed class DraftReviewTests
         Assert.Empty(progress);
     }
 
+    [Fact]
+    public async Task Editing_a_sql_drafts_mistake_to_one_no_hidden_case_catches_is_refused_and_not_saved()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateSqlAsync(world);
+        Assert.Equal("sql", (await world.Review().ProblemSetOfAsync(draft, Token)).Slug);
+        var edited = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+
+        // Equivalent to the Reference Solution on every small table, so nothing in the hidden cases can tell it apart.
+        edited.PlausibleMistakes =
+        [
+            edited.PlausibleMistakes[0],
+            new PlausibleMistake("SELECT customer FROM Orders GROUP BY customer HAVING COUNT(*) > 1 AND COUNT(*) < 1000;", "Gives up on huge customers."),
+            edited.PlausibleMistakes[2],
+        ];
+        var refused = await world.Review().SaveAsync(edited, accept: false, null, Token);
+
+        Assert.False(refused.Succeeded);
+        Assert.Contains(refused.Details, d => d.Contains("Plausible Mistake 2 (“Gives up on huge customers.”) passes every hidden Test Case", StringComparison.Ordinal));
+        var stored = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!;
+        Assert.Equal(ProblemStatus.Draft, stored.Status);
+        Assert.Equal(draft.PlausibleMistakes, stored.PlausibleMistakes);
+    }
+
+    [Fact]
+    public async Task Editing_a_sql_drafts_alternative_solution_to_a_correct_variant_reverifies_and_saves_it()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateSqlAsync(world);
+        var edited = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        const string variant = "SELECT DISTINCT customer FROM Orders o WHERE (SELECT COUNT(*) FROM Orders p WHERE p.customer = o.customer) > 1;";
+        edited.AlternativeSolution = variant;
+        var progress = new List<string>();
+
+        var saved = await world.Review().SaveAsync(edited, accept: true, new ListProgress(progress), Token);
+
+        Assert.True(saved.Succeeded, saved.Error + string.Join(" | ", saved.Details));
+        Assert.Contains(progress, p => p.Contains("Alternative Solution", StringComparison.Ordinal));
+        var stored = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!;
+        Assert.Equal(ProblemStatus.Accepted, stored.Status);
+        Assert.Equal(variant, stored.AlternativeSolution);
+
+        // A wrong variant is refused instead (counts orders, but needs three): it disagrees on the case with a two-order customer.
+        var other = await GenerateSqlAsync(world);
+        var wrong = (await world.Problems.GetBySlugAsync(other.Slug, Token))!.Clone();
+        wrong.AlternativeSolution = "SELECT customer FROM Orders GROUP BY customer HAVING COUNT(*) >= 3;";
+        var refused = await world.Review().SaveAsync(wrong, accept: false, null, Token);
+        Assert.False(refused.Succeeded);
+        Assert.Contains(refused.Details, d => d.StartsWith("The Alternative Solution disagrees on Hidden test case 7", StringComparison.Ordinal));
+        Assert.Equal(SqlDrafts.Alternative, (await world.Problems.GetBySlugAsync(other.Slug, Token))!.AlternativeSolution);
+    }
+
+    [Fact]
+    public async Task An_edit_cannot_change_a_sql_drafts_schema()
+    {
+        SqlJudge.SkipUnlessAvailable();
+        await using var world = await GenerationWorld.CreateAsync();
+        var draft = await GenerateSqlAsync(world);
+        var edited = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!.Clone();
+        edited.Title = "Frequent Buyers";
+        edited.Schema = "CREATE TABLE Orders (id int PRIMARY KEY, customer nvarchar(40) NOT NULL, amount int NOT NULL, note nvarchar(10) NULL);";
+        var progress = new List<string>();
+
+        var saved = await world.Review().SaveAsync(edited, accept: false, new ListProgress(progress), Token);
+
+        // The wording is saved; the schema stays as stored, and since nothing else changed the judge isn't run.
+        Assert.True(saved.Succeeded, saved.Error + string.Join(" | ", saved.Details));
+        Assert.Empty(progress);
+        var stored = (await world.Problems.GetBySlugAsync(draft.Slug, Token))!;
+        Assert.Equal("Frequent Buyers", stored.Title);
+        Assert.Equal(SqlDrafts.Schema, stored.Schema);
+    }
+
+    private static async Task<Problem> GenerateSqlAsync(GenerationWorld world)
+    {
+        var pattern = await world.PatternAsync("sql-aggregation");
+        var result = await world.Service(new ScriptedGenerator(ScriptedGenerator.Reply(SqlDrafts.RepeatCustomersRepaired())))
+            .GenerateAsync(new GenerationOrder(pattern.Id, Difficulty.Easy, null), null, Token);
+        return result.Problem ?? throw new InvalidOperationException(result.Error + string.Join(" | ", result.Details));
+    }
+
     private static async Task<Problem> GenerateLinqAsync(GenerationWorld world)
     {
         var pattern = await world.PatternAsync("linq-filtering-projection");
