@@ -207,7 +207,15 @@ internal sealed partial class SqlServerHost(IOptions<SqlJudgeOptions> options, I
             var names = new List<string>();
             await using (var list = connection.CreateCommand())
             {
-                list.CommandText = "SELECT name FROM sys.databases WHERE name LIKE @prefix";
+                // Another process may share the instance (a second app, or a test run beside the app), and one of its Runs
+                // may be in flight: only a database that is old enough and that nobody is connected to is a leftover.
+                // Between two cases a Run holds no connection, so the age matters too.
+                list.CommandText = """
+                    SELECT d.name FROM sys.databases d
+                    WHERE d.name LIKE @prefix
+                      AND d.create_date < DATEADD(MINUTE, -10, GETDATE())
+                      AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions s WHERE s.database_id = d.database_id)
+                    """;
                 list.Parameters.AddWithValue("@prefix", DatabasePrefix.Replace("_", "[_]", StringComparison.Ordinal) + "%");
                 await using var reader = await list.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
