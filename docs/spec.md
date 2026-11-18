@@ -551,7 +551,7 @@ No Attempts are created from progress made outside LeetCoach. Under ADR 0004 the
 #### 12.10 Not included
 
 - Problems that span Problem Sets, and Problem Sets in languages other than C#.
-- `IQueryable` and translation to SQL (EF Core). That would need a database inside the harness, which is a different Problem Set.
+- `IQueryable` and translation to SQL (EF Core). That would need a database inside the harness, which is a different Problem Set (SQL, §13).
 - `ILookup`, `IGrouping` and value tuples as signature types. Problems use `Dictionary` and Provided Types instead.
 - Answer Rules beyond the four in §12.6, such as "no `ToList`". `maxPasses` and `deferred` (§12.5) test what such a rule would be for, and test it by behaviour.
 
@@ -634,3 +634,151 @@ These came up while building LINQ generation: the Fluency prompt and draft schem
 9. **The Drafts view shows a LINQ draft as the workspace will**: the Rules box under the statement (one shared component), its Provided Types above the stub, and the Plain Solution in place of the Brute Force.
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.
+
+## 13. The SQL Problem Set (planned)
+
+The third Problem Set is **SQL**: the queries asked in SQL interview rounds (joins, anti-joins, aggregation, window functions, gaps and islands), written in T-SQL and run against SQL Server. It tests whether the user gets exactly the right rows, including on NULLs, ties, duplicates and rows with no match. Neither existing Verification Profile can verify that, so it has its own (ADR 0010).
+
+Out of scope: the T-SQL dialect for its own sake (`MERGE`, `TRY/CATCH`, procedures, transactions), and DML (see §13.10).
+
+#### 13.1 Model and planning
+
+SQL is a Problem Set like LINQ, and §12.1–12.2 apply unchanged: its own Patterns and teaching order, its own Daily Plan section and planning settings, and it starts **inactive** with 1 Problem and 1 new Pattern a day.
+
+- **Problem** gains `Schema` (the tables, §13.4), `Ordered` (§13.5), `AlternativeSolution?` and `PlausibleMistakes` (§13.2). A SQL Problem has no signature, Provided Types, Answer Rules, Brute Force, Plain Solution or large cases.
+- **If SQL Server LocalDB isn't installed**, the SQL Problem Set can't be turned on, and Settings says why. Everything else works, as when generation has no API key (§8.5).
+
+#### 13.2 The Relational profile
+
+ADR 0010 explains why neither Algorithmic nor Fluency fits. **Relational** keeps ADR 0008's two goals:
+
+- **An Alternative Solution** is a second correct query, written by a different method from the Reference Solution (e.g. a correlated subquery where the Reference Solution ranks with a window function). It must agree with every Test Case. It is the independent cross-check of the expected outputs.
+- **Plausible Mistakes**: 2–4 realistic wrong queries, each with a one-line description of what is wrong (an `INNER JOIN` where rows without a match must survive; `RANK` where ties mustn't skip; `= NULL`; `COUNT(*)` for `COUNT(column)`; `NOT IN` against a column holding NULL). **Each must fail at least one hidden Test Case.** This proves the hidden cases catch the bugs the Pattern is about.
+- The Reference Solution must pass every Test Case. Every solution and mistake must pass the one-query check (§13.3).
+- The Time Limit is a flat 2000 ms. It only stops runaway queries, such as an accidental cross join.
+- Test Cases: 2–3 visible and 6–12 hidden. The hidden ones must cover the cases SQL makes easy to get wrong: empty tables, NULLs, ties, duplicates, rows with no match and groups of one.
+- Expected Time defaults are Easy 5, Medium 12 and Hard 25 minutes.
+
+None of the three solutions is shown while practising, apart from the Reference Solution as now (§6.6).
+
+#### 13.3 Execution
+
+SQL is judged against **SQL Server LocalDB** (T-SQL, the real engine), not an emulator.
+
+- **The instance** is a dedicated LocalDB instance named `LeetCoach`, created and started on demand. LeetCoach never uses the shared `MSSQLLocalDB`, so it can't touch the user's own databases.
+- **Cold start**: LocalDB stops itself when idle and takes several seconds to start. The instance is warmed up in the background when a SQL Problem is opened, so the first Run isn't the slow one.
+- **The judge runs in the app's process** through `Microsoft.Data.SqlClient`, not through the harness: there is no user code to load. ADR 0006 still applies: this is not a sandbox. Runs share the existing semaphore, so timings stay meaningful.
+- **Each Run or Submit gets a scratch database**, `LeetCoach_Judge_<guid>`, built from the Problem's schema and dropped afterwards. Each Test Case inserts its rows in a transaction, runs the query, reads the results and rolls back. Any `LeetCoach_Judge_*` database left by a crash is dropped at startup.
+- **Collation** is SQL Server's default, `SQL_Latin1_General_CP1_CI_AS` (case-insensitive), as an interview or a real database would have. ADR 0009's hostile culture doesn't carry over: collation is a property of the schema the user is given, not a bug in their code. A Problem where case matters says so and tests it.
+- `MAXRECURSION` stays at its default of 100.
+
+**The answer is one query**: a single `SELECT`, optionally led by `WITH` CTEs, whose result set is the answer. It is parsed with `Microsoft.SqlServer.TransactSql.ScriptDom` before anything runs.
+- A parse error is a compile error with inline markers (§6.5).
+- Anything that isn't one query is refused as a compile error, `LC0201`, at the offending statement. That covers DML, DDL, several statements, `EXEC`, `SELECT … INTO`, variables and temp tables. No case runs, and a Submit still counts in `SubmitCount`, as for Answer Rules (§12.6).
+- An error SQL Server raises while running (an invalid column, a divide by zero, a failed conversion) is a runtime error on that Test Case, at the line SQL Server reports.
+
+#### 13.4 Schema and Test Cases
+
+- **`Schema`** is `CREATE TABLE` statements only: column types, `PRIMARY KEY`, `NOT NULL`, `UNIQUE` and `FOREIGN KEY`. The validator checks it with ScriptDom.
+- **Column types** are those in the table below. `char`/`nchar` (their space padding makes exact comparison a trap that is about schema design, not queries), `datetime`, `money`, `uniqueidentifier`, `xml`, spatial types and `sql_variant` are refused.
+
+| SQL type | JSON | Note |
+| --- | --- | --- |
+| `int`, `bigint`, `smallint`, `tinyint` | number | |
+| `decimal(p,s)`, `numeric` | number | compared by value |
+| `float`, `real` | number | compared within `double` precision |
+| `nvarchar(n)`, `varchar(n)` | string | |
+| `date`, `datetime2`, `time` | ISO string | |
+| `bit` | `true`/`false` | `1`/`0` also accepted in input |
+
+- **Input** is an object with one property per table, each an array of row objects: `{"Orders": [{"id": 1, "customerId": 7, "amount": 12.50}], "Customers": []}`. Every table must appear (an empty array is allowed), and every row must give every column, with `null` only for a nullable column, so a typo can't silently test something else (as with Provided Types, §12.4). Table and column names match case-insensitively, as SQL Server does under this collation.
+- **Constraints are enforced**: a Test Case that breaks a key, `NOT NULL` or a foreign key fails verification, so every case is data that could really exist.
+- **Expected output** is an array of row objects: `[{"name": "Ann", "total": 30}]`.
+- **Custom input** uses the same format.
+
+#### 13.5 Comparing result sets
+
+- **Rows** compare as a multiset (duplicates count), unless the Problem is `Ordered`, when they compare in order and the statement must say how to order them.
+- **Columns** are matched by name, case-insensitively. Column order is ignored. A missing or extra column fails the case with a plain message ("expected a column `total_spent`; the result has `spent`").
+- **Values**: NULL equals NULL for this purpose. Numbers compare by value (`150` equals `150.00`). Dates and times compare in ISO form. Strings compare exactly, case and trailing spaces included. Result columns of any type SQL Server can produce are read by their .NET type, so a computed `money` or `float` still compares.
+
+#### 13.6 Workspace
+
+- In place of the signature and "Provided for you", the statement shows **the schema**: each table's columns, types and keys, read-only. Visible Test Cases are shown as small tables.
+- The editor is Monaco in `sql` mode. The starter code is a `SELECT` with a comment naming the expected columns.
+- **Wrong-answer feedback** shows the expected and actual result sets as tables, with missing and unexpected rows highlighted, in place of a JSON diff.
+
+#### 13.7 Generation
+
+- The Relational profile has its own system prompt and draft schema (§12.16 item 2). The draft gives `schema`, `ordered`, Test Cases as in §13.4, `referenceSolution`, `alternativeSolution`, `plausibleMistakes` (2–4, each a query and a description), Hints and `similarLeetCodeUrl`.
+- **`SimilarLeetCodeUrl` is kept** for SQL. Unlike LINQ, interview SQL Problems have real LeetCode counterparts, and solving the original afterwards is useful. ADR 0005 still applies: the text is never copied.
+- The prompt asks for scenarios that need the Pattern, not "use `LAG`" exercises, with only the last Hint naming the technique (§12.7).
+- **Repair** (at most 2) also triggers when the Alternative Solution disagrees, or when a Plausible Mistake passes every hidden case. For an uncaught mistake, the model may only **add a Test Case that catches it**, never drop or replace the mistake: a check the model can swap out is one it can quietly dodge.
+- The Drafts view shows the schema, the Alternative Solution and the Plausible Mistakes. Editing a draft re-verifies it by the Relational profile.
+
+#### 13.8 Catalogue
+
+- `problemSets` gains `sql` (Relational). Problems gain `schema`, `ordered`, `alternativeSolution` and `plausibleMistakes`, each left out when empty, so export reproduces existing entries byte for byte.
+- `CatalogueTests` runs every SQL Problem through the Relational checks. Without LocalDB those tests are reported as **skipped** with a reason, never passed.
+
+#### 13.9 The SQL Problem Set
+
+Patterns, in teaching order:
+
+| # | Pattern | Covers |
+| --- | --- | --- |
+| 1 | Filtering and NULL logic | `WHERE`, three-valued logic, `IS NULL`, `CASE`, `COALESCE` |
+| 2 | Joins | inner, left and self joins; join conditions vs `WHERE` |
+| 3 | Semi- and anti-joins | `EXISTS`, `NOT EXISTS`, `LEFT JOIN … IS NULL`, the `NOT IN` and NULL trap |
+| 4 | Aggregation | `GROUP BY`, `HAVING`, `COUNT(DISTINCT …)`, conditional aggregation |
+| 5 | Subqueries | scalar, correlated, derived tables, CTEs |
+| 6 | Set operations | `UNION` vs `UNION ALL`, `INTERSECT`, `EXCEPT` |
+| 7 | Strings and dates | `STRING_AGG`, `LIKE`, `DATEADD`/`DATEDIFF`, date bucketing |
+| 8 | Ranking and top-N per group | `ROW_NUMBER`, `RANK`, `DENSE_RANK`, ties |
+| 9 | Window aggregates | running totals, moving averages, `LAG`/`LEAD`, frames |
+| 10 | Gaps and islands | consecutive runs, streaks, sessions |
+| 11 | Recursive CTEs | hierarchies, generating date series |
+| 12 | Pivoting | conditional aggregation as a pivot, `PIVOT`/`UNPIVOT` |
+
+**Seed content.** LeetCode's Top SQL 50 study plan is the syllabus for Patterns 1–7, not the source text (ADR 0005), as the PYnative exercises were for LINQ (§12.12 item 8). Patterns 8–12 cover what that list mostly leaves out and what separates Medium and Hard SQL interviews. The initial target is 2 hand-written Problems per Pattern (one Easy, one Medium), each an original scenario carrying the `SimilarLeetCodeUrl` of the idea it is modelled on, where there is one. Generation fills in the rest, to 3–5 per Pattern. Top SQL 50's DML Problems are rewritten as queries ("return the rows to keep").
+
+#### 13.10 Not included
+
+- DML Problems judged by a table's state afterwards, procedures, functions and transactions. These could be added later as a separate answer shape.
+- Performance: indexes, sargability, query plans. Relational can't test speed (ADR 0010).
+- Engines other than SQL Server, and running without LocalDB.
+- Showing Plausible Mistakes to the user, or diagnosing a failed Submit by them (`docs/future-features.md`).
+
+#### 13.11 Building it
+
+In vertical slices, as in §12.11:
+
+1. **Thinnest SQL**:
+   - the Relational profile, the LocalDB judge and its lifecycle, the one-query check and error markers (§13.2–13.3)
+   - the schema and Test Case format and the result-set comparison (§13.4–13.5)
+   - the schema panel and result-set diff (§13.6)
+   - the Catalogue format (§13.8)
+   - Patterns 1–4 with their 8 seed Problems
+
+   **Done when** the SQL section can be turned on and introduces Pattern 1; a `DELETE` is refused with a marker; a wrong answer shows the row diff; every seed Problem's Alternative Solution agrees and every Plausible Mistake fails a hidden case; and the Algorithms and LINQ plans, their tests and the exported Catalogue are unchanged.
+   It can be split if needed: first the judge alone, proven by runner tests, then the UI and the seed Problems.
+2. **The rest of the syllabus**: Patterns 5–12 and their 16 seed Problems, with any judge gaps they expose, such as a clear message when `MAXRECURSION` is hit.
+   **Done when** every seed Problem passes `CatalogueTests`.
+3. **Generation** (§13.7). It comes last because the draft schema follows the format.
+   **Done when** a SQL Problem is generated, verified (including a repair that adds a case to catch a mistake), accepted, offered in the SQL section of the Daily Plan and exported.
+
+#### 13.12 Decisions to confirm
+
+1. **Interview SQL, written in T-SQL**, named SQL. The dialect for its own sake is out of scope.
+2. **SQL Server LocalDB** runs the queries. Without it, the SQL Problem Set can't be turned on, and its tests are skipped.
+3. **Each Problem declares its own tables**, and a Test Case is the rows in them. There is no shared sample database.
+4. **Top SQL 50 is a syllabus**, extended with Patterns 8–12, and `SimilarLeetCodeUrl` is kept for SQL.
+5. **An answer is one `SELECT`**, optionally led by CTEs. DML Problems are rewritten as queries.
+6. **A third Verification Profile, Relational**: an Alternative Solution and Plausible Mistakes (ADR 0010).
+7. **Rows compare as a multiset** unless the Problem is `Ordered`. Column names are required, case-insensitively, and column order is ignored.
+8. **The default case-insensitive collation**, not a hostile one.
+9. **One scratch database per Run or Submit**, with each Test Case rolled back, in the app's process, on a dedicated `LeetCoach` LocalDB instance.
+10. **ScriptDom checks the answer before it runs**: parse errors and non-queries (`LC0201`) are compile errors.
+11. **Strict Test Case data**: every table and column given, constraints enforced, and a restricted set of column types (no `char`/`nchar`).
+12. **Repair may only add a Test Case** to catch an uncaught Plausible Mistake, never drop or replace it.
+13. **Plausible Mistakes are never shown** to the user for now.

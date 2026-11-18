@@ -9,7 +9,7 @@ So each Problem Set has a **Verification Profile**. **Algorithmic** is v1's rule
 - **Independent cross-check**: a **Plain Solution**, an obviously correct answer usually written with loops, must agree with every Test Case. It does the Brute Force's job of confirming the model's expected values.
 - **The Problem measures the skill**: every Fluency Problem has at least one **Answer Rule** (e.g. `NoLoops`), which the Reference Solution must satisfy and the Plain Solution must break. This proves the rules really constrain the answer, as a Brute Force timing out proves the large cases do. Behaviour that matters in LINQ, such as single enumeration, early exit and deferral, is checked by instrumented sequence inputs rather than by time.
 
-A third profile is not expected soon. A new Problem Set picks an existing profile unless its Problems can't meet either.
+A third profile is not expected soon. A new Problem Set picks an existing profile unless its Problems can't meet either. (SQL couldn't, and got a third: see ADR 0010.)
 
 ## Consequences
 

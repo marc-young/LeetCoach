@@ -5,11 +5,11 @@ A practice planner and workspace for coding-interview preparation: it decides wh
 ## Language
 
 **Pattern**:
-The recognisable idea a Problem Set schedules: in Algorithms a problem-solving technique (e.g. sliding window, two pointers, topological sort), in LINQ a choice of operators (e.g. a left join). Patterns are what LeetCoach schedules and measures mastery of. Each belongs to one Problem Set.
+The recognisable idea a Problem Set schedules: in Algorithms a problem-solving technique (e.g. sliding window, two pointers, topological sort), in LINQ a choice of operators (e.g. a left join), in SQL a query technique (e.g. an anti-join, top-N per group). Patterns are what LeetCoach schedules and measures mastery of. Each belongs to one Problem Set.
 _Avoid_: Topic, tag, category (LeetCode's "topics" are data structures, not techniques)
 
 **Problem Set**:
-A separate collection of Patterns and Problems testing one kind of knowledge, with its own teaching order, its own section of the Daily Plan and its own Verification Profile. **Algorithms** is everything in v1; **LINQ** is planned (spec §12). A Problem's Patterns are all in one Problem Set.
+A separate collection of Patterns and Problems testing one kind of knowledge, with its own teaching order, its own section of the Daily Plan and its own Verification Profile. **Algorithms** is everything in v1; **LINQ** tests C#'s query operators (spec §12); **SQL** is planned and tests interview-style queries written in T-SQL. A Problem's Patterns are all in one Problem Set.
 _Avoid_: Track, course, module, deck
 
 **Problem**:
@@ -41,12 +41,20 @@ An obviously correct but deliberately slow solution stored with a Problem. Verif
 _Avoid_: Naive solution, slow solution
 
 **Verification Profile**:
-The rules a Problem Set's Problems are verified by. **Algorithmic** requires large Test Cases and a Brute Force; **Fluency** requires Answer Rules and a Plain Solution instead (ADR 0008).
+The rules a Problem Set's Problems are verified by. **Algorithmic** requires large Test Cases and a Brute Force; **Fluency** requires Answer Rules and a Plain Solution instead (ADR 0008); **Relational** requires an Alternative Solution and Plausible Mistakes (ADR 0010).
 _Avoid_: Mode, validation type
 
 **Plain Solution**:
 In a Fluency Problem Set, an obviously correct solution that ignores the Answer Rules, usually written with loops. Verification checks that it passes every Test Case and breaks at least one Answer Rule. Never shown while practising.
 _Avoid_: Loop solution, Brute Force (that one must be slow)
+
+**Alternative Solution**:
+In a Relational Problem Set, a second correct query written by a different method from the Reference Solution. Verification checks that it agrees with every Test Case. Never shown while practising.
+_Avoid_: Second solution, Plain Solution (that one breaks an Answer Rule)
+
+**Plausible Mistake**:
+In a Relational Problem Set, a realistic wrong query stored with a Problem (e.g. an inner join where an outer one is needed). Verification checks that each one fails at least one hidden Test Case, proving the cases catch the bugs the Pattern is about. Never shown while practising.
+_Avoid_: Wrong answer, decoy, mutant
 
 **Answer Rule**:
 A constraint on how a Fluency Problem's answer is written (e.g. no loops, a single expression, query syntax), checked from the code before any Test Case runs and reported like a compile error.
