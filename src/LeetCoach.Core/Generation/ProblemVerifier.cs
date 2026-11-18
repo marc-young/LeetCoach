@@ -15,6 +15,12 @@ public sealed record VerificationSummary(
 /// <summary>A verified copy of the Problem, or the reasons it failed, phrased so the model can fix them.</summary>
 public sealed record Verification(Problem? Problem, IReadOnlyList<string> Errors, VerificationSummary? Summary)
 {
+    /// <summary>
+    /// Relational only: the Plausible Mistakes that passed every hidden case. A repair must keep them and add a case that
+    /// catches them (spec §13.7).
+    /// </summary>
+    public IReadOnlyList<PlausibleMistake> UncaughtMistakes { get; init; } = [];
+
     public static Verification Failed(params IEnumerable<string> errors) => new(null, errors.ToList(), null);
 }
 
@@ -382,7 +388,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         }
 
         // 2. The Alternative Solution: an independent cross-check of the expected outputs.
-        if (SameQuery(verified.AlternativeSolution!, verified.ReferenceSolution))
+        if (DraftValidator.SameQuery(verified.AlternativeSolution, verified.ReferenceSolution))
         {
             return Verification.Failed("The Alternative Solution is the Reference Solution again. Write it a different way (e.g. a subquery instead of a join), so the two can cross-check each other.");
         }
@@ -410,6 +416,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
 
         // 3. Each Plausible Mistake must be caught by a hidden case.
         progress?.Report($"Checking that the hidden cases catch each of the {verified.PlausibleMistakes.Count} Plausible Mistakes");
+        var uncaught = new List<PlausibleMistake>();
         for (var i = 0; i < verified.PlausibleMistakes.Count; i++)
         {
             var mistake = verified.PlausibleMistakes[i];
@@ -422,8 +429,21 @@ public sealed class ProblemVerifier(ICodeRunner runner)
                 continue;
             }
 
+            if (run.Cases.Any(c => c.IsFailure && UnknownNameErrors.Contains(c.Error?.Type ?? "")))
+            {
+                // A name the schema doesn't have is a query that can't run against these tables, not a mistake caught by
+                // the data. Counting it would let a repair "catch" a mistake by renaming the column it reads.
+                uncaught.Add(mistake);
+                var failure = run.Cases.First(c => c.IsFailure && UnknownNameErrors.Contains(c.Error?.Type ?? ""));
+                errors.Add(
+                    $"Plausible Mistake {i + 1} (“{Shorten(mistake.Description)}”) refers to a name the schema doesn't have ({failure.Error!.Type}: {Shorten(failure.Error.Message)}). "
+                    + "It must run against the tables and return wrong rows, so a hidden case catches it by its data.");
+                continue;
+            }
+
             if (!run.Cases.Any(c => c.IsHidden && c.IsFailure && c.Error?.Type != "InvalidTestData"))
             {
+                uncaught.Add(mistake);
                 errors.Add(
                     $"Plausible Mistake {i + 1} (“{Shorten(mistake.Description)}”) passes every hidden Test Case"
                     + (run.Cases.Any(c => c.IsFailure) ? " (it only fails a visible one)" : "")
@@ -432,16 +452,12 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         }
 
         return errors.Count > 0
-            ? Verification.Failed(Limit(errors))
+            ? Verification.Failed(Limit(errors)) with { UncaughtMistakes = uncaught }
             : new Verification(verified, [], new VerificationSummary(cases.Count, 0, slowest, verified.TimeLimitMs, 0));
     }
 
-    /// <summary>Two queries that differ only in whitespace, semicolons and letter case are the same query.</summary>
-    private static bool SameQuery(string a, string b)
-    {
-        static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c) && c != ';')).ToUpperInvariant();
-        return Squash(a) == Squash(b);
-    }
+    /// <summary>SQL Server's errors for a column, table or alias that doesn't exist, or a column name two tables share.</summary>
+    private static readonly HashSet<string> UnknownNameErrors = new(StringComparer.Ordinal) { "Msg 207", "Msg 208", "Msg 209", "Msg 4104" };
 
     /// <summary>The broken Answer Rules a run was refused for, or an empty list.</summary>
     private static List<CompileDiagnostic> BrokenRules(RunResult result) =>

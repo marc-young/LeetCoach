@@ -25,9 +25,12 @@
 
         <MudTextField T="string" @bind-Value="_description" Label="Description (optional)" Variant="Variant.Outlined" Lines="3"
                       MaxLength="GenerationService.MaxDescriptionLength"
-                      HelperText="@(ProblemSetOf(_patternId)?.Verification == VerificationProfile.Fluency
-                          ? "A setting or twist to aim for, e.g. “about a library's loans” or “keep the members with no loans”."
-                          : "A setting or twist to aim for, e.g. “about train timetables” or “needs a monotonic deque”.")" />
+                      HelperText="@(ProblemSetOf(_patternId)?.Verification switch
+                          {
+                              VerificationProfile.Fluency => "A setting or twist to aim for, e.g. “about a library's loans” or “keep the members with no loans”.",
+                              VerificationProfile.Relational => "A setting or twist to aim for, e.g. “about a clinic's appointments” or “ties share a place”.",
+                              _ => "A setting or twist to aim for, e.g. “about train timetables” or “needs a monotonic deque”.",
+                          })" />
 
         <MudText Typo="Typo.caption" Class="muted d-block mt-3">
             Claude drafts the problem, then LeetCoach compiles and runs it, and asks for fixes if anything fails. It usually takes

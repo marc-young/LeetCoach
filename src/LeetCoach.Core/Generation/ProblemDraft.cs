@@ -54,6 +54,15 @@ public sealed record ProblemDraft
     /// <summary>Fluency only (spec §12.3): an obviously correct solution that ignores the Answer Rules.</summary>
     public string PlainSolution { get; init; } = "";
 
+    /// <summary>Relational only (spec §13.4): the <c>CREATE TABLE</c> statements the queries run against.</summary>
+    public string? Schema { get; init; }
+
+    /// <summary>Relational only (spec §13.2): a second correct query, written by a different method.</summary>
+    public string AlternativeSolution { get; init; } = "";
+
+    /// <summary>Relational only (spec §13.2): realistic wrong queries, each with what is wrong with it.</summary>
+    public IReadOnlyList<PlausibleMistake> PlausibleMistakes { get; init; } = [];
+
     /// <summary>Slugs of the Patterns the Problem practises, the requested one first.</summary>
     public IReadOnlyList<string> PatternSlugs { get; init; } = [];
 }

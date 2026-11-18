@@ -813,3 +813,14 @@ These came up while writing Patterns 5–12 and probing the judge with the T-SQL
 5. **`money` and `smallmoney` results compare as numbers.** `hierarchyid`, `geometry` and `geography` results are a runtime error that asks for the value as text, not a judge failure.
 6. **A misspelt first keyword is reported as a typo** (`SELEC 1` would otherwise call a procedure named `SELEC`). When the first statement is refused, the statements after it get no further markers.
 7. **Leftover scratch databases are dropped only when they are more than 10 minutes old and unused.** Another process can share the instance, such as a test run beside the app, or a second copy of the app.
+
+#### 13.15 Decisions made while building slice 3
+
+These came up while building SQL generation: the Relational prompt and draft schema, the repair rule and the Drafts view. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **An uncaught Plausible Mistake is pinned for the rest of the generation.** Once verification finds a mistake that passes every hidden case, every later draft must contain the same query (ignoring whitespace, letter case and semicolons). A draft that drops or rewrites it is sent back with that error before it is verified, and costs a repair like any other. The model may change anything else, including other cases, as long as a hidden case then catches the mistake.
+2. **A mistake that only fails on a name the schema doesn't have isn't caught** (`Msg 207`, `208`, `209`, `4104`). It can't run against these tables, so counting it would let a repair "catch" a pinned mistake by renaming the column it reads. This applies to the Catalogue too, and every seed Problem still passes.
+3. **SQL generation needs SQL Server, as SQL practice does.** Without LocalDB, generation for a SQL Pattern is refused with the reason before Claude is asked, since the draft couldn't be verified (§13.1).
+4. **A SQL draft's comparison is `Unordered` unless it says `Exact`**, so a reply that asks for a checker is read as a multiset rather than costing a repair. Its Expected Time is accepted between 2 and 60 minutes, as LINQ's is; anything else falls back to the Problem Set's default.
+5. **Editing a SQL draft can change its Alternative Solution and Plausible Mistakes**, which re-runs verification. Its schema stays as generated, as a signature does, since every Test Case's rows follow it.
+6. **The reviewer may drop or replace a Plausible Mistake** in the Drafts view. The pinning in item 1 guards against the model, not the reviewer, who still needs 2–4 mistakes that a hidden case catches.

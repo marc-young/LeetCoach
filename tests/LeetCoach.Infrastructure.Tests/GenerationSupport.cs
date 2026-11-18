@@ -149,6 +149,85 @@ internal static class Drafts
     };
 }
 
+/// <summary>SQL drafts (spec §13.7) as a generator might return them, built around one small problem.</summary>
+internal static class SqlDrafts
+{
+    public const string Schema = "CREATE TABLE Orders (\n    id int PRIMARY KEY,\n    customer nvarchar(40) NOT NULL,\n    amount int NOT NULL\n);";
+
+    public const string Reference = "SELECT customer FROM Orders GROUP BY customer HAVING COUNT(*) > 1;";
+
+    public const string Alternative = "SELECT DISTINCT o.customer FROM Orders o WHERE EXISTS (SELECT 1 FROM Orders p WHERE p.customer = o.customer AND p.id <> o.id);";
+
+    /// <summary>Wrong for a customer with exactly two orders, which the first draft's hidden cases never have.</summary>
+    public const string ThresholdQuery = "SELECT customer FROM Orders GROUP BY customer HAVING COUNT(*) > 2;";
+
+    public static readonly PlausibleMistake ThresholdMistake = new(ThresholdQuery, "Needs three orders instead of two.");
+
+    /// <summary>Wrong for any customer with a single order, so the hidden cases catch it.</summary>
+    public static readonly PlausibleMistake SinglesMistake = new(
+        "SELECT customer FROM Orders GROUP BY customer HAVING COUNT(*) >= 1;", "Counts a customer's only order as a repeat.");
+
+    /// <summary>Wrong for any customer with three orders: it lists them once for each other order.</summary>
+    public static readonly PlausibleMistake DuplicatesMistake = new(
+        "SELECT o.customer FROM Orders o JOIN Orders p ON p.customer = o.customer AND p.id <> o.id;", "Lists a customer once for each pair of their orders.");
+
+    /// <summary>One customer's <paramref name="count"/> orders, then optionally another's, ids counting up from 1.</summary>
+    public static string Orders(string customer, int count, string? other = null, int otherCount = 0)
+    {
+        var rows = Enumerable.Range(1, count).Select(i => Row(i, customer)).ToList();
+        if (other is not null)
+        {
+            rows.AddRange(Enumerable.Range(count + 1, otherCount).Select(i => Row(i, other)));
+        }
+
+        return "{\"Orders\": [" + string.Join(", ", rows) + "]}";
+    }
+
+    private static string Row(int id, string customer) => $"{{\"id\": {id}, \"customer\": \"{customer}\", \"amount\": {id * 10}}}";
+
+    /// <summary>
+    /// A draft whose hidden cases only have customers with one, three or more orders. Its second Plausible Mistake (needs
+    /// three orders) passes every one of them, so verification must send it back.
+    /// </summary>
+    public static ProblemDraft RepeatCustomers(string patternSlug = "sql-aggregation") => new()
+    {
+        Title = "Repeat Customers",
+        Slug = "repeat-customers",
+        Difficulty = Difficulty.Easy,
+        ExpectedMinutes = 5,
+        StatementMarkdown = "A shop keeps its `Orders`. Return the `customer` of everyone who placed more than one order, once each, in any order.\n\n**Constraints**\n\n- `0 <= Orders rows <= 100`",
+        Comparison = ComparisonMode.Unordered,
+        Schema = Schema,
+        VisibleTestCases =
+        [
+            new(Orders("Ann", 3, "Bo", 1), """[{"customer": "Ann"}]"""),
+            new(Orders("Cy", 1), "[]"),
+        ],
+        HiddenTestCases =
+        [
+            new("""{"Orders": []}""", "[]"),
+            new(Orders("Dee", 1), "[]"),
+            new(Orders("Eve", 3, "Fay", 1), """[{"customer": "Eve"}]"""),
+            new(Orders("Gus", 4), """[{"customer": "Gus"}]"""),
+            new(Orders("Hal", 3, "Ivy", 3), """[{"customer": "Hal"}, {"customer": "Ivy"}]"""),
+            new(Orders("Jo", 1, "Kai", 1), "[]"),
+        ],
+        Hints = ["Group the orders by customer.", "`HAVING` filters groups, after they are counted."],
+        ReferenceSolution = Reference,
+        AlternativeSolution = Alternative,
+        PlausibleMistakes = [SinglesMistake, ThresholdMistake, DuplicatesMistake],
+        SimilarLeetCodeUrl = "https://leetcode.com/problems/customers-who-bought-all-products/",
+        PatternSlugs = [patternSlug],
+    };
+
+    /// <summary>The same draft after a repair: one more hidden case, a customer with exactly two orders, that the threshold mistake gets wrong.</summary>
+    public static ProblemDraft RepeatCustomersRepaired(string patternSlug = "sql-aggregation")
+    {
+        var draft = RepeatCustomers(patternSlug);
+        return draft with { HiddenTestCases = [.. draft.HiddenTestCases, new(Orders("Mo", 2, "Ned", 1), """[{"customer": "Mo"}]""")] };
+    }
+}
+
 /// <summary>Returns queued replies in order, and records every request it was given.</summary>
 internal sealed class ScriptedGenerator : IProblemGenerator
 {
@@ -200,7 +279,8 @@ internal sealed class GenerationWorld : IAsyncDisposable
         Attempts = new EfAttemptStore(database.Contexts);
         Settings = new EfSettingsStore(database.Contexts);
         Runner = Tests.Runner.Create();
-        Verifier = new ProblemVerifier(Runner);
+        // Like the app's router: SQL requests go to SQL Server, the rest to the harness (spec §13.3).
+        Verifier = new ProblemVerifier(SqlJudge.CreateRouter(Runner));
     }
 
     public TestDatabase Database { get; }
