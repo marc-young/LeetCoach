@@ -674,8 +674,8 @@ SQL is judged against **SQL Server LocalDB** (T-SQL, the real engine), not an em
 
 **The answer is one query**: a single `SELECT`, optionally led by `WITH` CTEs, whose result set is the answer. It is parsed with `Microsoft.SqlServer.TransactSql.ScriptDom` before anything runs.
 - A parse error is a compile error with inline markers (§6.5).
-- Anything that isn't one query is refused as a compile error, `LC0201`, at the offending statement. That covers DML, DDL, several statements, `EXEC`, `SELECT … INTO`, variables and temp tables. No case runs, and a Submit still counts in `SubmitCount`, as for Answer Rules (§12.6).
-- An error SQL Server raises while running (an invalid column, a divide by zero, a failed conversion) is a runtime error on that Test Case, at the line SQL Server reports.
+- Anything that isn't one query is refused as a compile error, `LC0201`, at the offending statement. That covers DML, DDL, several statements, `EXEC`, `SELECT … INTO`, variables, temp tables, `OPENROWSET` and its relatives, and a top-level `FOR XML`/`FOR JSON` (§13.14). No case runs, and a Submit still counts in `SubmitCount`, as for Answer Rules (§12.6).
+- An error SQL Server raises while running (an invalid column, a divide by zero, a failed conversion) is a runtime error on that Test Case, marked on the line of the name it is about when there is one (§13.14).
 
 #### 13.4 Schema and Test Cases
 
@@ -801,3 +801,15 @@ These came up while building the SQL judge, the Relational profile and the first
 12. **Leftover databases are dropped the first time the server is used in a session**, not at startup, so LocalDB isn't started for someone who doesn't practise SQL. `SqlJudge:ConnectionString` can name another SQL Server, and the tests use their own instance, `LeetCoachTests`.
 13. **Generation is refused for SQL Patterns until slice 3**, with an explanation, as it was for LINQ before its slice 4 (§12.13 item 3).
 14. **A query that returns no rows is told which rows are missing**, not that its columns are wrong: an empty result carries no column names, so only the count can be compared.
+
+#### 13.14 Decisions made while building slice 2
+
+These came up while writing Patterns 5–12 and probing the judge with the T-SQL they need (about 125 queries). They are listed here for the author to confirm.
+
+1. **The judge pins its session settings**: `us_english`, `DATEFIRST 7`, `DATEFORMAT mdy` and the ANSI options, rather than inheriting the login's, which follow how SQL Server was installed. `DATENAME`, `DATEPART(weekday)` and ambiguous date strings then mean the same on every machine, and an answer can't change them, since `SET` isn't a query.
+2. **A runtime error is marked where the mistake is, or not at all.** SQL Server reports the line a statement starts on, which for a one-statement answer is always line 1. An unknown or ambiguous name (`Msg 207`, `208`, `209`, `4104`, …) is marked on the line where that name appears. Any other error keeps a line only when the query is a single line.
+3. **`OPENROWSET`, `OPENDATASOURCE`, `OPENQUERY` and `OPENXML` are refused** as `LC0201`. They reach files and other servers, and an answer has no business there. ADR 0006 still holds. **A top-level `FOR XML`/`FOR JSON` is refused too**, because it turns the rows into one text value. Inside a subquery it is allowed, for example to concatenate strings.
+4. **Errors the later Patterns run into come with advice**: exhausted recursion (`Msg 530`) names `OPTION (MAXRECURSION n)`, an overlong `STRING_AGG` (`Msg 9829`) names `nvarchar(max)`, and divide by zero names `NULLIF`. `MAXRECURSION` stays at 100 (§13.3), so a long date series needs the hint, and the Recursive CTEs Pattern tests that.
+5. **`money` and `smallmoney` results compare as numbers.** `hierarchyid`, `geometry` and `geography` results are a runtime error that asks for the value as text, not a judge failure.
+6. **A misspelt first keyword is reported as a typo** (`SELEC 1` would otherwise call a procedure named `SELEC`). When the first statement is refused, the statements after it get no further markers.
+7. **Leftover scratch databases are dropped only when they are more than 10 minutes old and unused.** Another process can share the instance, such as a test run beside the app, or a second copy of the app.

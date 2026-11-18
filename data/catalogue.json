@@ -231,6 +231,62 @@
       "problemSet": "sql",
       "teachingOrder": 4,
       "description": "Summarising groups with GROUP BY and HAVING: counting distinct values, conditional counts and sums, and averages."
+    },
+    {
+      "slug": "sql-subqueries",
+      "name": "Subqueries",
+      "problemSet": "sql",
+      "teachingOrder": 5,
+      "description": "Asking a question inside a query: scalar and correlated subqueries, derived tables and CTEs, such as the value as of a date or the first event per entity."
+    },
+    {
+      "slug": "sql-set-operations",
+      "name": "Set operations",
+      "problemSet": "sql",
+      "teachingOrder": 6,
+      "description": "Combining whole result sets with UNION, UNION ALL, INTERSECT and EXCEPT, and knowing which of them remove duplicates."
+    },
+    {
+      "slug": "sql-strings-dates",
+      "name": "Strings and dates",
+      "problemSet": "sql",
+      "teachingOrder": 7,
+      "description": "Build text from rows with STRING_AGG, and bucket or measure dates with CAST, DATEADD and DATEDIFF without tripping over what each one really counts."
+    },
+    {
+      "slug": "sql-ranking-top-n",
+      "name": "Ranking and top-N per group",
+      "problemSet": "sql",
+      "teachingOrder": 8,
+      "description": "Number rows within a group with ROW_NUMBER, RANK and DENSE_RANK, and decide exactly what a tie should do to the places that follow it."
+    },
+    {
+      "slug": "sql-window-aggregates",
+      "name": "Window aggregates",
+      "problemSet": "sql",
+      "teachingOrder": 9,
+      "description": "Computing a value for each row from its neighbours with window functions: running totals, LAG and LEAD, and how the frame treats ties."
+    },
+    {
+      "slug": "sql-gaps-islands",
+      "name": "Gaps and islands",
+      "problemSet": "sql",
+      "teachingOrder": 10,
+      "description": "Finding runs of consecutive rows: streaks, sessions and ranges, by giving every row in a run the same key (a value minus ROW_NUMBER, or a running count of breaks)."
+    },
+    {
+      "slug": "sql-recursive-ctes",
+      "name": "Recursive CTEs",
+      "problemSet": "sql",
+      "teachingOrder": 11,
+      "description": "Walking a hierarchy of any depth, or generating a series of days, with a CTE that refers to itself, and its default limit of 100 steps."
+    },
+    {
+      "slug": "sql-pivoting",
+      "name": "Pivoting",
+      "problemSet": "sql",
+      "teachingOrder": 12,
+      "description": "Turning rows into columns with conditional aggregation or PIVOT, and columns back into rows with UNPIVOT or CROSS APPLY, and what each does with missing values."
     }
   ],
   "problems": [
@@ -108521,6 +108577,3809 @@
           },
           "expected": [
             { "app": "Koi", "quality": 1.03, "poor_percentage": 40 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "orphaned-volunteers",
+      "title": "Orphaned Volunteers",
+      "difficulty": "Easy",
+      "patterns": [ "sql-subqueries" ],
+      "statement": [
+        "A charity pairs each new volunteer with a mentor, who is another volunteer. When a mentor leaves, their row is",
+        "deleted from `Volunteers`, but the people they mentored keep the old `mentor_id`. Senior volunteers have no mentor,",
+        "so their `mentor_id` is `NULL`.",
+        "",
+        "Return the `id` and `name` of every volunteer who has logged **fewer than 100 hours** and whose mentor has left:",
+        "they have a `mentor_id`, but no volunteer has that `id` any more. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Volunteers rows <= 100`",
+        "- `mentor_id` is not a foreign key, because mentors' rows are deleted."
+      ],
+      "schema": [
+        "CREATE TABLE Volunteers (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL,",
+        "    hours int NOT NULL,",
+        "    mentor_id int NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT id, name",
+        "FROM Volunteers",
+        "WHERE hours < 100",
+        "  AND mentor_id IS NOT NULL",
+        "  AND mentor_id NOT IN (SELECT id FROM Volunteers);"
+      ],
+      "alternativeSolution": [
+        "SELECT v.id, v.name",
+        "FROM Volunteers v",
+        "LEFT JOIN Volunteers m ON m.id = v.mentor_id",
+        "WHERE v.hours < 100",
+        "  AND v.mentor_id IS NOT NULL",
+        "  AND m.id IS NULL;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Forgets that a NULL mentor_id means no mentor was ever assigned: NOT EXISTS is true for those volunteers too.",
+          "query": [
+            "SELECT v.id, v.name",
+            "FROM Volunteers v",
+            "WHERE v.hours < 100",
+            "  AND NOT EXISTS (SELECT 1 FROM Volunteers m WHERE m.id = v.mentor_id);"
+          ]
+        },
+        {
+          "description": "Uses <= 100, so a volunteer with exactly 100 hours gets a letter.",
+          "query": [
+            "SELECT id, name",
+            "FROM Volunteers",
+            "WHERE hours <= 100",
+            "  AND mentor_id IS NOT NULL",
+            "  AND mentor_id NOT IN (SELECT id FROM Volunteers);"
+          ]
+        },
+        {
+          "description": "The subquery selects mentor_id instead of id, so every mentor_id is found in it and NOT IN never matches.",
+          "query": [
+            "SELECT id, name",
+            "FROM Volunteers",
+            "WHERE hours < 100",
+            "  AND mentor_id IS NOT NULL",
+            "  AND mentor_id NOT IN (SELECT mentor_id FROM Volunteers);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/employees-whose-manager-left-the-company/",
+      "hints": [
+        "You need to know, for each volunteer, whether their mentor's row is still in the same table. Which table does the question look at?",
+        "A volunteer with no `mentor_id` at all has not lost a mentor. How do you keep them out?",
+        "Filter with `mentor_id IS NOT NULL AND mentor_id NOT IN (SELECT id FROM Volunteers)`, or use `NOT EXISTS` on the same table."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Ann", "hours": 200, "mentor_id": null },
+              { "id": 2, "name": "Bo", "hours": 50, "mentor_id": 1 },
+              { "id": 3, "name": "Cy", "hours": 80, "mentor_id": 9 },
+              { "id": 4, "name": "Dee", "hours": 120, "mentor_id": 8 },
+              { "id": 5, "name": "Eli", "hours": 30, "mentor_id": null }
+            ]
+          },
+          "expected": [
+            { "id": 3, "name": "Cy" }
+          ]
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Fay", "hours": 10, "mentor_id": 7 },
+              { "id": 2, "name": "Gus", "hours": 99, "mentor_id": 5 },
+              { "id": 3, "name": "Hal", "hours": 100, "mentor_id": 6 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "name": "Fay" },
+            { "id": 2, "name": "Gus" }
+          ]
+        },
+        { "input": { "Volunteers": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Abe", "hours": 5, "mentor_id": null },
+              { "id": 2, "name": "Bea", "hours": 6, "mentor_id": null }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Ivy", "hours": 10, "mentor_id": 2 },
+              { "id": 2, "name": "Jon", "hours": 20, "mentor_id": 1 }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Kim", "hours": 99, "mentor_id": 50 },
+              { "id": 2, "name": "Lou", "hours": 100, "mentor_id": 50 },
+              { "id": 3, "name": "Max", "hours": 101, "mentor_id": 50 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "name": "Kim" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Ned", "hours": 10, "mentor_id": null },
+              { "id": 2, "name": "Oli", "hours": 20, "mentor_id": 40 },
+              { "id": 3, "name": "Pam", "hours": 30, "mentor_id": 2 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "name": "Oli" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Sam", "hours": 10, "mentor_id": 99 },
+              { "id": 2, "name": "Sam", "hours": 20, "mentor_id": 99 },
+              { "id": 3, "name": "Sam", "hours": 30, "mentor_id": 1 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "name": "Sam" },
+            { "id": 2, "name": "Sam" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 1, "name": "Quin", "hours": 5, "mentor_id": 1 },
+              { "id": 2, "name": "Rae", "hours": 5, "mentor_id": 3 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "name": "Rae" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Volunteers": [
+              { "id": 100, "name": "Sol", "hours": 0, "mentor_id": 200 },
+              { "id": 200, "name": "Tess", "hours": 0, "mentor_id": 100 },
+              { "id": 300, "name": "Uma", "hours": 0, "mentor_id": 400 }
+            ]
+          },
+          "expected": [
+            { "id": 300, "name": "Uma" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "fee-on-a-date",
+      "title": "Fee on a Date",
+      "difficulty": "Medium",
+      "patterns": [ "sql-subqueries" ],
+      "statement": [
+        "A streaming service changes the monthly fee of its plans from time to time. `FeeChanges` records each change: the",
+        "plan, its `new_fee`, and the `effective_date` it took effect, which is the first day the new fee applied. A plan",
+        "keeps its latest fee until the next change.",
+        "",
+        "A plan that has had no fee change on or before **2024-06-30** is still on its launch fee of **20.00**.",
+        "",
+        "Return, for **every plan**, its `plan_id` and the `fee` that applied on 2024-06-30. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Plans rows <= 100`; `0 <= FeeChanges rows <= 500`",
+        "- A plan has at most one change on any date.",
+        "- `new_fee` can be `0.00` for a promotion."
+      ],
+      "schema": [
+        "CREATE TABLE Plans (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE FeeChanges (",
+        "    id int PRIMARY KEY,",
+        "    plan_id int NOT NULL REFERENCES Plans(id),",
+        "    new_fee decimal(8,2) NOT NULL,",
+        "    effective_date date NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT p.id AS plan_id,",
+        "       COALESCE((SELECT TOP 1 c.new_fee",
+        "                 FROM FeeChanges c",
+        "                 WHERE c.plan_id = p.id",
+        "                   AND c.effective_date <= '2024-06-30'",
+        "                 ORDER BY c.effective_date DESC), 20.00) AS fee",
+        "FROM Plans p;"
+      ],
+      "alternativeSolution": [
+        "WITH latest AS (",
+        "    SELECT plan_id, MAX(effective_date) AS effective_date",
+        "    FROM FeeChanges",
+        "    WHERE effective_date <= '2024-06-30'",
+        "    GROUP BY plan_id",
+        ")",
+        "SELECT p.id AS plan_id, COALESCE(c.new_fee, 20.00) AS fee",
+        "FROM Plans p",
+        "LEFT JOIN latest l ON l.plan_id = p.id",
+        "LEFT JOIN FeeChanges c ON c.plan_id = l.plan_id AND c.effective_date = l.effective_date;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Uses < instead of <=, so a change that takes effect on 2024-06-30 itself is missed.",
+          "query": [
+            "SELECT p.id AS plan_id,",
+            "       COALESCE((SELECT TOP 1 c.new_fee",
+            "                 FROM FeeChanges c",
+            "                 WHERE c.plan_id = p.id AND c.effective_date < '2024-06-30'",
+            "                 ORDER BY c.effective_date DESC), 20.00) AS fee",
+            "FROM Plans p;"
+          ]
+        },
+        {
+          "description": "Ignores the date and takes each plan's latest change overall, including changes after 2024-06-30.",
+          "query": [
+            "SELECT p.id AS plan_id,",
+            "       COALESCE((SELECT TOP 1 c.new_fee",
+            "                 FROM FeeChanges c",
+            "                 WHERE c.plan_id = p.id",
+            "                 ORDER BY c.effective_date DESC), 20.00) AS fee",
+            "FROM Plans p;"
+          ]
+        },
+        {
+          "description": "Starts from FeeChanges, so a plan with no change on or before the date is dropped instead of getting 20.00.",
+          "query": [
+            "SELECT c.plan_id, c.new_fee AS fee",
+            "FROM FeeChanges c",
+            "WHERE c.effective_date = (SELECT MAX(x.effective_date)",
+            "                          FROM FeeChanges x",
+            "                          WHERE x.plan_id = c.plan_id AND x.effective_date <= '2024-06-30');"
+          ]
+        },
+        {
+          "description": "Takes the highest fee up to the date rather than the latest one, which is wrong after a price cut.",
+          "query": [
+            "SELECT p.id AS plan_id,",
+            "       COALESCE((SELECT MAX(c.new_fee)",
+            "                 FROM FeeChanges c",
+            "                 WHERE c.plan_id = p.id AND c.effective_date <= '2024-06-30'), 20.00) AS fee",
+            "FROM Plans p;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/product-price-at-a-given-date/",
+      "hints": [
+        "Work out, for a single plan, which row of `FeeChanges` decides the fee on the date. What do you filter on, and how do you pick one row from what is left?",
+        "Some plans have no qualifying row at all, but they must still appear. Which table should the result be built from, and what supplies the 20.00?",
+        "A correlated `SELECT TOP 1 new_fee ... WHERE effective_date <= '2024-06-30' ORDER BY effective_date DESC` per plan, wrapped in `COALESCE(..., 20.00)`; or join to a derived table of each plan's `MAX(effective_date)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Basic" },
+              { "id": 2, "name": "Plus" },
+              { "id": 3, "name": "Pro" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 12.0, "effective_date": "2024-01-01" },
+              { "id": 2, "plan_id": 1, "new_fee": 15.0, "effective_date": "2024-05-10" },
+              { "id": 3, "plan_id": 1, "new_fee": 18.0, "effective_date": "2024-08-01" },
+              { "id": 4, "plan_id": 2, "new_fee": 30.0, "effective_date": "2024-07-15" },
+              { "id": 5, "plan_id": 3, "new_fee": 45.0, "effective_date": "2024-06-01" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 15.0 },
+            { "plan_id": 2, "fee": 20.0 },
+            { "plan_id": 3, "fee": 45.0 }
+          ]
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 7, "name": "Solo" },
+              { "id": 8, "name": "Duo" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 8, "new_fee": 9.5, "effective_date": "2024-06-30" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 7, "fee": 20.0 },
+            { "plan_id": 8, "fee": 9.5 }
+          ]
+        },
+        { "input": { "Plans": [], "FeeChanges": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "A" },
+              { "id": 2, "name": "B" }
+            ],
+            "FeeChanges": []
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 20.0 },
+            { "plan_id": 2, "fee": 20.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Cut" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 50.0, "effective_date": "2024-01-01" },
+              { "id": 2, "plan_id": 1, "new_fee": 25.0, "effective_date": "2024-03-01" },
+              { "id": 3, "plan_id": 1, "new_fee": 40.0, "effective_date": "2024-09-01" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 25.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Edge" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 10.0, "effective_date": "2024-06-29" },
+              { "id": 2, "plan_id": 1, "new_fee": 11.0, "effective_date": "2024-06-30" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 11.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Late" },
+              { "id": 2, "name": "Later" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 5.0, "effective_date": "2024-07-01" },
+              { "id": 2, "plan_id": 2, "new_fee": 6.0, "effective_date": "2025-01-01" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 20.0 },
+            { "plan_id": 2, "fee": 20.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Mixed" },
+              { "id": 2, "name": "Free" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 30.0, "effective_date": "2024-06-20" },
+              { "id": 2, "plan_id": 1, "new_fee": 10.0, "effective_date": "2024-02-01" },
+              { "id": 3, "plan_id": 2, "new_fee": 0.0, "effective_date": "2024-04-01" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 30.0 },
+            { "plan_id": 2, "fee": 0.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Plans": [
+              { "id": 1, "name": "Year" }
+            ],
+            "FeeChanges": [
+              { "id": 1, "plan_id": 1, "new_fee": 14.0, "effective_date": "2024-12-31" },
+              { "id": 2, "plan_id": 1, "new_fee": 13.0, "effective_date": "2023-12-31" },
+              { "id": 3, "plan_id": 1, "new_fee": 99.0, "effective_date": "2025-01-01" }
+            ]
+          },
+          "expected": [
+            { "plan_id": 1, "fee": 13.0 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "waiver-gaps",
+      "title": "Waiver Gaps",
+      "difficulty": "Easy",
+      "patterns": [ "sql-set-operations" ],
+      "statement": [
+        "A climbing gym needs each member's contact details to be recorded in two places: the membership system and the",
+        "safety-waiver system. Each table holds `member_id` and the `email` given there, which is `NULL` if the member didn't",
+        "give one. A member can appear several times in either table (a renewed membership, a re-signed waiver), and can",
+        "have different emails in the two.",
+        "",
+        "Compare the two tables as lists of `(member_id, email)` pairs. Two pairs are the **same** if the `member_id`s are",
+        "equal and the emails are equal, **or both missing**.",
+        "",
+        "Return every pair that appears in **exactly one** of the two tables, as `member_id` and `email`. Return each such",
+        "pair once, in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Memberships rows, Waivers rows <= 200`"
+      ],
+      "schema": [
+        "CREATE TABLE Memberships (",
+        "    id int PRIMARY KEY,",
+        "    member_id int NOT NULL,",
+        "    email nvarchar(60) NULL",
+        ");",
+        "CREATE TABLE Waivers (",
+        "    id int PRIMARY KEY,",
+        "    member_id int NOT NULL,",
+        "    email nvarchar(60) NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "(SELECT member_id, email FROM Memberships EXCEPT SELECT member_id, email FROM Waivers)",
+        "UNION",
+        "(SELECT member_id, email FROM Waivers EXCEPT SELECT member_id, email FROM Memberships);"
+      ],
+      "alternativeSolution": [
+        "SELECT COALESCE(m.member_id, w.member_id) AS member_id,",
+        "       CASE WHEN m.member_id IS NULL THEN w.email ELSE m.email END AS email",
+        "FROM (SELECT DISTINCT member_id, email FROM Memberships) m",
+        "FULL JOIN (SELECT DISTINCT member_id, email FROM Waivers) w",
+        "       ON w.member_id = m.member_id",
+        "      AND (w.email = m.email OR (w.email IS NULL AND m.email IS NULL))",
+        "WHERE m.member_id IS NULL OR w.member_id IS NULL;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Only looks one way: pairs in the waivers but not the memberships are never found.",
+          "query": "SELECT member_id, email FROM Memberships EXCEPT SELECT member_id, email FROM Waivers;"
+        },
+        {
+          "description": "Counts rows instead of pairs, so a pair repeated in one table has a count above 1 and is missed.",
+          "query": [
+            "SELECT member_id, email",
+            "FROM (SELECT member_id, email FROM Memberships UNION ALL SELECT member_id, email FROM Waivers) a",
+            "GROUP BY member_id, email",
+            "HAVING COUNT(*) = 1;"
+          ]
+        },
+        {
+          "description": "Compares emails with =, which is never true for two NULLs, so a pair with a missing email always looks unmatched.",
+          "query": [
+            "SELECT m.member_id, m.email",
+            "FROM Memberships m",
+            "WHERE NOT EXISTS (SELECT 1 FROM Waivers w WHERE w.member_id = m.member_id AND w.email = m.email)",
+            "UNION",
+            "SELECT w.member_id, w.email",
+            "FROM Waivers w",
+            "WHERE NOT EXISTS (SELECT 1 FROM Memberships m WHERE m.member_id = w.member_id AND m.email = w.email);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/employees-with-missing-information/",
+      "hints": [
+        "You are comparing two lists of pairs. Which pairs belong to the first list but not the second, and which to the second but not the first?",
+        "Think about which operations keep the rows of one result that are missing from another, whether they keep repeated rows, and how they treat two NULLs.",
+        "`(Memberships EXCEPT Waivers) UNION (Waivers EXCEPT Memberships)` on both columns: `EXCEPT` removes duplicates and treats two NULLs as equal, unlike `=`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 10, "email": "a@x.io" },
+              { "id": 2, "member_id": 11, "email": null },
+              { "id": 3, "member_id": 12, "email": "c@x.io" }
+            ],
+            "Waivers": [
+              { "id": 1, "member_id": 11, "email": null },
+              { "id": 2, "member_id": 12, "email": "c2@x.io" },
+              { "id": 3, "member_id": 13, "email": "d@x.io" }
+            ]
+          },
+          "expected": [
+            { "member_id": 10, "email": "a@x.io" },
+            { "member_id": 12, "email": "c@x.io" },
+            { "member_id": 12, "email": "c2@x.io" },
+            { "member_id": 13, "email": "d@x.io" }
+          ]
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 5, "email": null },
+              { "id": 2, "member_id": 5, "email": null }
+            ],
+            "Waivers": []
+          },
+          "expected": [
+            { "member_id": 5, "email": null }
+          ]
+        },
+        { "input": { "Memberships": [], "Waivers": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Memberships": [],
+            "Waivers": [
+              { "id": 1, "member_id": 3, "email": "t@x.io" },
+              { "id": 2, "member_id": 4, "email": null }
+            ]
+          },
+          "expected": [
+            { "member_id": 3, "email": "t@x.io" },
+            { "member_id": 4, "email": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 7, "email": null },
+              { "id": 2, "member_id": 7, "email": null },
+              { "id": 3, "member_id": 8, "email": "e@x.io" }
+            ],
+            "Waivers": [
+              { "id": 1, "member_id": 7, "email": null },
+              { "id": 2, "member_id": 8, "email": "e@x.io" },
+              { "id": 3, "member_id": 8, "email": "e@x.io" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 1, "email": null },
+              { "id": 2, "member_id": 1, "email": null },
+              { "id": 3, "member_id": 1, "email": null }
+            ],
+            "Waivers": []
+          },
+          "expected": [
+            { "member_id": 1, "email": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 2, "email": null }
+            ],
+            "Waivers": [
+              { "id": 1, "member_id": 9, "email": null },
+              { "id": 2, "member_id": 9, "email": null }
+            ]
+          },
+          "expected": [
+            { "member_id": 2, "email": null },
+            { "member_id": 9, "email": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 100, "email": null },
+              { "id": 2, "member_id": 200, "email": "z@x.io" }
+            ],
+            "Waivers": [
+              { "id": 1, "member_id": 100, "email": "k@x.io" },
+              { "id": 2, "member_id": 200, "email": "z@x.io" }
+            ]
+          },
+          "expected": [
+            { "member_id": 100, "email": null },
+            { "member_id": 100, "email": "k@x.io" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Memberships": [
+              { "id": 1, "member_id": 4, "email": null }
+            ],
+            "Waivers": [
+              { "id": 1, "member_id": 4, "email": null }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "busiest-players",
+      "title": "Busiest Players",
+      "difficulty": "Medium",
+      "patterns": [ "sql-set-operations" ],
+      "statement": [
+        "A chess club records every game in `Games`, with the player who had the white pieces and the player who had the black",
+        "pieces. A player appears in a game on one side or the other, and players often play both colours.",
+        "",
+        "Find the busiest players: those who have played the **most games**, counting games as either colour. If several",
+        "players share the highest count, return all of them. If there are no games, return nothing.",
+        "",
+        "Return each busiest player's `player_id` and their number of `games`, in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Players rows <= 100`; `0 <= Games rows <= 500`",
+        "- `white_id <> black_id`: nobody plays themselves. The same pair can play many times."
+      ],
+      "schema": [
+        "CREATE TABLE Players (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL",
+        ");",
+        "CREATE TABLE Games (",
+        "    id int PRIMARY KEY,",
+        "    white_id int NOT NULL REFERENCES Players(id),",
+        "    black_id int NOT NULL REFERENCES Players(id)",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH appearances AS (",
+        "    SELECT white_id AS player_id FROM Games",
+        "    UNION ALL",
+        "    SELECT black_id FROM Games",
+        "),",
+        "totals AS (",
+        "    SELECT player_id, COUNT(*) AS games",
+        "    FROM appearances",
+        "    GROUP BY player_id",
+        ")",
+        "SELECT player_id, games",
+        "FROM totals",
+        "WHERE games = (SELECT MAX(games) FROM totals);"
+      ],
+      "alternativeSolution": [
+        "WITH totals AS (",
+        "    SELECT p.id AS player_id,",
+        "           (SELECT COUNT(*) FROM Games g WHERE g.white_id = p.id OR g.black_id = p.id) AS games",
+        "    FROM Players p",
+        ")",
+        "SELECT player_id, games",
+        "FROM totals",
+        "WHERE games > 0",
+        "  AND games = (SELECT MAX(games) FROM totals);"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "UNION instead of UNION ALL removes the repeated player ids, so every player who appeared at all has a count of 1.",
+          "query": [
+            "WITH appearances AS (",
+            "    SELECT white_id AS player_id FROM Games",
+            "    UNION",
+            "    SELECT black_id FROM Games",
+            "),",
+            "totals AS (",
+            "    SELECT player_id, COUNT(*) AS games FROM appearances GROUP BY player_id",
+            ")",
+            "SELECT player_id, games FROM totals WHERE games = (SELECT MAX(games) FROM totals);"
+          ]
+        },
+        {
+          "description": "Counts only games played as white, so a player who mostly has the black pieces is undercounted.",
+          "query": [
+            "WITH totals AS (",
+            "    SELECT white_id AS player_id, COUNT(*) AS games FROM Games GROUP BY white_id",
+            ")",
+            "SELECT player_id, games FROM totals WHERE games = (SELECT MAX(games) FROM totals);"
+          ]
+        },
+        {
+          "description": "TOP 1 returns a single player, so a tie for the most games loses everyone but one.",
+          "query": [
+            "SELECT TOP 1 player_id, COUNT(*) AS games",
+            "FROM (SELECT white_id AS player_id FROM Games UNION ALL SELECT black_id FROM Games) a",
+            "GROUP BY player_id",
+            "ORDER BY COUNT(*) DESC;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/friend-requests-ii-who-has-the-most-friends/",
+      "hints": [
+        "A game involves two players, but you want one list with a row per appearance. How can you turn the two player columns into one column?",
+        "Once you have one row per appearance, count them per player, then keep the players whose count equals the largest count.",
+        "Stack `white_id` and `black_id` with `UNION ALL` (plain `UNION` would remove the repeats you need to count), then `GROUP BY` and compare with `MAX`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" },
+              { "id": 4, "name": "Dee" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 1, "black_id": 2 },
+              { "id": 2, "white_id": 3, "black_id": 1 },
+              { "id": 3, "white_id": 1, "black_id": 4 },
+              { "id": 4, "white_id": 2, "black_id": 3 }
+            ]
+          },
+          "expected": [
+            { "player_id": 1, "games": 3 }
+          ]
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Eve" },
+              { "id": 2, "name": "Fin" },
+              { "id": 3, "name": "Gus" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 1, "black_id": 2 },
+              { "id": 2, "white_id": 2, "black_id": 3 },
+              { "id": 3, "white_id": 3, "black_id": 1 }
+            ]
+          },
+          "expected": [
+            { "player_id": 1, "games": 2 },
+            { "player_id": 2, "games": 2 },
+            { "player_id": 3, "games": 2 }
+          ]
+        },
+        { "input": { "Players": [], "Games": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" },
+              { "id": 4, "name": "Dee" }
+            ],
+            "Games": []
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Hal" },
+              { "id": 2, "name": "Ida" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 2, "black_id": 1 }
+            ]
+          },
+          "expected": [
+            { "player_id": 1, "games": 1 },
+            { "player_id": 2, "games": 1 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 6, "name": "Jo" },
+              { "id": 7, "name": "Kai" },
+              { "id": 8, "name": "Lea" },
+              { "id": 9, "name": "Max" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 6, "black_id": 9 },
+              { "id": 2, "white_id": 7, "black_id": 9 },
+              { "id": 3, "white_id": 8, "black_id": 9 }
+            ]
+          },
+          "expected": [
+            { "player_id": 9, "games": 3 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Ned" },
+              { "id": 2, "name": "Oli" },
+              { "id": 3, "name": "Pam" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 2, "black_id": 1 },
+              { "id": 2, "white_id": 2, "black_id": 3 },
+              { "id": 3, "white_id": 1, "black_id": 2 },
+              { "id": 4, "white_id": 3, "black_id": 2 }
+            ]
+          },
+          "expected": [
+            { "player_id": 2, "games": 4 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Ann" },
+              { "id": 2, "name": "Bo" },
+              { "id": 3, "name": "Cy" },
+              { "id": 4, "name": "Dee" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 1, "black_id": 2 },
+              { "id": 2, "white_id": 1, "black_id": 2 },
+              { "id": 3, "white_id": 3, "black_id": 4 }
+            ]
+          },
+          "expected": [
+            { "player_id": 1, "games": 2 },
+            { "player_id": 2, "games": 2 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Players": [
+              { "id": 1, "name": "Quin" },
+              { "id": 2, "name": "Rae" },
+              { "id": 3, "name": "Sol" }
+            ],
+            "Games": [
+              { "id": 1, "white_id": 1, "black_id": 2 },
+              { "id": 2, "white_id": 1, "black_id": 2 },
+              { "id": 3, "white_id": 2, "black_id": 1 },
+              { "id": 4, "white_id": 3, "black_id": 1 }
+            ]
+          },
+          "expected": [
+            { "player_id": 1, "games": 4 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "daily-menu-digest",
+      "title": "Daily Menu Digest",
+      "difficulty": "Easy",
+      "patterns": [ "sql-strings-dates" ],
+      "statement": [
+        "A food truck logs every dish it hands over the window, with the moment the order was placed. The same dish is",
+        "often ordered many times in a day.",
+        "",
+        "For each calendar day that has at least one order, return:",
+        "",
+        "- `sale_date`: the day, as a `date`",
+        "- `dish_count`: how many **different** dishes were ordered that day",
+        "- `dishes`: those different dishes, each listed once, in alphabetical order (A to Z, ignoring case) and separated by a comma with no space",
+        "  (for example `burrito,nachos,taco`)",
+        "",
+        "Return the rows in any order. Days with no orders don't appear.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Orders rows <= 1,000`",
+        "- A dish is always spelled the same way, and its name contains no comma."
+      ],
+      "schema": [
+        "CREATE TABLE Orders (",
+        "    id int PRIMARY KEY,",
+        "    placed_at datetime2 NOT NULL,",
+        "    dish nvarchar(30) NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT sale_date,",
+        "       COUNT(*) AS dish_count,",
+        "       STRING_AGG(dish, ',') WITHIN GROUP (ORDER BY dish) AS dishes",
+        "FROM (SELECT DISTINCT CAST(placed_at AS date) AS sale_date, dish FROM Orders) d",
+        "GROUP BY sale_date;"
+      ],
+      "alternativeSolution": [
+        "WITH d AS (",
+        "    SELECT DISTINCT CAST(placed_at AS date) AS sale_date, dish FROM Orders",
+        ")",
+        "SELECT sale_date,",
+        "       COUNT(*) AS dish_count,",
+        "       STUFF((SELECT ',' + y.dish",
+        "              FROM d y",
+        "              WHERE y.sale_date = d.sale_date",
+        "              ORDER BY y.dish",
+        "              FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, '') AS dishes",
+        "FROM d",
+        "GROUP BY sale_date;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Aggregates the raw orders, so a dish ordered twice is listed twice and counted twice.",
+          "query": [
+            "SELECT CAST(placed_at AS date) AS sale_date,",
+            "       COUNT(*) AS dish_count,",
+            "       STRING_AGG(dish, ',') WITHIN GROUP (ORDER BY dish) AS dishes",
+            "FROM Orders",
+            "GROUP BY CAST(placed_at AS date);"
+          ]
+        },
+        {
+          "description": "Lists each day's dishes in the order they were first ordered rather than alphabetically.",
+          "query": [
+            "SELECT sale_date,",
+            "       COUNT(*) AS dish_count,",
+            "       STRING_AGG(dish, ',') WITHIN GROUP (ORDER BY first_at) AS dishes",
+            "FROM (SELECT CAST(placed_at AS date) AS sale_date, dish, MIN(placed_at) AS first_at",
+            "      FROM Orders",
+            "      GROUP BY CAST(placed_at AS date), dish) d",
+            "GROUP BY sale_date;"
+          ]
+        },
+        {
+          "description": "Groups by the full timestamp instead of the calendar day, so every moment is its own 'day'.",
+          "query": [
+            "SELECT sale_date,",
+            "       COUNT(*) AS dish_count,",
+            "       STRING_AGG(dish, ',') WITHIN GROUP (ORDER BY dish) AS dishes",
+            "FROM (SELECT DISTINCT placed_at AS sale_date, dish FROM Orders) d",
+            "GROUP BY sale_date;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/group-sold-products-by-the-date/",
+      "hints": [
+        "You want one row per day, but the data has one row per order and a time of day. What do you group by?",
+        "A dish ordered three times on one day must still appear once. Remove the duplicates before you count or join them up. And a list's order is only defined if you say how to sort it.",
+        "`CAST(placed_at AS date)` gives the day. Take `SELECT DISTINCT` day and dish in a subquery, then `GROUP BY` the day with `STRING_AGG(dish, ',') WITHIN GROUP (ORDER BY dish)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-03-01T09:30:00", "dish": "taco" },
+              { "id": 2, "placed_at": "2024-03-01T12:10:00", "dish": "burrito" },
+              { "id": 3, "placed_at": "2024-03-01T18:45:00", "dish": "taco" },
+              { "id": 4, "placed_at": "2024-03-02T11:00:00", "dish": "nachos" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-03-01", "dish_count": 2, "dishes": "burrito,taco" },
+            { "sale_date": "2024-03-02", "dish_count": 1, "dishes": "nachos" }
+          ]
+        },
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-05-05T23:59:59", "dish": "soup" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-05-05", "dish_count": 1, "dishes": "soup" }
+          ]
+        },
+        { "input": { "Orders": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-01-10T08:00:00", "dish": "zucchini" },
+              { "id": 2, "placed_at": "2024-01-10T08:05:00", "dish": "apple" },
+              { "id": 3, "placed_at": "2024-01-10T23:59:59", "dish": "mango" },
+              { "id": 4, "placed_at": "2024-01-11T00:00:00", "dish": "apple" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-01-10", "dish_count": 3, "dishes": "apple,mango,zucchini" },
+            { "sale_date": "2024-01-11", "dish_count": 1, "dishes": "apple" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-04-01T10:00:00", "dish": "chai" },
+              { "id": 2, "placed_at": "2024-04-01T10:00:01", "dish": "chai" },
+              { "id": 3, "placed_at": "2024-04-01T16:20:00", "dish": "chai" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-04-01", "dish_count": 1, "dishes": "chai" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-02-28T10:00:00", "dish": "pie" },
+              { "id": 2, "placed_at": "2024-02-29T10:00:00", "dish": "pie" },
+              { "id": 3, "placed_at": "2024-03-01T10:00:00", "dish": "pie" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-02-28", "dish_count": 1, "dishes": "pie" },
+            { "sale_date": "2024-02-29", "dish_count": 1, "dishes": "pie" },
+            { "sale_date": "2024-03-01", "dish_count": 1, "dishes": "pie" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Orders": [
+              { "id": 10, "placed_at": "2024-06-01T10:00:00", "dish": "plum tart" },
+              { "id": 5, "placed_at": "2024-06-01T11:00:00", "dish": "ice cream" },
+              { "id": 7, "placed_at": "2024-06-01T12:00:00", "dish": "plum tart" },
+              { "id": 2, "placed_at": "2024-06-02T09:00:00", "dish": "cake" },
+              { "id": 3, "placed_at": "2024-06-02T09:00:00", "dish": "bread" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-06-01", "dish_count": 2, "dishes": "ice cream,plum tart" },
+            { "sale_date": "2024-06-02", "dish_count": 2, "dishes": "bread,cake" }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Orders": [
+              { "id": 1, "placed_at": "2024-07-04T13:00:00", "dish": "b" },
+              { "id": 2, "placed_at": "2024-07-05T13:00:00", "dish": "a" },
+              { "id": 3, "placed_at": "2024-07-04T14:00:00", "dish": "a" },
+              { "id": 4, "placed_at": "2024-07-05T15:00:00", "dish": "b" },
+              { "id": 5, "placed_at": "2024-07-05T16:00:00", "dish": "c" }
+            ]
+          },
+          "expected": [
+            { "sale_date": "2024-07-04", "dish_count": 2, "dishes": "a,b" },
+            { "sale_date": "2024-07-05", "dish_count": 3, "dishes": "a,b,c" }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "ticket-turnaround",
+      "title": "Ticket Turnaround",
+      "difficulty": "Medium",
+      "patterns": [ "sql-strings-dates" ],
+      "statement": [
+        "A support team tracks tickets by the moment they were opened and the moment they were closed. A ticket that is still",
+        "being worked on has no `closed_at`.",
+        "",
+        "A ticket is **resolved in 24 hours** if it was closed no later than exactly 24 hours after it was opened (a ticket",
+        "closed at exactly 24 hours counts). Measure real elapsed time, not calendar days or clock hours.",
+        "",
+        "Group tickets by the month they were **opened** in. For each month with at least one ticket, return:",
+        "",
+        "- `ticket_month`: the month as text in the form `2024-03`",
+        "- `opened`: how many tickets were opened that month",
+        "- `resolved_in_24h`: how many of them were resolved in 24 hours",
+        "- `still_open`: how many of them have no `closed_at`",
+        "",
+        "Return the rows in any order. Months with no tickets don't appear. A ticket closed after more than 24 hours counts",
+        "only in `opened`.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Tickets rows <= 1,000`",
+        "- `closed_at`, when present, is not earlier than `opened_at`."
+      ],
+      "schema": [
+        "CREATE TABLE Tickets (",
+        "    id int PRIMARY KEY,",
+        "    opened_at datetime2 NOT NULL,",
+        "    closed_at datetime2 NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT CONVERT(char(7), opened_at, 126) AS ticket_month,",
+        "       COUNT(*) AS opened,",
+        "       SUM(CASE WHEN closed_at <= DATEADD(HOUR, 24, opened_at) THEN 1 ELSE 0 END) AS resolved_in_24h,",
+        "       SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS still_open",
+        "FROM Tickets",
+        "GROUP BY CONVERT(char(7), opened_at, 126);"
+      ],
+      "alternativeSolution": [
+        "SELECT m.ticket_month,",
+        "       (SELECT COUNT(*) FROM Tickets t",
+        "        WHERE CONCAT(YEAR(t.opened_at), '-', RIGHT(CONCAT('0', MONTH(t.opened_at)), 2)) = m.ticket_month) AS opened,",
+        "       (SELECT COUNT(*) FROM Tickets t",
+        "        WHERE CONCAT(YEAR(t.opened_at), '-', RIGHT(CONCAT('0', MONTH(t.opened_at)), 2)) = m.ticket_month",
+        "          AND t.closed_at <= DATEADD(MINUTE, 1440, t.opened_at)) AS resolved_in_24h,",
+        "       (SELECT COUNT(*) FROM Tickets t",
+        "        WHERE CONCAT(YEAR(t.opened_at), '-', RIGHT(CONCAT('0', MONTH(t.opened_at)), 2)) = m.ticket_month",
+        "          AND t.closed_at IS NULL) AS still_open",
+        "FROM (SELECT DISTINCT CONCAT(YEAR(opened_at), '-', RIGHT(CONCAT('0', MONTH(opened_at)), 2)) AS ticket_month",
+        "      FROM Tickets) m;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Counts calendar-day boundaries with DATEDIFF(DAY), so a ticket closed 32 hours later 'the next day' counts.",
+          "query": [
+            "SELECT CONVERT(char(7), opened_at, 126) AS ticket_month,",
+            "       COUNT(*) AS opened,",
+            "       SUM(CASE WHEN DATEDIFF(DAY, opened_at, closed_at) <= 1 THEN 1 ELSE 0 END) AS resolved_in_24h,",
+            "       SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS still_open",
+            "FROM Tickets",
+            "GROUP BY CONVERT(char(7), opened_at, 126);"
+          ]
+        },
+        {
+          "description": "Counts clock-hour boundaries with DATEDIFF(HOUR), so 10:50 to 10:55 the next day (24 hours 5 minutes) passes.",
+          "query": [
+            "SELECT CONVERT(char(7), opened_at, 126) AS ticket_month,",
+            "       COUNT(*) AS opened,",
+            "       SUM(CASE WHEN DATEDIFF(HOUR, opened_at, closed_at) <= 24 THEN 1 ELSE 0 END) AS resolved_in_24h,",
+            "       SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS still_open",
+            "FROM Tickets",
+            "GROUP BY CONVERT(char(7), opened_at, 126);"
+          ]
+        },
+        {
+          "description": "Uses < where a ticket closed at exactly 24 hours must count.",
+          "query": [
+            "SELECT CONVERT(char(7), opened_at, 126) AS ticket_month,",
+            "       COUNT(*) AS opened,",
+            "       SUM(CASE WHEN closed_at < DATEADD(HOUR, 24, opened_at) THEN 1 ELSE 0 END) AS resolved_in_24h,",
+            "       SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS still_open",
+            "FROM Tickets",
+            "GROUP BY CONVERT(char(7), opened_at, 126);"
+          ]
+        },
+        {
+          "description": "Groups by MONTH() alone, so January 2023 and January 2024 merge into one row.",
+          "query": [
+            "SELECT CONVERT(char(7), MIN(opened_at), 126) AS ticket_month,",
+            "       COUNT(*) AS opened,",
+            "       SUM(CASE WHEN closed_at <= DATEADD(HOUR, 24, opened_at) THEN 1 ELSE 0 END) AS resolved_in_24h,",
+            "       SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS still_open",
+            "FROM Tickets",
+            "GROUP BY MONTH(opened_at);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/monthly-transactions-i/",
+      "hints": [
+        "Two things need a key or a cutoff: the month to group by, and the moment 24 hours after each ticket was opened. Start with the month as a plain `2024-03` string.",
+        "`DATEDIFF` counts how many boundaries (days, hours, ...) lie between two moments, not how much time passed: 23:59 to 00:01 is one day. Build the cutoff moment instead and compare `closed_at` to it. And remember a comparison with a NULL `closed_at` is never true.",
+        "Group by `CONVERT(char(7), opened_at, 126)` and use conditional aggregation: `SUM(CASE WHEN closed_at <= DATEADD(HOUR, 24, opened_at) THEN 1 ELSE 0 END)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-03-01T09:00:00", "closed_at": "2024-03-01T10:00:00" },
+              { "id": 2, "opened_at": "2024-03-05T10:00:00", "closed_at": "2024-03-07T10:00:00" },
+              { "id": 3, "opened_at": "2024-03-10T12:00:00", "closed_at": null },
+              { "id": 4, "opened_at": "2024-04-02T08:00:00", "closed_at": "2024-04-02T20:00:00" }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-03", "opened": 3, "resolved_in_24h": 1, "still_open": 1 },
+            { "ticket_month": "2024-04", "opened": 1, "resolved_in_24h": 1, "still_open": 0 }
+          ]
+        },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-12-31T23:59:59", "closed_at": null }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-12", "opened": 1, "resolved_in_24h": 0, "still_open": 1 }
+          ]
+        },
+        { "input": { "Tickets": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-05-01T10:00:00", "closed_at": "2024-05-02T18:00:00" }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-05", "opened": 1, "resolved_in_24h": 0, "still_open": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-05-01T10:50:00", "closed_at": "2024-05-02T10:55:00" },
+              { "id": 2, "opened_at": "2024-05-01T10:50:00", "closed_at": "2024-05-02T10:50:00" },
+              { "id": 3, "opened_at": "2024-05-01T10:59:00", "closed_at": "2024-05-02T11:01:00" },
+              { "id": 4, "opened_at": "2024-05-03T23:00:00", "closed_at": "2024-05-04T00:30:00" }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-05", "opened": 4, "resolved_in_24h": 2, "still_open": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2023-01-15T09:00:00", "closed_at": "2023-01-15T09:30:00" },
+              { "id": 2, "opened_at": "2024-01-20T09:00:00", "closed_at": null }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2023-01", "opened": 1, "resolved_in_24h": 1, "still_open": 0 },
+            { "ticket_month": "2024-01", "opened": 1, "resolved_in_24h": 0, "still_open": 1 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-02-28T23:00:00", "closed_at": "2024-03-02T01:00:00" },
+              { "id": 2, "opened_at": "2024-03-31T22:00:00", "closed_at": "2024-04-01T05:00:00" }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-02", "opened": 1, "resolved_in_24h": 0, "still_open": 0 },
+            { "ticket_month": "2024-03", "opened": 1, "resolved_in_24h": 1, "still_open": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Tickets": [
+              { "id": 1, "opened_at": "2024-07-01T00:00:00", "closed_at": null },
+              { "id": 2, "opened_at": "2024-07-31T23:59:59", "closed_at": null }
+            ]
+          },
+          "expected": [
+            { "ticket_month": "2024-07", "opened": 2, "resolved_in_24h": 0, "still_open": 2 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "bowling-places",
+      "title": "Bowling League Places",
+      "difficulty": "Easy",
+      "patterns": [ "sql-ranking-top-n" ],
+      "statement": [
+        "A bowling league posts each bowler's highest single-game score. Bowlers with the same score share a place, and the",
+        "next score down takes the **next place number with no gap**: scores of 200, 200, 180 are places 1, 1, 2.",
+        "",
+        "Return every bowler's `id`, `high_score` and `place`, where place 1 is the highest score. Return the rows in any",
+        "order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Bowlers rows <= 1,000`",
+        "- `0 <= high_score <= 300`"
+      ],
+      "schema": [ "CREATE TABLE Bowlers (", "    id int PRIMARY KEY,", "    high_score int NOT NULL", ");" ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT id,",
+        "       high_score,",
+        "       DENSE_RANK() OVER (ORDER BY high_score DESC) AS place",
+        "FROM Bowlers;"
+      ],
+      "alternativeSolution": [
+        "SELECT b.id,",
+        "       b.high_score,",
+        "       (SELECT COUNT(DISTINCT o.high_score) FROM Bowlers o WHERE o.high_score > b.high_score) + 1 AS place",
+        "FROM Bowlers b;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Uses RANK, which leaves a gap after a tie: 200, 200, 180 become places 1, 1, 3.",
+          "query": "SELECT id, high_score, RANK() OVER (ORDER BY high_score DESC) AS place FROM Bowlers;"
+        },
+        {
+          "description": "Uses ROW_NUMBER, which gives tied bowlers different places.",
+          "query": "SELECT id, high_score, ROW_NUMBER() OVER (ORDER BY high_score DESC) AS place FROM Bowlers;"
+        },
+        {
+          "description": "Orders ascending, so the lowest score gets place 1.",
+          "query": "SELECT id, high_score, DENSE_RANK() OVER (ORDER BY high_score) AS place FROM Bowlers;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/rank-scores/",
+      "hints": [
+        "Place 1 goes to the best score, and equal scores must get the same place. Which part of the query decides the order?",
+        "A place is about position among the scores, so think of how many different scores are better than this one. Ranking functions differ in what they do after a tie.",
+        "`DENSE_RANK() OVER (ORDER BY high_score DESC)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 1, "high_score": 90 },
+              { "id": 2, "high_score": 85 },
+              { "id": 3, "high_score": 90 },
+              { "id": 4, "high_score": 70 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "high_score": 90, "place": 1 },
+            { "id": 3, "high_score": 90, "place": 1 },
+            { "id": 2, "high_score": 85, "place": 2 },
+            { "id": 4, "high_score": 70, "place": 3 }
+          ]
+        },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 1, "high_score": 50 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "high_score": 50, "place": 1 }
+          ]
+        },
+        { "input": { "Bowlers": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 1, "high_score": 60 },
+              { "id": 2, "high_score": 60 },
+              { "id": 3, "high_score": 60 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "high_score": 60, "place": 1 },
+            { "id": 2, "high_score": 60, "place": 1 },
+            { "id": 3, "high_score": 60, "place": 1 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 5, "high_score": 100 },
+              { "id": 3, "high_score": 200 },
+              { "id": 9, "high_score": 150 },
+              { "id": 1, "high_score": 120 }
+            ]
+          },
+          "expected": [
+            { "id": 5, "high_score": 100, "place": 4 },
+            { "id": 3, "high_score": 200, "place": 1 },
+            { "id": 9, "high_score": 150, "place": 2 },
+            { "id": 1, "high_score": 120, "place": 3 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 1, "high_score": 100 },
+              { "id": 2, "high_score": 80 },
+              { "id": 3, "high_score": 80 },
+              { "id": 4, "high_score": 80 },
+              { "id": 5, "high_score": 60 },
+              { "id": 6, "high_score": 60 },
+              { "id": 7, "high_score": 40 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "high_score": 100, "place": 1 },
+            { "id": 2, "high_score": 80, "place": 2 },
+            { "id": 3, "high_score": 80, "place": 2 },
+            { "id": 4, "high_score": 80, "place": 2 },
+            { "id": 5, "high_score": 60, "place": 3 },
+            { "id": 6, "high_score": 60, "place": 3 },
+            { "id": 7, "high_score": 40, "place": 4 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 1, "high_score": 95 },
+              { "id": 2, "high_score": 95 },
+              { "id": 3, "high_score": 90 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "high_score": 95, "place": 1 },
+            { "id": 2, "high_score": 95, "place": 1 },
+            { "id": 3, "high_score": 90, "place": 2 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Bowlers": [
+              { "id": 8, "high_score": 0 },
+              { "id": 2, "high_score": 300 },
+              { "id": 4, "high_score": 0 }
+            ]
+          },
+          "expected": [
+            { "id": 8, "high_score": 0, "place": 2 },
+            { "id": 2, "high_score": 300, "place": 1 },
+            { "id": 4, "high_score": 0, "place": 2 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "top-price-tiers",
+      "title": "Top Price Tiers",
+      "difficulty": "Medium",
+      "patterns": [ "sql-ranking-top-n" ],
+      "statement": [
+        "An outdoor shop wants a \"premium picks\" page for each category. It shows every product whose price is among the",
+        "**three highest different prices** in its category. Products that share a price are on the same tier, and all of them",
+        "are shown: if a category's prices are 300, 300, 250, 200, 150, the products at 300, 250 and 200 appear (four",
+        "products) and the one at 150 doesn't.",
+        "",
+        "A product with no price yet (`price` is `NULL`) is never shown and doesn't take up a tier.",
+        "",
+        "Return the category's `category` name, the `product` name and its `price`. Return the rows in any order. A category",
+        "with fewer than three different prices shows all of its priced products, and a category with no priced products",
+        "doesn't appear.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Products rows <= 1,000`",
+        "- Category names are unique. Product names are not."
+      ],
+      "schema": [
+        "CREATE TABLE Categories (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL UNIQUE",
+        ");",
+        "CREATE TABLE Products (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL,",
+        "    category_id int NOT NULL REFERENCES Categories(id),",
+        "    price decimal(8,2) NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH ranked AS (",
+        "    SELECT c.name AS category,",
+        "           p.name AS product,",
+        "           p.price,",
+        "           DENSE_RANK() OVER (PARTITION BY p.category_id ORDER BY p.price DESC) AS tier",
+        "    FROM Products p",
+        "    JOIN Categories c ON c.id = p.category_id",
+        "    WHERE p.price IS NOT NULL",
+        ")",
+        "SELECT category, product, price",
+        "FROM ranked",
+        "WHERE tier <= 3;"
+      ],
+      "alternativeSolution": [
+        "SELECT c.name AS category, p.name AS product, p.price",
+        "FROM Products p",
+        "JOIN Categories c ON c.id = p.category_id",
+        "WHERE p.price IS NOT NULL",
+        "  AND (SELECT COUNT(DISTINCT q.price)",
+        "       FROM Products q",
+        "       WHERE q.category_id = p.category_id AND q.price > p.price) < 3;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Uses RANK, so tied products push the next tier's number up and a real third tier is cut off.",
+          "query": [
+            "WITH ranked AS (",
+            "    SELECT c.name AS category, p.name AS product, p.price,",
+            "           RANK() OVER (PARTITION BY p.category_id ORDER BY p.price DESC) AS tier",
+            "    FROM Products p JOIN Categories c ON c.id = p.category_id",
+            "    WHERE p.price IS NOT NULL",
+            ")",
+            "SELECT category, product, price FROM ranked WHERE tier <= 3;"
+          ]
+        },
+        {
+          "description": "Uses ROW_NUMBER, so it returns three products at most and splits a tied price.",
+          "query": [
+            "WITH ranked AS (",
+            "    SELECT c.name AS category, p.name AS product, p.price,",
+            "           ROW_NUMBER() OVER (PARTITION BY p.category_id ORDER BY p.price DESC) AS tier",
+            "    FROM Products p JOIN Categories c ON c.id = p.category_id",
+            "    WHERE p.price IS NOT NULL",
+            ")",
+            "SELECT category, product, price FROM ranked WHERE tier <= 3;"
+          ]
+        },
+        {
+          "description": "Ranks the unpriced products too: NULL sorts last, so in a short category it takes a tier and is returned.",
+          "query": [
+            "WITH ranked AS (",
+            "    SELECT c.name AS category, p.name AS product, p.price,",
+            "           DENSE_RANK() OVER (PARTITION BY p.category_id ORDER BY p.price DESC) AS tier",
+            "    FROM Products p JOIN Categories c ON c.id = p.category_id",
+            ")",
+            "SELECT category, product, price FROM ranked WHERE tier <= 3;"
+          ]
+        },
+        {
+          "description": "Forgets PARTITION BY, so the three tiers are chosen across the whole shop, not within each category.",
+          "query": [
+            "WITH ranked AS (",
+            "    SELECT c.name AS category, p.name AS product, p.price,",
+            "           DENSE_RANK() OVER (ORDER BY p.price DESC) AS tier",
+            "    FROM Products p JOIN Categories c ON c.id = p.category_id",
+            "    WHERE p.price IS NOT NULL",
+            ")",
+            "SELECT category, product, price FROM ranked WHERE tier <= 3;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/department-top-three-salaries/",
+      "hints": [
+        "The tiers are numbered separately inside each category, and equal prices belong to the same tier. What does 'the third tier' mean when two products tie for the top?",
+        "A window function can't be filtered in the same query's `WHERE`, so rank first and filter after. Also decide what an unpriced product should rank as: does sorting put it first or last, and should it count at all?",
+        "In a CTE, `DENSE_RANK() OVER (PARTITION BY category_id ORDER BY price DESC)` over the priced products; then keep `WHERE tier <= 3`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Tents" },
+              { "id": 2, "name": "Stoves" }
+            ],
+            "Products": [
+              { "id": 1, "name": "Alpine", "category_id": 1, "price": 300.0 },
+              { "id": 2, "name": "Basecamp", "category_id": 1, "price": 300.0 },
+              { "id": 3, "name": "Trail", "category_id": 1, "price": 250.0 },
+              { "id": 4, "name": "Dome", "category_id": 1, "price": 200.0 },
+              { "id": 5, "name": "Bivy", "category_id": 1, "price": 150.0 },
+              { "id": 6, "name": "Pocket", "category_id": 2, "price": 40.0 },
+              { "id": 7, "name": "Camp", "category_id": 2, "price": 60.0 }
+            ]
+          },
+          "expected": [
+            { "category": "Tents", "product": "Alpine", "price": 300.0 },
+            { "category": "Tents", "product": "Basecamp", "price": 300.0 },
+            { "category": "Tents", "product": "Trail", "price": 250.0 },
+            { "category": "Tents", "product": "Dome", "price": 200.0 },
+            { "category": "Stoves", "product": "Pocket", "price": 40.0 },
+            { "category": "Stoves", "product": "Camp", "price": 60.0 }
+          ]
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Maps" }
+            ],
+            "Products": [
+              { "id": 1, "name": "Ridge", "category_id": 1, "price": 12.5 }
+            ]
+          },
+          "expected": [
+            { "category": "Maps", "product": "Ridge", "price": 12.5 }
+          ]
+        },
+        { "input": { "Categories": [], "Products": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Boots" },
+              { "id": 2, "name": "Empty" }
+            ],
+            "Products": [
+              { "id": 1, "name": "A", "category_id": 1, "price": 10.0 },
+              { "id": 2, "name": "B", "category_id": 1, "price": 20.0 },
+              { "id": 3, "name": "C", "category_id": 1, "price": 30.0 },
+              { "id": 4, "name": "D", "category_id": 1, "price": 40.0 }
+            ]
+          },
+          "expected": [
+            { "category": "Boots", "product": "D", "price": 40.0 },
+            { "category": "Boots", "product": "C", "price": 30.0 },
+            { "category": "Boots", "product": "B", "price": 20.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Packs" }
+            ],
+            "Products": [
+              { "id": 1, "name": "P1", "category_id": 1, "price": 10.0 },
+              { "id": 2, "name": "P2", "category_id": 1, "price": 10.0 },
+              { "id": 3, "name": "P3", "category_id": 1, "price": 9.0 },
+              { "id": 4, "name": "P4", "category_id": 1, "price": 8.0 }
+            ]
+          },
+          "expected": [
+            { "category": "Packs", "product": "P1", "price": 10.0 },
+            { "category": "Packs", "product": "P2", "price": 10.0 },
+            { "category": "Packs", "product": "P3", "price": 9.0 },
+            { "category": "Packs", "product": "P4", "price": 8.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Lamps" }
+            ],
+            "Products": [
+              { "id": 1, "name": "L1", "category_id": 1, "price": 50.0 },
+              { "id": 2, "name": "L2", "category_id": 1, "price": 40.0 },
+              { "id": 3, "name": "L3", "category_id": 1, "price": null },
+              { "id": 4, "name": "L4", "category_id": 1, "price": null }
+            ]
+          },
+          "expected": [
+            { "category": "Lamps", "product": "L1", "price": 50.0 },
+            { "category": "Lamps", "product": "L2", "price": 40.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Jackets" },
+              { "id": 2, "name": "Socks" }
+            ],
+            "Products": [
+              { "id": 1, "name": "J1", "category_id": 1, "price": 100.0 },
+              { "id": 2, "name": "J2", "category_id": 1, "price": 90.0 },
+              { "id": 3, "name": "J3", "category_id": 1, "price": 80.0 },
+              { "id": 4, "name": "J4", "category_id": 1, "price": 70.0 },
+              { "id": 5, "name": "S1", "category_id": 2, "price": 20.0 },
+              { "id": 6, "name": "S2", "category_id": 2, "price": 10.0 }
+            ]
+          },
+          "expected": [
+            { "category": "Jackets", "product": "J1", "price": 100.0 },
+            { "category": "Jackets", "product": "J2", "price": 90.0 },
+            { "category": "Jackets", "product": "J3", "price": 80.0 },
+            { "category": "Socks", "product": "S1", "price": 20.0 },
+            { "category": "Socks", "product": "S2", "price": 10.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Cups" }
+            ],
+            "Products": [
+              { "id": 1, "name": "U1", "category_id": 1, "price": 5.0 },
+              { "id": 2, "name": "U2", "category_id": 1, "price": 5.0 },
+              { "id": 3, "name": "U3", "category_id": 1, "price": 5.0 },
+              { "id": 4, "name": "U4", "category_id": 1, "price": 5.0 },
+              { "id": 5, "name": "U5", "category_id": 1, "price": 5.0 }
+            ]
+          },
+          "expected": [
+            { "category": "Cups", "product": "U1", "price": 5.0 },
+            { "category": "Cups", "product": "U2", "price": 5.0 },
+            { "category": "Cups", "product": "U3", "price": 5.0 },
+            { "category": "Cups", "product": "U4", "price": 5.0 },
+            { "category": "Cups", "product": "U5", "price": 5.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Categories": [
+              { "id": 1, "name": "Gifts" },
+              { "id": 2, "name": "Free" }
+            ],
+            "Products": [
+              { "id": 1, "name": "G1", "category_id": 1, "price": null },
+              { "id": 2, "name": "F1", "category_id": 2, "price": 19.99 },
+              { "id": 3, "name": "F2", "category_id": 1, "price": null },
+              { "id": 4, "name": "F3", "category_id": 2, "price": 19.99 }
+            ]
+          },
+          "expected": [
+            { "category": "Free", "product": "F1", "price": 19.99 },
+            { "category": "Free", "product": "F3", "price": 19.99 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "donation-running-totals",
+      "title": "Donation Running Totals",
+      "difficulty": "Easy",
+      "patterns": [ "sql-window-aggregates" ],
+      "statement": [
+        "A food bank logs every donation it receives, tagged with the fund it went to. The treasurer wants a running total for",
+        "each fund: after each donation, how much has that fund received so far?",
+        "",
+        "For every donation, return its `id` and its `running_total`: the sum of `amount` over all of that fund's donations up",
+        "to and including this one. Donations are counted in order of `donated_on`, and donations made on the same day in",
+        "order of `id`, so every donation gets a total of its own. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Donations rows <= 200`",
+        "- `0 <= amount <= 100,000`"
+      ],
+      "schema": [
+        "CREATE TABLE Donations (",
+        "    id int PRIMARY KEY,",
+        "    fund nvarchar(40) NOT NULL,",
+        "    donated_on date NOT NULL,",
+        "    amount int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "-- ORDER BY id as well as the date makes every row's position unique, so the default frame can't group rows together.",
+        "SELECT id,",
+        "       SUM(amount) OVER (PARTITION BY fund ORDER BY donated_on, id) AS running_total",
+        "FROM Donations;"
+      ],
+      "alternativeSolution": [
+        "SELECT d.id,",
+        "       (SELECT SUM(e.amount)",
+        "        FROM Donations e",
+        "        WHERE e.fund = d.fund",
+        "          AND (e.donated_on < d.donated_on OR (e.donated_on = d.donated_on AND e.id <= d.id))) AS running_total",
+        "FROM Donations d;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Orders by date alone, so donations made on the same day are peers and all share the day's final total.",
+          "query": "SELECT id, SUM(amount) OVER (PARTITION BY fund ORDER BY donated_on) AS running_total FROM Donations;"
+        },
+        {
+          "description": "Leaves out PARTITION BY, so the funds are added together into one running total.",
+          "query": "SELECT id, SUM(amount) OVER (ORDER BY donated_on, id) AS running_total FROM Donations;"
+        },
+        {
+          "description": "Orders by id instead of by date, which is only right if donations are entered in date order.",
+          "query": "SELECT id, SUM(amount) OVER (PARTITION BY fund ORDER BY id) AS running_total FROM Donations;"
+        },
+        {
+          "description": "Leaves out ORDER BY, which gives every donation its fund's grand total instead of a running one.",
+          "query": "SELECT id, SUM(amount) OVER (PARTITION BY fund) AS running_total FROM Donations;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/last-person-to-fit-in-the-bus/",
+      "hints": [
+        "For one donation, which other donations of the same fund count towards its total? Say it as a condition on their date and id.",
+        "An aggregate function followed by `OVER (...)` keeps every row and adds the aggregate as a column. `PARTITION BY` splits the rows into groups, and `ORDER BY` inside `OVER` turns a plain sum into a running one. Think about what happens to rows that tie on the ordering.",
+        "`SUM(amount) OVER (PARTITION BY fund ORDER BY donated_on, id)`. A correlated subquery that sums the earlier rows works too."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "Food", "donated_on": "2024-01-01", "amount": 10 },
+              { "id": 2, "fund": "Food", "donated_on": "2024-01-02", "amount": 20 },
+              { "id": 3, "fund": "Cash", "donated_on": "2024-01-01", "amount": 5 },
+              { "id": 4, "fund": "Food", "donated_on": "2024-01-03", "amount": 30 },
+              { "id": 5, "fund": "Cash", "donated_on": "2024-01-04", "amount": 15 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 10 },
+            { "id": 2, "running_total": 30 },
+            { "id": 3, "running_total": 5 },
+            { "id": 4, "running_total": 60 },
+            { "id": 5, "running_total": 20 }
+          ]
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "Food", "donated_on": "2024-03-01", "amount": 50 },
+              { "id": 2, "fund": "Food", "donated_on": "2024-03-01", "amount": 25 },
+              { "id": 3, "fund": "Food", "donated_on": "2024-03-02", "amount": 5 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 50 },
+            { "id": 2, "running_total": 75 },
+            { "id": 3, "running_total": 80 }
+          ]
+        },
+        { "input": { "Donations": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Donations": [
+              { "id": 7, "fund": "Toys", "donated_on": "2024-05-05", "amount": 40 }
+            ]
+          },
+          "expected": [
+            { "id": 7, "running_total": 40 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "Food", "donated_on": "2024-03-05", "amount": 10 },
+              { "id": 2, "fund": "Food", "donated_on": "2024-03-01", "amount": 20 },
+              { "id": 3, "fund": "Food", "donated_on": "2024-03-03", "amount": 30 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "running_total": 20 },
+            { "id": 3, "running_total": 50 },
+            { "id": 1, "running_total": 60 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "Cash", "donated_on": "2024-02-10", "amount": 10 },
+              { "id": 2, "fund": "Cash", "donated_on": "2024-02-10", "amount": 20 },
+              { "id": 3, "fund": "Cash", "donated_on": "2024-02-10", "amount": 30 },
+              { "id": 4, "fund": "Food", "donated_on": "2024-02-10", "amount": 7 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 10 },
+            { "id": 2, "running_total": 30 },
+            { "id": 3, "running_total": 60 },
+            { "id": 4, "running_total": 7 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "Rice", "donated_on": "2024-01-01", "amount": 0 },
+              { "id": 2, "fund": "Rice", "donated_on": "2024-01-02", "amount": 5 },
+              { "id": 3, "fund": "Rice", "donated_on": "2024-01-02", "amount": 0 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 0 },
+            { "id": 2, "running_total": 5 },
+            { "id": 3, "running_total": 5 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "A", "donated_on": "2024-04-01", "amount": 100 },
+              { "id": 2, "fund": "B", "donated_on": "2024-04-02", "amount": 200 },
+              { "id": 3, "fund": "C", "donated_on": "2024-04-03", "amount": 300 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 100 },
+            { "id": 2, "running_total": 200 },
+            { "id": 3, "running_total": 300 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Donations": [
+              { "id": 1, "fund": "A", "donated_on": "2024-06-01", "amount": 100000 },
+              { "id": 2, "fund": "B", "donated_on": "2024-06-01", "amount": 1 },
+              { "id": 3, "fund": "A", "donated_on": "2024-06-02", "amount": 100000 },
+              { "id": 4, "fund": "B", "donated_on": "2024-05-31", "amount": 2 },
+              { "id": 5, "fund": "A", "donated_on": "2024-06-02", "amount": 3 }
+            ]
+          },
+          "expected": [
+            { "id": 1, "running_total": 100000 },
+            { "id": 2, "running_total": 3 },
+            { "id": 3, "running_total": 200000 },
+            { "id": 4, "running_total": 2 },
+            { "id": 5, "running_total": 200003 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "daily-revenue-swings",
+      "title": "Daily Revenue Swings",
+      "difficulty": "Medium",
+      "patterns": [ "sql-window-aggregates" ],
+      "statement": [
+        "A chain of cafes records each store's takings, one row per store per day the store was open. Closed days have no",
+        "row. Management wants to see how each day compared with the day **before it**.",
+        "",
+        "For every row in `StoreDays`, return:",
+        "",
+        "- `store` and `sale_date`",
+        "- `revenue_change`: this day's `revenue` minus the same store's `revenue` on the previous **calendar** day",
+        "- `change_pct`: that change as a percentage of the previous day's revenue, worked out exactly (not with whole-number",
+        "  division) and rounded to 1 decimal place, rounding halves away from zero as T-SQL's `ROUND` does",
+        "",
+        "If the store has no row for the previous calendar day (its first row, or after a closed day), both values are",
+        "`NULL`. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= StoreDays rows <= 200`",
+        "- A store has at most one row per date.",
+        "- `1 <= revenue <= 100,000`"
+      ],
+      "schema": [
+        "CREATE TABLE StoreDays (",
+        "    id int PRIMARY KEY,",
+        "    store nvarchar(40) NOT NULL,",
+        "    sale_date date NOT NULL,",
+        "    revenue int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH ordered AS (",
+        "    SELECT store, sale_date, revenue,",
+        "           LAG(sale_date) OVER (PARTITION BY store ORDER BY sale_date) AS prev_date,",
+        "           LAG(revenue)   OVER (PARTITION BY store ORDER BY sale_date) AS prev_revenue",
+        "    FROM StoreDays",
+        ")",
+        "SELECT store, sale_date,",
+        "       -- LAG gives the previous row, which is only \"yesterday\" if the dates are a day apart.",
+        "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1 THEN revenue - prev_revenue END AS revenue_change,",
+        "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1",
+        "            THEN ROUND(100.0 * (revenue - prev_revenue) / prev_revenue, 1) END AS change_pct",
+        "FROM ordered;"
+      ],
+      "alternativeSolution": [
+        "SELECT c.store, c.sale_date,",
+        "       c.revenue - p.revenue AS revenue_change,",
+        "       ROUND(100.0 * (c.revenue - p.revenue) / p.revenue, 1) AS change_pct",
+        "FROM StoreDays c",
+        "LEFT JOIN StoreDays p ON p.store = c.store AND p.sale_date = DATEADD(day, -1, c.sale_date);"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Takes LAG as 'yesterday' without checking the dates, so after a closed day it compares with the last day open.",
+          "query": [
+            "SELECT store, sale_date,",
+            "       revenue - LAG(revenue) OVER (PARTITION BY store ORDER BY sale_date) AS revenue_change,",
+            "       ROUND(100.0 * (revenue - LAG(revenue) OVER (PARTITION BY store ORDER BY sale_date))",
+            "             / LAG(revenue) OVER (PARTITION BY store ORDER BY sale_date), 1) AS change_pct",
+            "FROM StoreDays;"
+          ]
+        },
+        {
+          "description": "Leaves out PARTITION BY, so a store's first day is compared with another store's takings.",
+          "query": [
+            "WITH ordered AS (",
+            "    SELECT store, sale_date, revenue,",
+            "           LAG(sale_date) OVER (ORDER BY sale_date, id) AS prev_date,",
+            "           LAG(revenue)   OVER (ORDER BY sale_date, id) AS prev_revenue",
+            "    FROM StoreDays",
+            ")",
+            "SELECT store, sale_date,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1 THEN revenue - prev_revenue END AS revenue_change,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1",
+            "            THEN ROUND(100.0 * (revenue - prev_revenue) / prev_revenue, 1) END AS change_pct",
+            "FROM ordered;"
+          ]
+        },
+        {
+          "description": "Multiplies and divides as ints, so the percentage loses its fraction before it is rounded.",
+          "query": [
+            "WITH ordered AS (",
+            "    SELECT store, sale_date, revenue,",
+            "           LAG(sale_date) OVER (PARTITION BY store ORDER BY sale_date) AS prev_date,",
+            "           LAG(revenue)   OVER (PARTITION BY store ORDER BY sale_date) AS prev_revenue",
+            "    FROM StoreDays",
+            ")",
+            "SELECT store, sale_date,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1 THEN revenue - prev_revenue END AS revenue_change,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1",
+            "            THEN ROUND(100 * (revenue - prev_revenue) / prev_revenue, 1) END AS change_pct",
+            "FROM ordered;"
+          ]
+        },
+        {
+          "description": "Falls back to the day's revenue when there is no previous day, instead of NULL.",
+          "query": [
+            "WITH ordered AS (",
+            "    SELECT store, sale_date, revenue,",
+            "           LAG(sale_date) OVER (PARTITION BY store ORDER BY sale_date) AS prev_date,",
+            "           LAG(revenue)   OVER (PARTITION BY store ORDER BY sale_date) AS prev_revenue",
+            "    FROM StoreDays",
+            ")",
+            "SELECT store, sale_date,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1 THEN revenue - prev_revenue ELSE revenue END AS revenue_change,",
+            "       CASE WHEN DATEDIFF(day, prev_date, sale_date) = 1",
+            "            THEN ROUND(100.0 * (revenue - prev_revenue) / prev_revenue, 1) END AS change_pct",
+            "FROM ordered;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/rising-temperature/",
+      "hints": [
+        "You need each row next to the same store's row for the day before. How can a row see another row of its own store?",
+        "`LAG(column) OVER (PARTITION BY ... ORDER BY ...)` reads the previous row. But the previous row is not always the previous day. What does `LAG` return for the first row of a partition, and what happens when days are missing? Also remember that `int / int` is an `int` in T-SQL.",
+        "Use `LAG` for both the previous date and the previous revenue, and only use the change when `DATEDIFF(day, prev_date, sale_date) = 1`. A self join on `DATEADD(day, -1, ...)` finds the previous day directly."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Ash", "sale_date": "2024-03-01", "revenue": 100 },
+              { "id": 2, "store": "Ash", "sale_date": "2024-03-02", "revenue": 150 },
+              { "id": 3, "store": "Ash", "sale_date": "2024-03-03", "revenue": 120 }
+            ]
+          },
+          "expected": [
+            { "store": "Ash", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Ash", "sale_date": "2024-03-02", "revenue_change": 50, "change_pct": 50.0 },
+            { "store": "Ash", "sale_date": "2024-03-03", "revenue_change": -30, "change_pct": -20.0 }
+          ]
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Birch", "sale_date": "2024-03-01", "revenue": 200 },
+              { "id": 2, "store": "Birch", "sale_date": "2024-03-02", "revenue": 210 },
+              { "id": 3, "store": "Birch", "sale_date": "2024-03-05", "revenue": 300 },
+              { "id": 4, "store": "Birch", "sale_date": "2024-03-06", "revenue": 150 }
+            ]
+          },
+          "expected": [
+            { "store": "Birch", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Birch", "sale_date": "2024-03-02", "revenue_change": 10, "change_pct": 5.0 },
+            { "store": "Birch", "sale_date": "2024-03-05", "revenue_change": null, "change_pct": null },
+            { "store": "Birch", "sale_date": "2024-03-06", "revenue_change": -150, "change_pct": -50.0 }
+          ]
+        },
+        { "input": { "StoreDays": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Cedar", "sale_date": "2024-03-01", "revenue": 50 }
+            ]
+          },
+          "expected": [
+            { "store": "Cedar", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Dune", "sale_date": "2024-03-01", "revenue": 100 },
+              { "id": 2, "store": "Elm", "sale_date": "2024-03-01", "revenue": 40 },
+              { "id": 3, "store": "Dune", "sale_date": "2024-03-02", "revenue": 110 },
+              { "id": 4, "store": "Elm", "sale_date": "2024-03-02", "revenue": 30 }
+            ]
+          },
+          "expected": [
+            { "store": "Dune", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Elm", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Dune", "sale_date": "2024-03-02", "revenue_change": 10, "change_pct": 10.0 },
+            { "store": "Elm", "sale_date": "2024-03-02", "revenue_change": -10, "change_pct": -25.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Fir", "sale_date": "2024-03-01", "revenue": 300 },
+              { "id": 2, "store": "Fir", "sale_date": "2024-03-02", "revenue": 400 },
+              { "id": 3, "store": "Fir", "sale_date": "2024-03-03", "revenue": 250 }
+            ]
+          },
+          "expected": [
+            { "store": "Fir", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Fir", "sale_date": "2024-03-02", "revenue_change": 100, "change_pct": 33.3 },
+            { "store": "Fir", "sale_date": "2024-03-03", "revenue_change": -150, "change_pct": -37.5 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Gum", "sale_date": "2024-03-01", "revenue": 400 },
+              { "id": 2, "store": "Gum", "sale_date": "2024-03-02", "revenue": 401 }
+            ]
+          },
+          "expected": [
+            { "store": "Gum", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Gum", "sale_date": "2024-03-02", "revenue_change": 1, "change_pct": 0.3 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Holly", "sale_date": "2024-02-28", "revenue": 10 },
+              { "id": 2, "store": "Holly", "sale_date": "2024-02-29", "revenue": 20 },
+              { "id": 3, "store": "Holly", "sale_date": "2024-03-01", "revenue": 30 },
+              { "id": 4, "store": "Ivy", "sale_date": "2023-12-31", "revenue": 50 },
+              { "id": 5, "store": "Ivy", "sale_date": "2024-01-01", "revenue": 60 }
+            ]
+          },
+          "expected": [
+            { "store": "Holly", "sale_date": "2024-02-28", "revenue_change": null, "change_pct": null },
+            { "store": "Holly", "sale_date": "2024-02-29", "revenue_change": 10, "change_pct": 100.0 },
+            { "store": "Holly", "sale_date": "2024-03-01", "revenue_change": 10, "change_pct": 50.0 },
+            { "store": "Ivy", "sale_date": "2023-12-31", "revenue_change": null, "change_pct": null },
+            { "store": "Ivy", "sale_date": "2024-01-01", "revenue_change": 10, "change_pct": 20.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Juniper", "sale_date": "2024-03-03", "revenue": 100 },
+              { "id": 2, "store": "Juniper", "sale_date": "2024-03-01", "revenue": 80 },
+              { "id": 3, "store": "Juniper", "sale_date": "2024-03-02", "revenue": 90 }
+            ]
+          },
+          "expected": [
+            { "store": "Juniper", "sale_date": "2024-03-03", "revenue_change": 10, "change_pct": 11.1 },
+            { "store": "Juniper", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Juniper", "sale_date": "2024-03-02", "revenue_change": 10, "change_pct": 12.5 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "StoreDays": [
+              { "id": 1, "store": "Kiwi", "sale_date": "2024-03-01", "revenue": 100 },
+              { "id": 2, "store": "Kiwi", "sale_date": "2024-03-04", "revenue": 200 },
+              { "id": 3, "store": "Kiwi", "sale_date": "2024-03-05", "revenue": 250 }
+            ]
+          },
+          "expected": [
+            { "store": "Kiwi", "sale_date": "2024-03-01", "revenue_change": null, "change_pct": null },
+            { "store": "Kiwi", "sale_date": "2024-03-04", "revenue_change": null, "change_pct": null },
+            { "store": "Kiwi", "sale_date": "2024-03-05", "revenue_change": 50, "change_pct": 25.0 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "reading-streaks",
+      "title": "Reading Streaks",
+      "difficulty": "Easy",
+      "patterns": [ "sql-gaps-islands" ],
+      "statement": [
+        "A library gives a reading badge to every member who visits on **three or more consecutive calendar days**. Each visit",
+        "is a row in `Visits`, and a member can visit more than once on the same day.",
+        "",
+        "Return the `member_id` of every member who has such a streak, once each, in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Visits rows <= 200`"
+      ],
+      "schema": [
+        "CREATE TABLE Visits (",
+        "    id int PRIMARY KEY,",
+        "    member_id int NOT NULL,",
+        "    visit_date date NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "-- Days in a streak go up by one each, and so does ROW_NUMBER over the days, so date minus row number is constant.",
+        "WITH days AS (",
+        "    SELECT DISTINCT member_id, visit_date FROM Visits",
+        "),",
+        "keyed AS (",
+        "    SELECT member_id,",
+        "           DATEADD(day, -ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY visit_date), visit_date) AS island",
+        "    FROM days",
+        ")",
+        "SELECT DISTINCT member_id",
+        "FROM keyed",
+        "GROUP BY member_id, island",
+        "HAVING COUNT(*) >= 3;"
+      ],
+      "alternativeSolution": [
+        "SELECT DISTINCT a.member_id",
+        "FROM Visits a",
+        "WHERE EXISTS (SELECT 1 FROM Visits b WHERE b.member_id = a.member_id AND b.visit_date = DATEADD(day, 1, a.visit_date))",
+        "  AND EXISTS (SELECT 1 FROM Visits c WHERE c.member_id = a.member_id AND c.visit_date = DATEADD(day, 2, a.visit_date));"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Counts visit rows per island instead of distinct days, so three visits on two days look like a three-day streak.",
+          "query": [
+            "WITH keyed AS (",
+            "    SELECT member_id,",
+            "           DATEADD(day, -DENSE_RANK() OVER (PARTITION BY member_id ORDER BY visit_date), visit_date) AS island",
+            "    FROM Visits",
+            ")",
+            "SELECT DISTINCT member_id FROM keyed GROUP BY member_id, island HAVING COUNT(*) >= 3;"
+          ]
+        },
+        {
+          "description": "Leaves out PARTITION BY, so another member's visits use up the row numbers and break a streak apart.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT DISTINCT member_id, visit_date FROM Visits",
+            "),",
+            "keyed AS (",
+            "    SELECT member_id, DATEADD(day, -ROW_NUMBER() OVER (ORDER BY visit_date), visit_date) AS island",
+            "    FROM days",
+            ")",
+            "SELECT DISTINCT member_id FROM keyed GROUP BY member_id, island HAVING COUNT(*) >= 3;"
+          ]
+        },
+        {
+          "description": "Returns one row per streak, so a member with two streaks is listed twice.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT DISTINCT member_id, visit_date FROM Visits",
+            "),",
+            "keyed AS (",
+            "    SELECT member_id,",
+            "           DATEADD(day, -ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY visit_date), visit_date) AS island",
+            "    FROM days",
+            ")",
+            "SELECT member_id FROM keyed GROUP BY member_id, island HAVING COUNT(*) >= 3;"
+          ]
+        },
+        {
+          "description": "Counts a member's days without checking they are consecutive.",
+          "query": "SELECT member_id FROM Visits GROUP BY member_id HAVING COUNT(DISTINCT visit_date) >= 3;"
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/consecutive-numbers/",
+      "hints": [
+        "Take one member's visit days in date order. What is true of a day that is part of a streak, compared with the day after it?",
+        "Number a member's distinct days in date order and compare the numbers with the dates. Mind the days a member visited twice.",
+        "`DATEADD(day, -ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY visit_date), visit_date)` over the distinct days, then `GROUP BY member_id, island HAVING COUNT(*) >= 3`. Checking that the next two days exist with `EXISTS` works too."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 1, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 2, "visit_date": "2024-03-01" },
+              { "id": 3, "member_id": 1, "visit_date": "2024-03-02" },
+              { "id": 4, "member_id": 2, "visit_date": "2024-03-03" },
+              { "id": 5, "member_id": 1, "visit_date": "2024-03-03" },
+              { "id": 6, "member_id": 2, "visit_date": "2024-03-05" }
+            ]
+          },
+          "expected": [
+            { "member_id": 1 }
+          ]
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 3, "visit_date": "2024-03-10" },
+              { "id": 2, "member_id": 3, "visit_date": "2024-03-11" },
+              { "id": 3, "member_id": 3, "visit_date": "2024-03-13" },
+              { "id": 4, "member_id": 4, "visit_date": "2024-03-10" },
+              { "id": 5, "member_id": 4, "visit_date": "2024-03-11" },
+              { "id": 6, "member_id": 4, "visit_date": "2024-03-12" },
+              { "id": 7, "member_id": 4, "visit_date": "2024-03-13" }
+            ]
+          },
+          "expected": [
+            { "member_id": 4 }
+          ]
+        },
+        { "input": { "Visits": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 5, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 5, "visit_date": "2024-03-01" },
+              { "id": 3, "member_id": 5, "visit_date": "2024-03-02" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 6, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 6, "visit_date": "2024-03-01" },
+              { "id": 3, "member_id": 6, "visit_date": "2024-03-02" },
+              { "id": 4, "member_id": 6, "visit_date": "2024-03-03" }
+            ]
+          },
+          "expected": [
+            { "member_id": 6 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 7, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 8, "visit_date": "2024-03-01" },
+              { "id": 3, "member_id": 7, "visit_date": "2024-03-02" },
+              { "id": 4, "member_id": 8, "visit_date": "2024-03-02" },
+              { "id": 5, "member_id": 7, "visit_date": "2024-03-03" },
+              { "id": 6, "member_id": 8, "visit_date": "2024-03-03" }
+            ]
+          },
+          "expected": [
+            { "member_id": 7 },
+            { "member_id": 8 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 9, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 9, "visit_date": "2024-03-02" },
+              { "id": 3, "member_id": 9, "visit_date": "2024-03-03" },
+              { "id": 4, "member_id": 9, "visit_date": "2024-03-10" },
+              { "id": 5, "member_id": 9, "visit_date": "2024-03-11" },
+              { "id": 6, "member_id": 9, "visit_date": "2024-03-12" }
+            ]
+          },
+          "expected": [
+            { "member_id": 9 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 10, "visit_date": "2024-03-01" },
+              { "id": 2, "member_id": 10, "visit_date": "2024-03-03" },
+              { "id": 3, "member_id": 10, "visit_date": "2024-03-05" },
+              { "id": 4, "member_id": 10, "visit_date": "2024-03-07" }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Visits": [
+              { "id": 1, "member_id": 11, "visit_date": "2023-12-30" },
+              { "id": 2, "member_id": 11, "visit_date": "2023-12-31" },
+              { "id": 3, "member_id": 11, "visit_date": "2024-01-01" },
+              { "id": 4, "member_id": 12, "visit_date": "2024-02-28" },
+              { "id": 5, "member_id": 12, "visit_date": "2024-02-29" },
+              { "id": 6, "member_id": 12, "visit_date": "2024-03-01" },
+              { "id": 7, "member_id": 13, "visit_date": "2024-02-28" },
+              { "id": 8, "member_id": 13, "visit_date": "2024-03-01" },
+              { "id": 9, "member_id": 13, "visit_date": "2024-03-02" },
+              { "id": 10, "member_id": 14, "visit_date": "2024-05-01" },
+              { "id": 11, "member_id": 14, "visit_date": "2024-05-02" },
+              { "id": 12, "member_id": 15, "visit_date": "2024-06-01" }
+            ]
+          },
+          "expected": [
+            { "member_id": 11 },
+            { "member_id": 12 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "click-sessions",
+      "title": "Click Sessions",
+      "difficulty": "Medium",
+      "patterns": [ "sql-gaps-islands" ],
+      "statement": [
+        "A website logs every click a user makes. The analytics team splits each user's clicks into **sessions**: a session",
+        "continues as long as the next click comes no more than **30 minutes (1,800 seconds)** after the previous click by the",
+        "same user. A gap of **more than** 1,800 seconds starts a new session. Clicks made at the very same instant belong to",
+        "the same session.",
+        "",
+        "Return one row per session with `user_id`, `session_start` (the time of its first click), `session_end` (the time of",
+        "its last click) and `click_count`. Return the rows in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Clicks rows <= 200`",
+        "- Timestamps have whole seconds, and a user can click twice in the same second."
+      ],
+      "schema": [
+        "CREATE TABLE Clicks (",
+        "    id int PRIMARY KEY,",
+        "    user_id int NOT NULL,",
+        "    clicked_at datetime2 NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH flagged AS (",
+        "    SELECT user_id, clicked_at,",
+        "           -- 1 when the gap to the user's previous click is over 30 minutes; NULL (a first click) falls to 0.",
+        "           CASE WHEN DATEDIFF(second, LAG(clicked_at) OVER (PARTITION BY user_id ORDER BY clicked_at), clicked_at) > 1800",
+        "                THEN 1 ELSE 0 END AS is_new",
+        "    FROM Clicks",
+        "),",
+        "numbered AS (",
+        "    -- The default RANGE frame gives clicks at the same instant the same running total, which is what we want here.",
+        "    SELECT user_id, clicked_at,",
+        "           SUM(is_new) OVER (PARTITION BY user_id ORDER BY clicked_at) AS session_no",
+        "    FROM flagged",
+        ")",
+        "SELECT user_id,",
+        "       MIN(clicked_at) AS session_start,",
+        "       MAX(clicked_at) AS session_end,",
+        "       COUNT(*) AS click_count",
+        "FROM numbered",
+        "GROUP BY user_id, session_no;"
+      ],
+      "alternativeSolution": [
+        "-- No window functions: a session starts at a click with no earlier click of the user within 30 minutes.",
+        "WITH starts AS (",
+        "    SELECT DISTINCT a.user_id, a.clicked_at AS started",
+        "    FROM Clicks a",
+        "    WHERE NOT EXISTS (",
+        "        SELECT 1 FROM Clicks b",
+        "        WHERE b.user_id = a.user_id",
+        "          AND b.clicked_at < a.clicked_at",
+        "          AND DATEDIFF(second, b.clicked_at, a.clicked_at) <= 1800",
+        "    )",
+        "),",
+        "tagged AS (",
+        "    SELECT c.user_id, c.clicked_at,",
+        "           (SELECT MAX(s.started) FROM starts s WHERE s.user_id = c.user_id AND s.started <= c.clicked_at) AS started",
+        "    FROM Clicks c",
+        ")",
+        "SELECT user_id, started AS session_start, MAX(clicked_at) AS session_end, COUNT(*) AS click_count",
+        "FROM tagged",
+        "GROUP BY user_id, started;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "DATEDIFF(minute) counts minute boundaries crossed, not elapsed time, so 12:00:01 to 12:30:59 looks like 30 minutes.",
+          "query": [
+            "WITH flagged AS (",
+            "    SELECT user_id, clicked_at,",
+            "           CASE WHEN DATEDIFF(minute, LAG(clicked_at) OVER (PARTITION BY user_id ORDER BY clicked_at), clicked_at) > 30",
+            "                THEN 1 ELSE 0 END AS is_new",
+            "    FROM Clicks",
+            "),",
+            "numbered AS (",
+            "    SELECT user_id, clicked_at, SUM(is_new) OVER (PARTITION BY user_id ORDER BY clicked_at) AS session_no FROM flagged",
+            ")",
+            "SELECT user_id, MIN(clicked_at) AS session_start, MAX(clicked_at) AS session_end, COUNT(*) AS click_count",
+            "FROM numbered GROUP BY user_id, session_no;"
+          ]
+        },
+        {
+          "description": "Splits at a gap of 1,800 seconds or more, but a gap of exactly 30 minutes does not end a session.",
+          "query": [
+            "WITH flagged AS (",
+            "    SELECT user_id, clicked_at,",
+            "           CASE WHEN DATEDIFF(second, LAG(clicked_at) OVER (PARTITION BY user_id ORDER BY clicked_at), clicked_at) >= 1800",
+            "                THEN 1 ELSE 0 END AS is_new",
+            "    FROM Clicks",
+            "),",
+            "numbered AS (",
+            "    SELECT user_id, clicked_at, SUM(is_new) OVER (PARTITION BY user_id ORDER BY clicked_at) AS session_no FROM flagged",
+            ")",
+            "SELECT user_id, MIN(clicked_at) AS session_start, MAX(clicked_at) AS session_end, COUNT(*) AS click_count",
+            "FROM numbered GROUP BY user_id, session_no;"
+          ]
+        },
+        {
+          "description": "Leaves out PARTITION BY in LAG, so a user's gap is measured from another user's click.",
+          "query": [
+            "WITH flagged AS (",
+            "    SELECT user_id, clicked_at,",
+            "           CASE WHEN DATEDIFF(second, LAG(clicked_at) OVER (ORDER BY clicked_at), clicked_at) > 1800",
+            "                THEN 1 ELSE 0 END AS is_new",
+            "    FROM Clicks",
+            "),",
+            "numbered AS (",
+            "    SELECT user_id, clicked_at, SUM(is_new) OVER (PARTITION BY user_id ORDER BY clicked_at) AS session_no FROM flagged",
+            ")",
+            "SELECT user_id, MIN(clicked_at) AS session_start, MAX(clicked_at) AS session_end, COUNT(*) AS click_count",
+            "FROM numbered GROUP BY user_id, session_no;"
+          ]
+        },
+        {
+          "description": "Groups by the session number alone, so different users' first sessions are merged into one.",
+          "query": [
+            "WITH flagged AS (",
+            "    SELECT user_id, clicked_at,",
+            "           CASE WHEN DATEDIFF(second, LAG(clicked_at) OVER (PARTITION BY user_id ORDER BY clicked_at), clicked_at) > 1800",
+            "                THEN 1 ELSE 0 END AS is_new",
+            "    FROM Clicks",
+            "),",
+            "numbered AS (",
+            "    SELECT user_id, clicked_at, SUM(is_new) OVER (PARTITION BY user_id ORDER BY clicked_at) AS session_no FROM flagged",
+            ")",
+            "SELECT MIN(user_id) AS user_id, MIN(clicked_at) AS session_start, MAX(clicked_at) AS session_end, COUNT(*) AS click_count",
+            "FROM numbered GROUP BY session_no;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/report-contiguous-dates/",
+      "hints": [
+        "Take one user's clicks in time order. What tells you that a click is the first of a new session, and what is different about a user's very first click?",
+        "Decide for each click whether it starts a new session by comparing it with the user's previous click. Measure the gap in a unit fine enough not to be fooled by rounding.",
+        "`CASE WHEN DATEDIFF(second, LAG(clicked_at) OVER (PARTITION BY user_id ORDER BY clicked_at), clicked_at) > 1800 THEN 1 ELSE 0 END`, then `SUM(...) OVER (PARTITION BY user_id ORDER BY clicked_at)` as the session number, and `GROUP BY user_id, session_no`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 1, "clicked_at": "2024-03-01T09:00:00" },
+              { "id": 2, "user_id": 1, "clicked_at": "2024-03-01T09:10:00" },
+              { "id": 3, "user_id": 1, "clicked_at": "2024-03-01T09:25:00" },
+              { "id": 4, "user_id": 1, "clicked_at": "2024-03-01T10:30:00" },
+              { "id": 5, "user_id": 1, "clicked_at": "2024-03-01T10:40:00" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 1,
+              "session_start": "2024-03-01T09:00:00",
+              "session_end": "2024-03-01T09:25:00",
+              "click_count": 3
+            },
+            {
+              "user_id": 1,
+              "session_start": "2024-03-01T10:30:00",
+              "session_end": "2024-03-01T10:40:00",
+              "click_count": 2
+            }
+          ]
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 2, "clicked_at": "2024-03-01T14:00:00" },
+              { "id": 2, "user_id": 3, "clicked_at": "2024-03-01T08:00:00" },
+              { "id": 3, "user_id": 3, "clicked_at": "2024-03-01T08:30:00" },
+              { "id": 4, "user_id": 3, "clicked_at": "2024-03-01T09:00:01" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 2,
+              "session_start": "2024-03-01T14:00:00",
+              "session_end": "2024-03-01T14:00:00",
+              "click_count": 1
+            },
+            {
+              "user_id": 3,
+              "session_start": "2024-03-01T08:00:00",
+              "session_end": "2024-03-01T08:30:00",
+              "click_count": 2
+            },
+            {
+              "user_id": 3,
+              "session_start": "2024-03-01T09:00:01",
+              "session_end": "2024-03-01T09:00:01",
+              "click_count": 1
+            }
+          ]
+        },
+        { "input": { "Clicks": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 4, "clicked_at": "2024-03-01T12:00:01" },
+              { "id": 2, "user_id": 4, "clicked_at": "2024-03-01T12:30:59" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 4,
+              "session_start": "2024-03-01T12:00:01",
+              "session_end": "2024-03-01T12:00:01",
+              "click_count": 1
+            },
+            {
+              "user_id": 4,
+              "session_start": "2024-03-01T12:30:59",
+              "session_end": "2024-03-01T12:30:59",
+              "click_count": 1
+            }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 5, "clicked_at": "2024-03-01T10:00:00" },
+              { "id": 2, "user_id": 5, "clicked_at": "2024-03-01T10:30:00" },
+              { "id": 3, "user_id": 6, "clicked_at": "2024-03-01T10:00:00" },
+              { "id": 4, "user_id": 6, "clicked_at": "2024-03-01T10:30:01" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 5,
+              "session_start": "2024-03-01T10:00:00",
+              "session_end": "2024-03-01T10:30:00",
+              "click_count": 2
+            },
+            {
+              "user_id": 6,
+              "session_start": "2024-03-01T10:00:00",
+              "session_end": "2024-03-01T10:00:00",
+              "click_count": 1
+            },
+            {
+              "user_id": 6,
+              "session_start": "2024-03-01T10:30:01",
+              "session_end": "2024-03-01T10:30:01",
+              "click_count": 1
+            }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 7, "clicked_at": "2024-03-01T09:00:00" },
+              { "id": 2, "user_id": 8, "clicked_at": "2024-03-01T09:25:00" },
+              { "id": 3, "user_id": 7, "clicked_at": "2024-03-01T09:50:00" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 7,
+              "session_start": "2024-03-01T09:00:00",
+              "session_end": "2024-03-01T09:00:00",
+              "click_count": 1
+            },
+            {
+              "user_id": 7,
+              "session_start": "2024-03-01T09:50:00",
+              "session_end": "2024-03-01T09:50:00",
+              "click_count": 1
+            },
+            {
+              "user_id": 8,
+              "session_start": "2024-03-01T09:25:00",
+              "session_end": "2024-03-01T09:25:00",
+              "click_count": 1
+            }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 9, "clicked_at": "2024-03-01T08:00:00" },
+              { "id": 2, "user_id": 10, "clicked_at": "2024-03-01T11:00:00" },
+              { "id": 3, "user_id": 9, "clicked_at": "2024-03-01T08:05:00" },
+              { "id": 4, "user_id": 10, "clicked_at": "2024-03-01T11:10:00" },
+              { "id": 5, "user_id": 10, "clicked_at": "2024-03-01T11:15:00" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 9,
+              "session_start": "2024-03-01T08:00:00",
+              "session_end": "2024-03-01T08:05:00",
+              "click_count": 2
+            },
+            {
+              "user_id": 10,
+              "session_start": "2024-03-01T11:00:00",
+              "session_end": "2024-03-01T11:15:00",
+              "click_count": 3
+            }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 11, "clicked_at": "2024-03-01T15:00:00" },
+              { "id": 2, "user_id": 11, "clicked_at": "2024-03-01T15:00:00" },
+              { "id": 3, "user_id": 11, "clicked_at": "2024-03-01T15:10:00" },
+              { "id": 4, "user_id": 11, "clicked_at": "2024-03-01T16:00:00" },
+              { "id": 5, "user_id": 11, "clicked_at": "2024-03-01T16:00:00" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 11,
+              "session_start": "2024-03-01T15:00:00",
+              "session_end": "2024-03-01T15:10:00",
+              "click_count": 3
+            },
+            {
+              "user_id": 11,
+              "session_start": "2024-03-01T16:00:00",
+              "session_end": "2024-03-01T16:00:00",
+              "click_count": 2
+            }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Clicks": [
+              { "id": 1, "user_id": 12, "clicked_at": "2024-03-02T12:00:00" },
+              { "id": 2, "user_id": 12, "clicked_at": "2024-03-01T23:50:00" },
+              { "id": 3, "user_id": 12, "clicked_at": "2024-03-02T00:30:00" },
+              { "id": 4, "user_id": 12, "clicked_at": "2024-03-02T00:10:00" }
+            ]
+          },
+          "expected": [
+            {
+              "user_id": 12,
+              "session_start": "2024-03-01T23:50:00",
+              "session_end": "2024-03-02T00:30:00",
+              "click_count": 3
+            },
+            {
+              "user_id": 12,
+              "session_start": "2024-03-02T12:00:00",
+              "session_end": "2024-03-02T12:00:00",
+              "click_count": 1
+            }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "chain-of-command",
+      "title": "Chain of Command",
+      "difficulty": "Easy",
+      "patterns": [ "sql-recursive-ctes" ],
+      "statement": [
+        "A studio keeps its staff in one table. Each person names the person they report to, except people at the top of a",
+        "chain, whose `manager_id` is `NULL`. The studio can have more than one top person, and reporting chains can be any",
+        "length.",
+        "",
+        "The studio head is the employee with `id = 1`. Return every person who reports to the head, directly or through",
+        "any number of managers in between, as `id` and `depth`: `depth` is `1` for someone who reports straight to the",
+        "head, `2` for someone who reports to one of those, and so on. The head is not in the result. If there is no",
+        "employee with `id = 1`, or nobody reports to them, return no rows. Rows can be in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Staff rows <= 100`",
+        "- Nobody reports to themselves, directly or through a chain: the reporting lines form a forest, with no cycles.",
+        "- No chain is more than 50 people long."
+      ],
+      "schema": [
+        "CREATE TABLE Staff (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL,",
+        "    manager_id int NULL REFERENCES Staff(id)",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH reports AS (",
+        "    SELECT id, 1 AS depth",
+        "    FROM Staff",
+        "    WHERE manager_id = 1",
+        "    UNION ALL",
+        "    SELECT s.id, r.depth + 1",
+        "    FROM Staff s",
+        "    JOIN reports r ON s.manager_id = r.id",
+        ")",
+        "SELECT id, depth FROM reports;"
+      ],
+      "alternativeSolution": [
+        "-- Bottom-up: every person climbs their own chain of managers, and we keep the climbs that reach the head.",
+        "WITH climb AS (",
+        "    SELECT id AS person_id, manager_id AS boss_id, 1 AS depth",
+        "    FROM Staff",
+        "    WHERE manager_id IS NOT NULL",
+        "    UNION ALL",
+        "    SELECT c.person_id, s.manager_id, c.depth + 1",
+        "    FROM climb c",
+        "    JOIN Staff s ON s.id = c.boss_id",
+        "    WHERE s.manager_id IS NOT NULL",
+        ")",
+        "SELECT person_id AS id, depth",
+        "FROM climb",
+        "WHERE boss_id = 1;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Only looks at people who report straight to the head, so everyone further down the chain is missed.",
+          "query": "SELECT id, 1 AS depth FROM Staff WHERE manager_id = 1;"
+        },
+        {
+          "description": "Joins a fixed two levels deep, so a chain of three or more is cut short.",
+          "query": [
+            "SELECT id, 1 AS depth FROM Staff WHERE manager_id = 1",
+            "UNION ALL",
+            "SELECT s2.id, 2 FROM Staff s1 JOIN Staff s2 ON s2.manager_id = s1.id WHERE s1.manager_id = 1;"
+          ]
+        },
+        {
+          "description": "Starts the recursion at the head and keeps depth 0, so the head appears in their own result.",
+          "query": [
+            "WITH reports AS (",
+            "    SELECT id, 0 AS depth FROM Staff WHERE id = 1",
+            "    UNION ALL",
+            "    SELECT s.id, r.depth + 1 FROM Staff s JOIN reports r ON s.manager_id = r.id",
+            ")",
+            "SELECT id, depth FROM reports;"
+          ]
+        },
+        {
+          "description": "Starts from the top of the company (manager_id IS NULL) instead of from employee 1, so it lists people the head doesn't manage.",
+          "query": [
+            "WITH reports AS (",
+            "    SELECT id, 0 AS depth FROM Staff WHERE manager_id IS NULL",
+            "    UNION ALL",
+            "    SELECT s.id, r.depth + 1 FROM Staff s JOIN reports r ON s.manager_id = r.id",
+            ")",
+            "SELECT id, depth FROM reports WHERE depth > 0;"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/all-people-report-to-the-given-manager/",
+      "hints": [
+        "One join finds people who report straight to the head. How would you find the people who report to *them*, and then to *those* people, when you don't know how many levels there are?",
+        "A query can't be written with one join per level if the depth is unknown. The result at each level is built from the result at the level above, using the same rule.",
+        "A recursive CTE: the anchor `SELECT id, 1 AS depth FROM Staff WHERE manager_id = 1`, then `UNION ALL` a join of `Staff` to the CTE on `s.manager_id = r.id` with `depth + 1`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Ada", "manager_id": null },
+              { "id": 2, "name": "Ben", "manager_id": 1 },
+              { "id": 3, "name": "Cat", "manager_id": 1 },
+              { "id": 4, "name": "Dan", "manager_id": 2 },
+              { "id": 5, "name": "Eli", "manager_id": 4 },
+              { "id": 6, "name": "Fay", "manager_id": null },
+              { "id": 7, "name": "Gus", "manager_id": 6 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 },
+            { "id": 3, "depth": 1 },
+            { "id": 4, "depth": 2 },
+            { "id": 5, "depth": 3 }
+          ]
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Hal", "manager_id": null }
+            ]
+          },
+          "expected": []
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Ivy", "manager_id": null },
+              { "id": 2, "name": "Jay", "manager_id": 1 },
+              { "id": 3, "name": "Kit", "manager_id": 2 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 },
+            { "id": 3, "depth": 2 }
+          ]
+        },
+        { "input": { "Staff": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Staff": [
+              { "id": 5, "name": "Zed", "manager_id": null },
+              { "id": 6, "name": "Yo", "manager_id": 5 }
+            ]
+          },
+          "expected": [],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Lou", "manager_id": null },
+              { "id": 2, "name": "Mia", "manager_id": 1 },
+              { "id": 3, "name": "Ned", "manager_id": 2 },
+              { "id": 4, "name": "Oz", "manager_id": 3 },
+              { "id": 5, "name": "Pat", "manager_id": 4 },
+              { "id": 6, "name": "Quin", "manager_id": 5 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 },
+            { "id": 3, "depth": 2 },
+            { "id": 4, "depth": 3 },
+            { "id": 5, "depth": 4 },
+            { "id": 6, "depth": 5 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 7, "name": "Rae", "manager_id": null },
+              { "id": 1, "name": "Sol", "manager_id": 7 },
+              { "id": 2, "name": "Tom", "manager_id": 1 },
+              { "id": 3, "name": "Uma", "manager_id": 7 },
+              { "id": 4, "name": "Val", "manager_id": 2 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 },
+            { "id": 4, "depth": 2 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Wyn", "manager_id": null },
+              { "id": 2, "name": "Xia", "manager_id": 1 },
+              { "id": 8, "name": "Yan", "manager_id": null },
+              { "id": 9, "name": "Zoe", "manager_id": 8 },
+              { "id": 10, "name": "Abe", "manager_id": 9 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Staff": [
+              { "id": 1, "name": "Bea", "manager_id": null },
+              { "id": 2, "name": "Cal", "manager_id": 1 },
+              { "id": 3, "name": "Dot", "manager_id": 1 },
+              { "id": 4, "name": "Eze", "manager_id": 1 },
+              { "id": 5, "name": "Flo", "manager_id": 2 },
+              { "id": 6, "name": "Gil", "manager_id": 3 },
+              { "id": 7, "name": "Hui", "manager_id": 3 }
+            ]
+          },
+          "expected": [
+            { "id": 2, "depth": 1 },
+            { "id": 3, "depth": 1 },
+            { "id": 4, "depth": 1 },
+            { "id": 5, "depth": 2 },
+            { "id": 6, "depth": 2 },
+            { "id": 7, "depth": 2 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "donation-days",
+      "title": "Donation Days",
+      "difficulty": "Medium",
+      "patterns": [ "sql-recursive-ctes" ],
+      "statement": [
+        "A charity runs fundraising campaigns, each open from `starts_on` to `ends_on`, both days included. Donors give on",
+        "some days and not others, and the charity's weekly report must show **every day** of a campaign, including days",
+        "when nobody gave anything.",
+        "",
+        "For every campaign, return one row for each day from its `starts_on` to its `ends_on`, with `campaign_id`,",
+        "`report_day` (the date) and `total`: the sum of the `amount` of that campaign's donations made on that day, or `0`",
+        "if there were none. Donations dated outside their campaign's days are ignored. Two campaigns can run at the same",
+        "time, and a donation counts only for the campaign it names. Rows can be in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Campaigns rows <= 10`, `0 <= Donations rows <= 200`",
+        "- `starts_on <= ends_on`, and no campaign lasts more than 366 days.",
+        "- `amount > 0`"
+      ],
+      "schema": [
+        "CREATE TABLE Campaigns (",
+        "    id int PRIMARY KEY,",
+        "    name nvarchar(40) NOT NULL,",
+        "    starts_on date NOT NULL,",
+        "    ends_on date NOT NULL",
+        ");",
+        "CREATE TABLE Donations (",
+        "    id int PRIMARY KEY,",
+        "    campaign_id int NOT NULL REFERENCES Campaigns(id),",
+        "    donated_on date NOT NULL,",
+        "    amount decimal(10,2) NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "WITH days AS (",
+        "    SELECT id AS campaign_id, starts_on AS report_day, ends_on",
+        "    FROM Campaigns",
+        "    UNION ALL",
+        "    SELECT campaign_id, DATEADD(day, 1, report_day), ends_on",
+        "    FROM days",
+        "    WHERE report_day < ends_on",
+        ")",
+        "SELECT d.campaign_id, d.report_day, COALESCE(SUM(g.amount), 0) AS total",
+        "FROM days d",
+        "LEFT JOIN Donations g ON g.campaign_id = d.campaign_id AND g.donated_on = d.report_day",
+        "GROUP BY d.campaign_id, d.report_day",
+        "OPTION (MAXRECURSION 0);"
+      ],
+      "alternativeSolution": [
+        "-- No recursion: a table of 0..999 made by cross-joining the ten digits with themselves.",
+        "WITH digits AS (",
+        "    SELECT n FROM (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS v(n)",
+        "),",
+        "numbers AS (",
+        "    SELECT a.n + 10 * b.n + 100 * c.n AS n",
+        "    FROM digits a CROSS JOIN digits b CROSS JOIN digits c",
+        "),",
+        "days AS (",
+        "    SELECT c.id AS campaign_id, DATEADD(day, k.n, c.starts_on) AS report_day",
+        "    FROM Campaigns c",
+        "    JOIN numbers k ON k.n <= DATEDIFF(day, c.starts_on, c.ends_on)",
+        ")",
+        "SELECT d.campaign_id, d.report_day,",
+        "       ISNULL((SELECT SUM(g.amount) FROM Donations g WHERE g.campaign_id = d.campaign_id AND g.donated_on = d.report_day), 0) AS total",
+        "FROM days d;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "The same recursive series without OPTION (MAXRECURSION 0): SQL Server stops a recursion at 100 steps, so a campaign longer than that fails with an error.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT id AS campaign_id, starts_on AS report_day, ends_on",
+            "    FROM Campaigns",
+            "    UNION ALL",
+            "    SELECT campaign_id, DATEADD(day, 1, report_day), ends_on",
+            "    FROM days",
+            "    WHERE report_day < ends_on",
+            ")",
+            "SELECT d.campaign_id, d.report_day, COALESCE(SUM(g.amount), 0) AS total",
+            "FROM days d",
+            "LEFT JOIN Donations g ON g.campaign_id = d.campaign_id AND g.donated_on = d.report_day",
+            "GROUP BY d.campaign_id, d.report_day;"
+          ]
+        },
+        {
+          "description": "An inner join from the days to the donations drops every day nobody gave, which is the point of the report.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT id AS campaign_id, starts_on AS report_day, ends_on",
+            "    FROM Campaigns",
+            "    UNION ALL",
+            "    SELECT campaign_id, DATEADD(day, 1, report_day), ends_on",
+            "    FROM days",
+            "    WHERE report_day < ends_on",
+            ")",
+            "SELECT d.campaign_id, d.report_day, SUM(g.amount) AS total",
+            "FROM days d",
+            "JOIN Donations g ON g.campaign_id = d.campaign_id AND g.donated_on = d.report_day",
+            "GROUP BY d.campaign_id, d.report_day",
+            "OPTION (MAXRECURSION 0);"
+          ]
+        },
+        {
+          "description": "Leaves out the COALESCE, so a day with no donations reports NULL instead of 0.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT id AS campaign_id, starts_on AS report_day, ends_on",
+            "    FROM Campaigns",
+            "    UNION ALL",
+            "    SELECT campaign_id, DATEADD(day, 1, report_day), ends_on",
+            "    FROM days",
+            "    WHERE report_day < ends_on",
+            ")",
+            "SELECT d.campaign_id, d.report_day, SUM(g.amount) AS total",
+            "FROM days d",
+            "LEFT JOIN Donations g ON g.campaign_id = d.campaign_id AND g.donated_on = d.report_day",
+            "GROUP BY d.campaign_id, d.report_day",
+            "OPTION (MAXRECURSION 0);"
+          ]
+        },
+        {
+          "description": "Matches donations to days by date alone, so a donation to one campaign is counted for every campaign running that day.",
+          "query": [
+            "WITH days AS (",
+            "    SELECT id AS campaign_id, starts_on AS report_day, ends_on",
+            "    FROM Campaigns",
+            "    UNION ALL",
+            "    SELECT campaign_id, DATEADD(day, 1, report_day), ends_on",
+            "    FROM days",
+            "    WHERE report_day < ends_on",
+            ")",
+            "SELECT d.campaign_id, d.report_day, COALESCE(SUM(g.amount), 0) AS total",
+            "FROM days d",
+            "LEFT JOIN Donations g ON g.donated_on = d.report_day",
+            "GROUP BY d.campaign_id, d.report_day",
+            "OPTION (MAXRECURSION 0);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/find-the-missing-ids/",
+      "hints": [
+        "The Donations table only has rows for days when someone gave. Where will the days with no donations come from?",
+        "You need a row for every date between two values, made out of nothing, and then a LEFT JOIN from those dates to the donations.",
+        "A recursive CTE: anchor on `starts_on`, then `DATEADD(day, 1, report_day) ... WHERE report_day < ends_on`. SQL Server stops a recursion at 100 steps unless the query ends with `OPTION (MAXRECURSION 0)`. Wrap the sum in `COALESCE(..., 0)`."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 1, "name": "Food drive", "starts_on": "2024-03-01", "ends_on": "2024-03-04" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 1, "donated_on": "2024-03-01", "amount": 10.0 },
+              { "id": 2, "campaign_id": 1, "donated_on": "2024-03-01", "amount": 5.5 },
+              { "id": 3, "campaign_id": 1, "donated_on": "2024-03-03", "amount": 20.0 },
+              { "id": 4, "campaign_id": 1, "donated_on": "2024-02-28", "amount": 99.0 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 1, "report_day": "2024-03-01", "total": 15.5 },
+            { "campaign_id": 1, "report_day": "2024-03-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-03", "total": 20.0 },
+            { "campaign_id": 1, "report_day": "2024-03-04", "total": 0 }
+          ]
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 2, "name": "Bake sale", "starts_on": "2024-05-10", "ends_on": "2024-05-10" }
+            ],
+            "Donations": []
+          },
+          "expected": [
+            { "campaign_id": 2, "report_day": "2024-05-10", "total": 0 }
+          ]
+        },
+        { "input": { "Campaigns": [], "Donations": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 4, "name": "Book swap", "starts_on": "2024-06-01", "ends_on": "2024-06-03" }
+            ],
+            "Donations": []
+          },
+          "expected": [
+            { "campaign_id": 4, "report_day": "2024-06-01", "total": 0 },
+            { "campaign_id": 4, "report_day": "2024-06-02", "total": 0 },
+            { "campaign_id": 4, "report_day": "2024-06-03", "total": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 1, "name": "Spring run", "starts_on": "2024-07-01", "ends_on": "2024-07-03" },
+              { "id": 2, "name": "Swim-a-thon", "starts_on": "2024-07-02", "ends_on": "2024-07-04" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 1, "donated_on": "2024-07-02", "amount": 10.0 },
+              { "id": 2, "campaign_id": 2, "donated_on": "2024-07-02", "amount": 7.25 },
+              { "id": 3, "campaign_id": 2, "donated_on": "2024-07-04", "amount": 3.0 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 1, "report_day": "2024-07-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-07-02", "total": 10.0 },
+            { "campaign_id": 1, "report_day": "2024-07-03", "total": 0 },
+            { "campaign_id": 2, "report_day": "2024-07-02", "total": 7.25 },
+            { "campaign_id": 2, "report_day": "2024-07-03", "total": 0 },
+            { "campaign_id": 2, "report_day": "2024-07-04", "total": 3.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 1, "name": "Year-end", "starts_on": "2023-12-30", "ends_on": "2024-01-02" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 1, "donated_on": "2023-12-31", "amount": 40.0 },
+              { "id": 2, "campaign_id": 1, "donated_on": "2024-01-01", "amount": 15.0 },
+              { "id": 3, "campaign_id": 1, "donated_on": "2024-01-01", "amount": 0.05 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 1, "report_day": "2023-12-30", "total": 0 },
+            { "campaign_id": 1, "report_day": "2023-12-31", "total": 40.0 },
+            { "campaign_id": 1, "report_day": "2024-01-01", "total": 15.05 },
+            { "campaign_id": 1, "report_day": "2024-01-02", "total": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 3, "name": "Quiet week", "starts_on": "2024-06-10", "ends_on": "2024-06-12" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 3, "donated_on": "2024-06-09", "amount": 8.0 },
+              { "id": 2, "campaign_id": 3, "donated_on": "2024-06-13", "amount": 6.0 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 3, "report_day": "2024-06-10", "total": 0 },
+            { "campaign_id": 3, "report_day": "2024-06-11", "total": 0 },
+            { "campaign_id": 3, "report_day": "2024-06-12", "total": 0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 1, "name": "Long appeal", "starts_on": "2024-01-01", "ends_on": "2024-05-09" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 1, "donated_on": "2023-12-31", "amount": 5.0 },
+              { "id": 2, "campaign_id": 1, "donated_on": "2024-01-01", "amount": 12.5 },
+              { "id": 3, "campaign_id": 1, "donated_on": "2024-01-01", "amount": 2.5 },
+              { "id": 4, "campaign_id": 1, "donated_on": "2024-02-29", "amount": 100.0 },
+              { "id": 5, "campaign_id": 1, "donated_on": "2024-05-09", "amount": 1.0 },
+              { "id": 6, "campaign_id": 1, "donated_on": "2024-05-10", "amount": 9.0 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 1, "report_day": "2024-01-01", "total": 15.0 },
+            { "campaign_id": 1, "report_day": "2024-01-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-03", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-04", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-05", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-06", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-07", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-08", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-09", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-10", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-11", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-12", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-13", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-14", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-15", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-16", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-17", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-18", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-19", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-20", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-21", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-22", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-23", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-24", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-25", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-26", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-27", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-28", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-29", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-30", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-01-31", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-03", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-04", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-05", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-06", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-07", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-08", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-09", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-10", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-11", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-12", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-13", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-14", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-15", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-16", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-17", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-18", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-19", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-20", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-21", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-22", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-23", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-24", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-25", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-26", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-27", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-28", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-02-29", "total": 100.0 },
+            { "campaign_id": 1, "report_day": "2024-03-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-03", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-04", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-05", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-06", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-07", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-08", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-09", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-10", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-11", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-12", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-13", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-14", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-15", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-16", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-17", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-18", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-19", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-20", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-21", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-22", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-23", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-24", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-25", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-26", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-27", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-28", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-29", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-30", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-03-31", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-03", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-04", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-05", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-06", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-07", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-08", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-09", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-10", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-11", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-12", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-13", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-14", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-15", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-16", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-17", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-18", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-19", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-20", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-21", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-22", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-23", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-24", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-25", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-26", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-27", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-28", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-29", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-04-30", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-02", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-03", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-04", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-05", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-06", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-07", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-08", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-05-09", "total": 1.0 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Campaigns": [
+              { "id": 1, "name": "Early", "starts_on": "2024-08-01", "ends_on": "2024-08-02" },
+              { "id": 2, "name": "Late", "starts_on": "2024-09-01", "ends_on": "2024-09-01" }
+            ],
+            "Donations": [
+              { "id": 1, "campaign_id": 2, "donated_on": "2024-09-01", "amount": 1.0 },
+              { "id": 2, "campaign_id": 2, "donated_on": "2024-09-01", "amount": 2.0 },
+              { "id": 3, "campaign_id": 1, "donated_on": "2024-08-02", "amount": 4.0 }
+            ]
+          },
+          "expected": [
+            { "campaign_id": 1, "report_day": "2024-08-01", "total": 0 },
+            { "campaign_id": 1, "report_day": "2024-08-02", "total": 4.0 },
+            { "campaign_id": 2, "report_day": "2024-09-01", "total": 3.0 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "report-cards",
+      "title": "Report Cards",
+      "difficulty": "Easy",
+      "patterns": [ "sql-pivoting" ],
+      "statement": [
+        "A school stores exam marks one per row: the student, the subject and the mark. For the printed report card it",
+        "needs one row per student with a column for each subject.",
+        "",
+        "Return one row per student with the columns `student`, `maths`, `physics` and `art`, each holding that student's",
+        "mark in that subject. A student who has no result for a subject gets `NULL` in that column, not `0`: a mark of `0`",
+        "is a real result. Student names identify students. Rows can be in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Results rows <= 200`",
+        "- `subject` is always one of `maths`, `physics` or `art`, and a student has at most one result per subject.",
+        "- `0 <= mark <= 100`"
+      ],
+      "schema": [
+        "CREATE TABLE Results (",
+        "    id int PRIMARY KEY,",
+        "    student nvarchar(40) NOT NULL,",
+        "    subject nvarchar(20) NOT NULL,",
+        "    mark int NOT NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT student,",
+        "       MAX(CASE WHEN subject = 'maths'   THEN mark END) AS maths,",
+        "       MAX(CASE WHEN subject = 'physics' THEN mark END) AS physics,",
+        "       MAX(CASE WHEN subject = 'art'     THEN mark END) AS art",
+        "FROM Results",
+        "GROUP BY student;"
+      ],
+      "alternativeSolution": [
+        "SELECT student, [maths], [physics], [art]",
+        "FROM (SELECT student, subject, mark FROM Results) AS src",
+        "PIVOT (MAX(mark) FOR subject IN ([maths], [physics], [art])) AS p;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "Forgets GROUP BY, so each result becomes its own row with NULLs in the other subjects' columns.",
+          "query": [
+            "SELECT student,",
+            "       CASE WHEN subject = 'maths'   THEN mark END AS maths,",
+            "       CASE WHEN subject = 'physics' THEN mark END AS physics,",
+            "       CASE WHEN subject = 'art'     THEN mark END AS art",
+            "FROM Results;"
+          ]
+        },
+        {
+          "description": "Turns a missing result into 0 with COALESCE, which is indistinguishable from a real mark of 0.",
+          "query": [
+            "SELECT student,",
+            "       COALESCE(MAX(CASE WHEN subject = 'maths'   THEN mark END), 0) AS maths,",
+            "       COALESCE(MAX(CASE WHEN subject = 'physics' THEN mark END), 0) AS physics,",
+            "       COALESCE(MAX(CASE WHEN subject = 'art'     THEN mark END), 0) AS art",
+            "FROM Results",
+            "GROUP BY student;"
+          ]
+        },
+        {
+          "description": "Builds each column with an inner self join, so a student missing any one subject disappears from the report.",
+          "query": [
+            "SELECT m.student, m.mark AS maths, p.mark AS physics, a.mark AS art",
+            "FROM Results m",
+            "JOIN Results p ON p.student = m.student AND p.subject = 'physics'",
+            "JOIN Results a ON a.student = m.student AND a.subject = 'art'",
+            "WHERE m.subject = 'maths';"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/reformat-department-table/",
+      "hints": [
+        "The output has one row per student, but the input has one row per mark. What must be true of the rows that become one output row?",
+        "Group by student. Inside each group, how would you pick out the one mark for a given subject?",
+        "Conditional aggregation: `MAX(CASE WHEN subject = 'maths' THEN mark END) AS maths`, and the same for the other subjects, with `GROUP BY student`. `PIVOT (MAX(mark) FOR subject IN ([maths], [physics], [art]))` does the same."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Ann", "subject": "maths", "mark": 90 },
+              { "id": 2, "student": "Ann", "subject": "physics", "mark": 80 },
+              { "id": 3, "student": "Ann", "subject": "art", "mark": 70 },
+              { "id": 4, "student": "Bo", "subject": "maths", "mark": 60 },
+              { "id": 5, "student": "Bo", "subject": "physics", "mark": 65 },
+              { "id": 6, "student": "Bo", "subject": "art", "mark": 55 }
+            ]
+          },
+          "expected": [
+            { "student": "Ann", "maths": 90, "physics": 80, "art": 70 },
+            { "student": "Bo", "maths": 60, "physics": 65, "art": 55 }
+          ]
+        },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Cy", "subject": "art", "mark": 88 }
+            ]
+          },
+          "expected": [
+            { "student": "Cy", "maths": null, "physics": null, "art": 88 }
+          ]
+        },
+        { "input": { "Results": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Dee", "subject": "maths", "mark": 0 },
+              { "id": 2, "student": "Dee", "subject": "art", "mark": 40 }
+            ]
+          },
+          "expected": [
+            { "student": "Dee", "maths": 0, "physics": null, "art": 40 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Eve", "subject": "physics", "mark": 51 },
+              { "id": 2, "student": "Fin", "subject": "maths", "mark": 77 },
+              { "id": 3, "student": "Eve", "subject": "maths", "mark": 52 },
+              { "id": 4, "student": "Gus", "subject": "art", "mark": 30 },
+              { "id": 5, "student": "Fin", "subject": "art", "mark": 20 }
+            ]
+          },
+          "expected": [
+            { "student": "Eve", "maths": 52, "physics": 51, "art": null },
+            { "student": "Fin", "maths": 77, "physics": null, "art": 20 },
+            { "student": "Gus", "maths": null, "physics": null, "art": 30 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Hal", "subject": "physics", "mark": 99 },
+              { "id": 2, "student": "Ida", "subject": "physics", "mark": 12 }
+            ]
+          },
+          "expected": [
+            { "student": "Hal", "maths": null, "physics": 99, "art": null },
+            { "student": "Ida", "maths": null, "physics": 12, "art": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Jo", "subject": "art", "mark": 10 },
+              { "id": 2, "student": "Jo", "subject": "physics", "mark": 20 },
+              { "id": 3, "student": "Jo", "subject": "maths", "mark": 30 }
+            ]
+          },
+          "expected": [
+            { "student": "Jo", "maths": 30, "physics": 20, "art": 10 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Results": [
+              { "id": 1, "student": "Kai", "subject": "maths", "mark": 100 },
+              { "id": 2, "student": "Lea", "subject": "maths", "mark": 0 },
+              { "id": 3, "student": "Mo", "subject": "maths", "mark": 55 },
+              { "id": 4, "student": "Mo", "subject": "physics", "mark": 0 },
+              { "id": 5, "student": "Mo", "subject": "art", "mark": 0 }
+            ]
+          },
+          "expected": [
+            { "student": "Kai", "maths": 100, "physics": null, "art": null },
+            { "student": "Lea", "maths": 0, "physics": null, "art": null },
+            { "student": "Mo", "maths": 55, "physics": 0, "art": 0 }
+          ],
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "slug": "survey-answers",
+      "title": "Survey Answers",
+      "difficulty": "Medium",
+      "patterns": [ "sql-pivoting" ],
+      "statement": [
+        "A cafe's feedback form asks three questions, rated 1 to 5: food, service and price. The answers are stored one",
+        "respondent per row, with a column for each question. A respondent who skipped a question has `NULL` in that",
+        "column.",
+        "",
+        "The analyst's tool wants one row per answer instead. For every respondent and each of the three questions, return a",
+        "row with `respondent`, `question` and `rating`. `question` is the name of the column the answer came from:",
+        "`'food_rating'`, `'service_rating'` or `'price_rating'`. **Skipped questions are kept**: the row is there, with",
+        "`NULL` as the `rating`, so every respondent produces exactly three rows. Two respondents can share a name; list",
+        "each of them. Rows can be in any order.",
+        "",
+        "**Constraints**",
+        "",
+        "- `0 <= Survey rows <= 200`",
+        "- `rating` is `NULL` or between `1` and `5`."
+      ],
+      "schema": [
+        "CREATE TABLE Survey (",
+        "    id int PRIMARY KEY,",
+        "    respondent nvarchar(40) NOT NULL,",
+        "    food_rating int NULL,",
+        "    service_rating int NULL,",
+        "    price_rating int NULL",
+        ");"
+      ],
+      "comparison": "Unordered",
+      "referenceSolution": [
+        "SELECT s.respondent, q.question, q.rating",
+        "FROM Survey s",
+        "CROSS APPLY (VALUES",
+        "    ('food_rating',    s.food_rating),",
+        "    ('service_rating', s.service_rating),",
+        "    ('price_rating',   s.price_rating)",
+        ") AS q(question, rating);"
+      ],
+      "alternativeSolution": [
+        "SELECT respondent, 'food_rating' AS question, food_rating AS rating FROM Survey",
+        "UNION ALL",
+        "SELECT respondent, 'service_rating', service_rating FROM Survey",
+        "UNION ALL",
+        "SELECT respondent, 'price_rating', price_rating FROM Survey;"
+      ],
+      "plausibleMistakes": [
+        {
+          "description": "UNPIVOT silently drops every row whose value is NULL, so skipped questions vanish.",
+          "query": [
+            "SELECT respondent, question, rating",
+            "FROM Survey",
+            "UNPIVOT (rating FOR question IN (food_rating, service_rating, price_rating)) AS u;"
+          ]
+        },
+        {
+          "description": "UNION instead of UNION ALL removes duplicate rows, so two respondents with the same name and the same answers collapse into one.",
+          "query": [
+            "SELECT respondent, 'food_rating' AS question, food_rating AS rating FROM Survey",
+            "UNION",
+            "SELECT respondent, 'service_rating', service_rating FROM Survey",
+            "UNION",
+            "SELECT respondent, 'price_rating', price_rating FROM Survey;"
+          ]
+        },
+        {
+          "description": "Replaces a skipped answer with 0 using COALESCE, which is not a rating and would drag an average down.",
+          "query": [
+            "SELECT s.respondent, q.question, COALESCE(q.rating, 0) AS rating",
+            "FROM Survey s",
+            "CROSS APPLY (VALUES",
+            "    ('food_rating',    s.food_rating),",
+            "    ('service_rating', s.service_rating),",
+            "    ('price_rating',   s.price_rating)",
+            ") AS q(question, rating);"
+          ]
+        }
+      ],
+      "timeLimitMs": 2000,
+      "similarLeetCodeUrl": "https://leetcode.com/problems/rearrange-products-table/",
+      "hints": [
+        "Each input row has to turn into three output rows. Which operation turns one row into several?",
+        "One input row must become three output rows. Check what each approach you know does with a NULL rating: the statement says skipped answers stay.",
+        "`CROSS APPLY (VALUES ('food_rating', s.food_rating), ('service_rating', s.service_rating), ('price_rating', s.price_rating)) AS q(question, rating)`, or three selects joined with `UNION ALL`. Not `UNPIVOT`, which drops the NULLs."
+      ],
+      "testCases": [
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Ann", "food_rating": 5, "service_rating": 4, "price_rating": 3 },
+              { "id": 2, "respondent": "Bo", "food_rating": 2, "service_rating": null, "price_rating": 5 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Ann", "question": "food_rating", "rating": 5 },
+            { "respondent": "Ann", "question": "service_rating", "rating": 4 },
+            { "respondent": "Ann", "question": "price_rating", "rating": 3 },
+            { "respondent": "Bo", "question": "food_rating", "rating": 2 },
+            { "respondent": "Bo", "question": "service_rating", "rating": null },
+            { "respondent": "Bo", "question": "price_rating", "rating": 5 }
+          ]
+        },
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Cy", "food_rating": 1, "service_rating": 1, "price_rating": 1 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Cy", "question": "food_rating", "rating": 1 },
+            { "respondent": "Cy", "question": "service_rating", "rating": 1 },
+            { "respondent": "Cy", "question": "price_rating", "rating": 1 }
+          ]
+        },
+        { "input": { "Survey": [] }, "expected": [], "hidden": true },
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Di", "food_rating": null, "service_rating": null, "price_rating": null }
+            ]
+          },
+          "expected": [
+            { "respondent": "Di", "question": "food_rating", "rating": null },
+            { "respondent": "Di", "question": "service_rating", "rating": null },
+            { "respondent": "Di", "question": "price_rating", "rating": null }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Eve", "food_rating": 3, "service_rating": null, "price_rating": 3 },
+              { "id": 2, "respondent": "Eve", "food_rating": 3, "service_rating": null, "price_rating": 3 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Eve", "question": "food_rating", "rating": 3 },
+            { "respondent": "Eve", "question": "service_rating", "rating": null },
+            { "respondent": "Eve", "question": "price_rating", "rating": 3 },
+            { "respondent": "Eve", "question": "food_rating", "rating": 3 },
+            { "respondent": "Eve", "question": "service_rating", "rating": null },
+            { "respondent": "Eve", "question": "price_rating", "rating": 3 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Fin", "food_rating": null, "service_rating": 4, "price_rating": 4 },
+              { "id": 2, "respondent": "Gus", "food_rating": 5, "service_rating": 5, "price_rating": null },
+              { "id": 3, "respondent": "Hal", "food_rating": 2, "service_rating": 3, "price_rating": 4 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Fin", "question": "food_rating", "rating": null },
+            { "respondent": "Fin", "question": "service_rating", "rating": 4 },
+            { "respondent": "Fin", "question": "price_rating", "rating": 4 },
+            { "respondent": "Gus", "question": "food_rating", "rating": 5 },
+            { "respondent": "Gus", "question": "service_rating", "rating": 5 },
+            { "respondent": "Gus", "question": "price_rating", "rating": null },
+            { "respondent": "Hal", "question": "food_rating", "rating": 2 },
+            { "respondent": "Hal", "question": "service_rating", "rating": 3 },
+            { "respondent": "Hal", "question": "price_rating", "rating": 4 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Survey": [
+              { "id": 7, "respondent": "Ida", "food_rating": 4, "service_rating": 4, "price_rating": 4 },
+              { "id": 3, "respondent": "Ida", "food_rating": 4, "service_rating": 4, "price_rating": 5 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Ida", "question": "food_rating", "rating": 4 },
+            { "respondent": "Ida", "question": "service_rating", "rating": 4 },
+            { "respondent": "Ida", "question": "price_rating", "rating": 4 },
+            { "respondent": "Ida", "question": "food_rating", "rating": 4 },
+            { "respondent": "Ida", "question": "service_rating", "rating": 4 },
+            { "respondent": "Ida", "question": "price_rating", "rating": 5 }
+          ],
+          "hidden": true
+        },
+        {
+          "input": {
+            "Survey": [
+              { "id": 1, "respondent": "Jo", "food_rating": null, "service_rating": null, "price_rating": 2 }
+            ]
+          },
+          "expected": [
+            { "respondent": "Jo", "question": "food_rating", "rating": null },
+            { "respondent": "Jo", "question": "service_rating", "rating": null },
+            { "respondent": "Jo", "question": "price_rating", "rating": 2 }
           ],
           "hidden": true
         }
