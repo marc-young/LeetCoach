@@ -28,6 +28,7 @@
         var problem = _problem;
         var isDraft = problem.Status == ProblemStatus.Draft;
         var fluency = Fluency;
+        var sql = problem.IsSql;
 
         <MudBreadcrumbs Items="_breadcrumbs" Class="px-0 pt-0" />
 
@@ -64,6 +65,14 @@
         @if (problem.Status == ProblemStatus.Rejected)
         {
             <MudAlert Severity="Severity.Warning" Class="mb-4">Rejected@(problem.ReviewedAt is { } at ? $" on {Display.LocalTime(at)}" : ""): @problem.RejectionReason</MudAlert>
+        }
+        else if (isDraft && _edit is null && sql)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mb-4">
+                Verified: the Reference Solution passes all @problem.TestCases.Count test cases on SQL Server,
+                the Alternative Solution agrees on every one, and each Plausible Mistake fails at least one hidden case.
+                Check that the statement is clear and original, the tables and test cases make sense, and each Plausible Mistake is a mistake worth catching.
+            </MudAlert>
         }
         else if (isDraft && _edit is null && fluency)
         {
@@ -119,6 +128,13 @@
                     <div class="statement pa-3">@Markdown.Render(edit.StatementMarkdown ?? "")</div>
                 </details>
 
+                @if (sql)
+                {
+                    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Tables</MudText>
+                    <MudText Typo="Typo.caption" Class="muted d-block mb-2">The tables stay as generated; reject the draft if they are wrong.</MudText>
+                    <SqlSchemaView Schema="@problem.Schema" />
+                }
+
                 @if (fluency)
                 {
                     <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Answer Rules</MudText>
@@ -160,8 +176,18 @@
 
                 <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Test cases</MudText>
                 <MudText Typo="Typo.caption" Class="muted d-block mb-2">
-                    Inputs are JSON arrays with one value per parameter (@string.Join(", ", problem.Signature.Parameters.Select(p => $"{p.Type} {p.Name}"))).
-                    @if (fluency)
+                    @if (sql)
+                    {
+                        @:Inputs are JSON objects with one array of row objects per table. Expected is the result set as an array of row objects.
+                    }
+                    else
+                    {
+                        @:Inputs are JSON arrays with one value per parameter (@string.Join(", ", problem.Signature.Parameters.Select(p => $"{p.Type} {p.Name}"))).
+                    }
+                    @if (sql)
+                    {
+                    }
+                    else if (fluency)
                     {
                         @:An <code>IEnumerable</code> parameter can take a sequence object, such as <code>{"items": [1, 2], "maxPasses": 1}</code>, to check how it is read.
                     }
@@ -179,7 +205,7 @@
                                 <MudSelectItem T="string" Value="@("Visible")">Visible example</MudSelectItem>
                                 <MudSelectItem T="string" Value="@("Hidden")">Hidden</MudSelectItem>
                                 @* A Fluency Problem has no large cases (ADR 0008). *@
-                                @if (!fluency || testCase.IsLarge)
+                                @if ((!fluency && !sql) || testCase.IsLarge)
                                 {
                                     <MudSelectItem T="string" Value="@("Large")">Large (generated)</MudSelectItem>
                                 }
@@ -195,8 +221,8 @@
                         else
                         {
                             <div class="edit-row mt-2">
-                                <MudTextField T="string" @bind-Value="testCase.InputJson" Label="Input (JSON array)" Variant="Variant.Outlined" Class="grow code-field" />
-                                <MudTextField T="string" @bind-Value="testCase.ExpectedJson" Label="Expected (JSON)" Variant="Variant.Outlined" Class="grow code-field" />
+                                <MudTextField T="string" @bind-Value="testCase.InputJson" Label="@(sql ? "Input (JSON object)" : "Input (JSON array)")" Variant="Variant.Outlined" Lines="@(sql ? 6 : 1)" Class="grow code-field" />
+                                <MudTextField T="string" @bind-Value="testCase.ExpectedJson" Label="Expected (JSON)" Variant="Variant.Outlined" Lines="@(sql ? 6 : 1)" Class="grow code-field" />
                             </div>
                         }
                     </MudPaper>
@@ -204,8 +230,31 @@
                 <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddCase">Add a test case</MudButton>
 
                 <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Solutions</MudText>
-                <MudTextField T="string" @bind-Value="edit.ReferenceSolution" Label="Reference Solution" Variant="Variant.Outlined" Lines="12" Class="code-field" />
-                @if (fluency)
+                <MudTextField T="string" @bind-Value="edit.ReferenceSolution" Label="@(sql ? "Reference Solution (T-SQL)" : "Reference Solution")" Variant="Variant.Outlined" Lines="12" Class="code-field" />
+                @if (sql)
+                {
+                    <MudTextField T="string" @bind-Value="edit.AlternativeSolution" Label="Alternative Solution (an independent query; must agree on every case)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
+
+                    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-1">Plausible Mistakes</MudText>
+                    <MudText Typo="Typo.caption" Class="muted d-block mb-2">
+                        @ProblemValidator.MinPlausibleMistakes to @ProblemValidator.MaxPlausibleMistakes queries a learner might write that look right but are wrong.
+                        Each must fail at least one hidden case; changing them re-runs verification when you save.
+                    </MudText>
+                    @for (var i = 0; i < edit.PlausibleMistakes.Count; i++)
+                    {
+                        var index = i;
+                        var mistake = edit.PlausibleMistakes[index];
+                        <MudPaper Class="pa-3 mb-2" Outlined="true" @key="index">
+                            <div class="edit-row">
+                                <MudTextField T="string" Value="@mistake.Description" ValueChanged="text => SetMistake(index, mistake with { Description = text ?? string.Empty })" Label="@($"Plausible Mistake {index + 1}: what is wrong with it")" Variant="Variant.Outlined" Lines="2" Class="grow" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" aria-label="Remove Plausible Mistake" OnClick="() => edit.PlausibleMistakes.RemoveAt(index)" />
+                            </div>
+                            <MudTextField T="string" Value="@mistake.Query" ValueChanged="text => SetMistake(index, mistake with { Query = text ?? string.Empty })" Label="Query" Variant="Variant.Outlined" Lines="6" Class="code-field mt-2" />
+                        </MudPaper>
+                    }
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddMistake">Add a Plausible Mistake</MudButton>
+                }
+                else if (fluency)
                 {
                     <MudTextField T="string" @bind-Value="edit.PlainSolution" Label="Plain Solution (ignores the rules; must pass every case and break one)" Variant="Variant.Outlined" Lines="8" Class="code-field mt-3" />
                 }
@@ -237,12 +286,24 @@
                 <MudPaper Class="pa-5" Elevation="1">
                     <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
                     <AnswerRulesBox Rules="problem.AnswerRules" />
+                    @if (sql)
+                    {
+                        <SqlSchemaView Schema="@problem.Schema" />
+                    }
                     @foreach (var (example, index) in problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).Select((e, i) => (e, i)))
                     {
                         <div class="example">
                             <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
+                            @if (sql)
+                            {
+                                <SqlInputTables Json="@example.InputJson" Schema="@problem.Schema" />
+                                <RowsTable Json="@example.ExpectedJson" Caption="@(problem.Comparison == ComparisonMode.Exact ? "Result (in this order)" : "Result (rows in any order)")" />
+                            }
+                            else
+                            {
                             <pre><b>Input:</b> @Display.ExampleInput(problem.Signature, example.InputJson)
 <b>Output:</b> @example.ExpectedJson</pre>
+                            }
                         </div>
                     }
 
@@ -261,8 +322,16 @@
                 </MudPaper>
 
                 <MudPaper Class="pa-5" Elevation="1">
-                    <MudText Typo="Typo.subtitle1" Class="mb-1">Signature</MudText>
-                    <pre class="code-view">@StarterCode.For(problem).Trim()</pre>
+                    @if (sql)
+                    {
+                        <MudText Typo="Typo.subtitle1" Class="mb-1">Tables</MudText>
+                        <SqlSchemaView Schema="@problem.Schema" />
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.subtitle1" Class="mb-1">Signature</MudText>
+                        <pre class="code-view">@StarterCode.For(problem).Trim()</pre>
+                    }
                     <MudSimpleTable Dense="true" Elevation="0" Class="mt-2 facts">
                         <tbody>
                             <tr><td class="muted">Comparison</td><td>@Display.Comparison(problem.Comparison)</td></tr>
@@ -295,7 +364,7 @@
                         }
                         else
                         {
-                            <code>@Display.ExampleInput(problem.Signature, context.InputJson)</code>
+                            <code>@(sql ? Truncate(context.InputJson) : Display.ExampleInput(problem.Signature, context.InputJson))</code>
                         }
                     </MudTd>
                     <MudTd DataLabel="Expected"><code>@Truncate(context.ExpectedJson)</code></MudTd>
@@ -306,6 +375,21 @@
                 <MudExpansionPanel Text="Reference Solution" Expanded="true">
                     <pre class="code-view">@problem.ReferenceSolution</pre>
                 </MudExpansionPanel>
+                @if (sql)
+                {
+                    <MudExpansionPanel Text="Alternative Solution">
+                        <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent query: it must give the same result on every case.</MudText>
+                        <pre class="code-view">@problem.AlternativeSolution</pre>
+                    </MudExpansionPanel>
+                    <MudExpansionPanel Text="@($"Plausible Mistakes ({problem.PlausibleMistakes.Count})")" Expanded="true">
+                        <MudText Typo="Typo.caption" Class="muted d-block mb-2">Queries that look right but are wrong: each must fail at least one hidden case.</MudText>
+                        @foreach (var mistake in problem.PlausibleMistakes)
+                        {
+                            <MudText Typo="Typo.body2" Class="mt-2">@mistake.Description</MudText>
+                            <pre class="code-view">@mistake.Query</pre>
+                        }
+                    </MudExpansionPanel>
+                }
                 @if (!string.IsNullOrWhiteSpace(problem.PlainSolution))
                 {
                     <MudExpansionPanel Text="Plain Solution">
@@ -412,6 +496,16 @@
         }
     }
 
+    private void SetMistake(int index, PlausibleMistake mistake)
+    {
+        if (_edit is not null && index < _edit.PlausibleMistakes.Count)
+        {
+            _edit.PlausibleMistakes[index] = mistake;
+        }
+    }
+
+    private void AddMistake() => _edit?.PlausibleMistakes.Add(new PlausibleMistake("", ""));
+
     private void AddHint() => _edit?.Hints.Add(new Hint { Order = (_edit.Hints.Count == 0 ? 0 : _edit.Hints.Max(h => h.Order)) + 1, Text = "" });
 
     private void RemoveHint(Hint hint)
@@ -432,7 +526,7 @@
     private void AddCase() => _edit?.TestCases.Add(new TestCase
     {
         Order = (_edit.TestCases.Count == 0 ? 0 : _edit.TestCases.Max(t => t.Order)) + 1,
-        InputJson = "[]",
+        InputJson = _edit.IsSql ? "{}" : "[]",
         ExpectedJson = "",
         IsHidden = true,
     });
