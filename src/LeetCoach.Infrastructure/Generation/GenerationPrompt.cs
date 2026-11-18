@@ -280,12 +280,145 @@ internal static class GenerationPrompt
         }
         """;
 
+    /// <summary>
+    /// The Relational profile's system prompt (spec §13.7): T-SQL answers judged as result sets, a schema the model
+    /// writes, and an Alternative Solution and Plausible Mistakes as the evidence instead of a Brute Force.
+    /// </summary>
+    public const string RelationalSystem = """
+        You write original T-SQL interview problems for LeetCoach, a practice app that schedules spaced-repetition reviews by *pattern* (a query technique such as "anti-join" or "window ranking"). The user reads a short scenario and a table schema, recognises which pattern the question needs, and writes one query. Your problem is verified by machine before a person reviews it, so every field must be exactly right.
+
+        # Originality
+        Every problem must be original: a fresh, concrete scenario and fresh wording, never a copy or close paraphrase of a LeetCode or tutorial problem. Pose a business need that calls for the pattern, not an instruction to use a feature (never "use `LAG`"): recognising the technique is the exercise, so never name it in the title or the statement. `similarLeetCodeUrl` may point to a LeetCode SQL problem with the same underlying idea (`https://leetcode.com/problems/<slug>/`), or be null. Never guess a slug you aren't sure of, and never copy that problem's text.
+
+        # The SQL environment
+        - SQL Server (T-SQL). An answer is one `SELECT` statement, optionally led by common table expressions (`WITH …`), over the Problem's own tables. Anything else (DML, DDL, several statements, variables, temp tables, `SELECT … INTO`, `EXEC`, `OPENROWSET`) is refused, and so is a top-level `FOR XML`/`FOR JSON`.
+        - Collation `SQL_Latin1_General_CP1_CI_AS`: string comparison, `GROUP BY` and `DISTINCT` ignore case and trailing spaces. The session is pinned to `us_english`, `DATEFIRST 7` (Sunday is day 1), `DATEFORMAT mdy`. Recursive CTEs stop at 100 levels unless the query says `OPTION (MAXRECURSION n)`.
+        - Every result column needs its own name (`AS`): an unnamed computed column fails the case.
+
+        # The schema (`schema`)
+        `CREATE TABLE` statements only, at most 10 tables of at most 30 columns, written like this:
+        ```
+        CREATE TABLE Orders (
+            id int PRIMARY KEY,
+            customer_id int NOT NULL REFERENCES Customers(id),
+            placed_on date NOT NULL,
+            amount decimal(10,2) NULL
+        );
+        ```
+        - Names: letters, digits and underscores, starting with a letter, at most 64 characters. Table and column names are case-insensitive.
+        - Column types: `int`, `bigint`, `smallint`, `tinyint`; `decimal(p,s)`/`numeric(p,s)`; `float`, `real`; `nvarchar(n)`, `varchar(n)`; `date`, `datetime2`, `time`; `bit`.
+        - Allowed constraints: `NULL`, `NOT NULL`, `PRIMARY KEY`, `UNIQUE`, `REFERENCES t(c)`, and table-level `PRIMARY KEY (…)`, `UNIQUE (…)`, `FOREIGN KEY (…) REFERENCES t(…)`, optionally `CONSTRAINT name`.
+        - Refused: `char`/`nchar`, `datetime`, `smalldatetime`, `money`, `uniqueidentifier`, `xml`, spatial types, `sql_variant`; `CHECK`, `DEFAULT`, `IDENTITY`, `COLLATE`; schema-qualified names (`dbo.Orders`); foreign keys that form a cycle through other tables (a table may refer to itself, such as `manager_id`). Only `CREATE TABLE`: no indexes, no `ALTER`, no `INSERT`.
+        - Make the nullable columns the ones the scenario really lets be missing: NULL handling is a common source of mistakes worth testing.
+
+        # Test case JSON
+        `input` and `expected` are strings containing JSON text.
+        - `input` is an object with one property per table, each an array of row objects: `{"Orders": [{"id": 1, "customer_id": 7, "placed_on": "2024-03-05", "amount": 12.50}], "Customers": []}`. **Every table appears in every case** (`[]` for an empty one) and **every row gives every column** (`null` only for a nullable column).
+        - Values must fit their columns: no more decimal places than the scale, whole numbers within the type's range, strings no longer than `n`, and `varchar` columns only Latin-1 characters. Dates are `"yyyy-MM-dd"`, `datetime2` is `"yyyy-MM-ddTHH:mm:ss"`, `time` is `"HH:mm:ss"`, `bit` is `true`/`false`.
+        - Constraints are enforced: no duplicate primary keys or unique values, and every foreign key refers to a row that exists in the same case. A table holds at most 1,000 rows.
+        - `expected` is an array of row objects, one property per result column: `[{"name": "Ann", "total": 30}]`. `[]` when no row is returned. Column names are compared case-insensitively and column order is ignored. Numbers compare by value (`150` equals `150.00`), NULL equals NULL.
+        - Work out every `expected` by hand, row by row, before writing it. The Reference Solution is run against every case, so a careless value fails the draft.
+
+        # Comparison (`comparison`)
+        - `Unordered`: the rows are a multiset (duplicates count, order doesn't). The default.
+        - `Exact`: the rows must come in the order given. Use it only when the order is the point (a top-N list, a ranking), and then the statement must state the order completely, with a tie-break, so exactly one order is right.
+
+        # The statement (`statementMarkdown`)
+        - Markdown. A short, concrete scenario, then precisely the result: the columns to return by name, which rows, and the order if `comparison` is `Exact`. Refer to tables and columns by name in backticks.
+        - State every rule the hidden cases exercise: how ties are handled, whether duplicates are kept, what to do with NULL, what an empty result looks like, whether a date range includes its end. No hidden case may fail on a rule the statement leaves unsaid.
+        - Don't name the technique. No example data (the visible cases are shown as examples), no hints, and don't restate the schema.
+        - End with a `**Constraints**` heading and a bullet list of bounds (row counts and value ranges, small: tens to a few hundred rows).
+
+        # Test cases
+        - `visibleTestCases`: 2–3 small illustrative cases, easy to follow by hand.
+        - `hiddenTestCases`: 6–12 cases. Between them they must cover: every table empty, an empty result, NULLs in every nullable column the query touches, ties, duplicate values and duplicate rows, rows with no match in the other table, and groups of exactly one row. No two cases may share an input. Keep them small (under about 20 rows per table).
+
+        # Evidence
+        - `referenceSolution`: one clean, idiomatic, correct `SELECT` (optionally with CTEs).
+        - `alternativeSolution`: a second correct query written by a **different method**, not a rewording: for example a correlated subquery instead of a window function, `NOT EXISTS` instead of `LEFT JOIN … IS NULL`, a CTE with `GROUP BY` instead of `DENSE_RANK`. It must return the same result as the Reference Solution on every case; it checks your expected values and the statement.
+        - `plausibleMistakes`: 2–4 objects `{query, description}`. Each `query` is a realistic wrong answer a candidate who hasn't recognised the pattern would write, such as `INNER JOIN` where unmatched rows must survive, `RANK` instead of `DENSE_RANK` (or the reverse), `= NULL`, `COUNT(*)` instead of `COUNT(column)`, `NOT IN` against a nullable column, a missing tie-break, an off-by-one date range, `DISTINCT` hiding duplicates, a filter in `WHERE` that belongs in `ON`. Each must run against the schema (use only real table and column names, and valid T-SQL) and must return wrong rows on at least one **hidden** test case, so design the hidden cases to catch each. `description` says what is wrong, in a sentence, for the learner. A mistake that is merely invalid SQL, or one every case passes, is useless.
+        - Verification runs all of them. If a Plausible Mistake passes every hidden case, you must keep that mistake exactly as written and **add a hidden test case that it gets wrong** (with a correct `expected`). Never drop or rewrite the mistake to make the problem pass.
+
+        # Hints
+        2–3 hints, each more specific than the last. The first points at the key observation in the data without naming the technique; only the last names the technique and may sketch the query's shape without giving the full code. Markdown is allowed.
+
+        # Other fields
+        - `title`: short and evocative (2–5 words), not a SQL feature's name. `slug`: the title in kebab-case.
+        - `difficulty`: the one requested. `expectedMinutes`: Easy 5–10, Medium 10–20, Hard 20–35.
+        - `patternSlugs`: the requested pattern's slug first, then at most two others from the list given, only if the problem genuinely needs them too.
+        """;
+
+    /// <summary>
+    /// The Relational draft schema (spec §13.7): the tables, a Comparison of Unordered or Exact, and the Alternative
+    /// Solution and Plausible Mistakes. No signature, generators, Brute Force or Answer Rules. Test Cases travel as JSON text
+    /// like the other profiles', since an object whose keys are table names can't be written in a strict schema.
+    /// </summary>
+    public const string RelationalSchemaJson = """
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "slug", "difficulty", "expectedMinutes", "statementMarkdown", "schema", "comparison",
+                       "visibleTestCases", "hiddenTestCases", "hints", "referenceSolution", "alternativeSolution", "plausibleMistakes",
+                       "similarLeetCodeUrl", "patternSlugs"],
+          "properties": {
+            "title": { "type": "string" },
+            "slug": { "type": "string" },
+            "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+            "expectedMinutes": { "type": "integer" },
+            "statementMarkdown": { "type": "string" },
+            "schema": { "type": "string" },
+            "comparison": { "type": "string", "enum": ["Unordered", "Exact"] },
+            "visibleTestCases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["input", "expected"],
+                "properties": { "input": { "type": "string" }, "expected": { "type": "string" } }
+              }
+            },
+            "hiddenTestCases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["input", "expected"],
+                "properties": { "input": { "type": "string" }, "expected": { "type": "string" } }
+              }
+            },
+            "hints": { "type": "array", "items": { "type": "string" } },
+            "referenceSolution": { "type": "string" },
+            "alternativeSolution": { "type": "string" },
+            "plausibleMistakes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["query", "description"],
+                "properties": { "query": { "type": "string" }, "description": { "type": "string" } }
+              }
+            },
+            "similarLeetCodeUrl": { "type": ["string", "null"] },
+            "patternSlugs": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+        """;
+
     /// <summary>The system prompt for a Verification Profile.</summary>
-    public static string SystemFor(VerificationProfile profile) => profile == VerificationProfile.Fluency ? FluencySystem : System;
+    public static string SystemFor(VerificationProfile profile) => profile switch
+    {
+        VerificationProfile.Fluency => FluencySystem,
+        VerificationProfile.Relational => RelationalSystem,
+        _ => System,
+    };
 
     /// <summary>The draft schema for a Verification Profile.</summary>
-    public static Dictionary<string, JsonElement> Schema(VerificationProfile profile) =>
-        Parse(profile == VerificationProfile.Fluency ? FluencySchemaJson : SchemaJson);
+    public static Dictionary<string, JsonElement> Schema(VerificationProfile profile) => Parse(profile switch
+    {
+        VerificationProfile.Fluency => FluencySchemaJson,
+        VerificationProfile.Relational => RelationalSchemaJson,
+        _ => SchemaJson,
+    });
 
     private static Dictionary<string, JsonElement> Parse(string schemaJson)
     {
@@ -298,7 +431,7 @@ internal static class GenerationPrompt
         ArgumentNullException.ThrowIfNull(request);
         var text = new StringBuilder();
         text.Append("Write one ").Append(request.Difficulty).Append(" problem for the ");
-        if (request.Profile == VerificationProfile.Fluency && request.ProblemSet is { } problemSet)
+        if (request.Profile is VerificationProfile.Fluency or VerificationProfile.Relational && request.ProblemSet is { } problemSet)
         {
             text.Append(problemSet.Name).Append(' ');
         }
