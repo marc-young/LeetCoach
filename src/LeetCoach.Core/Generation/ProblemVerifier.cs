@@ -57,6 +57,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         {
             VerificationProfile.Algorithmic => VerifyAlgorithmicAsync(problem, progress, cancellationToken),
             VerificationProfile.Fluency => VerifyFluencyAsync(problem, progress, cancellationToken),
+            VerificationProfile.Relational => VerifyRelationalAsync(problem, progress, cancellationToken),
             _ => Task.FromResult(Verification.Failed($"Unknown Verification Profile {profile}.")),
         };
     }
@@ -322,6 +323,126 @@ public sealed class ProblemVerifier(ICodeRunner runner)
         return new Verification(verified, [], new VerificationSummary(cases.Count, 0, slowest, verified.TimeLimitMs, 0));
     }
 
+    /// <summary>
+    /// The Relational profile (spec §13.2, ADR 0010). Speed isn't tested and there are no Answer Rules:
+    /// <list type="number">
+    /// <item>The Reference Solution must pass every Test Case, and then again judged as a Submit with the flat Time Limit.</item>
+    /// <item>The Alternative Solution, written a different way, must pass every Test Case too, which cross-checks the
+    /// expected outputs.</item>
+    /// <item>Every Plausible Mistake must be a valid query that fails at least one hidden Test Case, which proves the hidden
+    /// cases catch the bugs the Pattern is about.</item>
+    /// </list>
+    /// </summary>
+    private async Task<Verification> VerifyRelationalAsync(Problem problem, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        if (ProblemValidator.Validate(problem, VerificationProfile.Relational) is { Count: > 0 } invalid)
+        {
+            return Verification.Failed(Limit([.. invalid]));
+        }
+
+        var cases = Labelled(problem);
+
+        // 1. The Reference Solution.
+        progress?.Report($"Running the Reference Solution on {cases.Count} test case(s)");
+        var first = await RunAsync(problem, problem.ReferenceSolution, cases, expectLarge: true, DraftValidator.VerificationTimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
+        if (Unfinished(first, RunMode.Run, "referenceSolution") is { } stopped)
+        {
+            return Verification.Failed(stopped);
+        }
+
+        var errors = first.Cases.Where(c => c.IsFailure).Select(c => DescribeReferenceFailure(cases[c.Index].Label, c)).ToList();
+        if (errors.Count > 0)
+        {
+            return Verification.Failed(Limit(errors));
+        }
+
+        var slowestCase = first.Cases.MaxBy(c => c.ElapsedMs)!;
+        var slowest = slowestCase.ElapsedMs;
+        if (slowest > MaxReferenceMs)
+        {
+            return Verification.Failed(
+                $"The Reference Solution took {Ms(slowest)} on {cases[slowestCase.Index].Label}. A SQL problem's tables should be small; keep every case under {Ms(MaxReferenceMs)}.");
+        }
+
+        // A flat Time Limit: it only stops runaway queries, since a SQL problem doesn't test speed (ADR 0010).
+        var verified = problem.Clone();
+        verified.TimeLimitMs = MinTimeLimitMs;
+
+        progress?.Report($"Judging the Reference Solution as a Submit, with a {Ms(verified.TimeLimitMs)} Time Limit");
+        var submit = await RunAsync(verified, verified.ReferenceSolution, cases, expectLarge: true, verified.TimeLimitMs, RunMode.Submit, AnswerRules.None, cancellationToken);
+        if (Unfinished(submit, RunMode.Submit, "referenceSolution") is { } submitStopped)
+        {
+            return Verification.Failed(submitStopped);
+        }
+
+        if (!submit.AllPassed)
+        {
+            var failure = submit.FirstFailure!;
+            return Verification.Failed($"Judged as a Submit with the Time Limit of {Ms(verified.TimeLimitMs)}, the Reference Solution failed {cases[failure.Index].Label}: {Verdict(failure)}.");
+        }
+
+        // 2. The Alternative Solution: an independent cross-check of the expected outputs.
+        if (SameQuery(verified.AlternativeSolution!, verified.ReferenceSolution))
+        {
+            return Verification.Failed("The Alternative Solution is the Reference Solution again. Write it a different way (e.g. a subquery instead of a join), so the two can cross-check each other.");
+        }
+
+        progress?.Report("Cross-checking with the Alternative Solution");
+        var alternative = await RunAsync(verified, verified.AlternativeSolution!, cases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
+        if (Unfinished(alternative, RunMode.Run, "alternativeSolution") is { } alternativeStopped)
+        {
+            return Verification.Failed(alternativeStopped);
+        }
+
+        foreach (var result in alternative.Cases.Where(c => c.IsFailure))
+        {
+            var label = cases[result.Index].Label;
+            errors.Add(result.Verdict == CaseVerdict.WrongAnswer
+                ? $"The Alternative Solution disagrees on {label}: {result.Message ?? "different rows."} It returned {Shorten(result.ActualDisplay)}, but the expected output is {Shorten(result.ExpectedDisplay)} (and the Reference Solution agrees with it). "
+                    + $"Work this case out by hand: fix the expected output if it is wrong, otherwise fix the Alternative Solution. Input: {Shorten(result.InputDisplay)}"
+                : $"The Alternative Solution failed {label}: {Verdict(result)}. It must be correct on every case.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return Verification.Failed(Limit(errors));
+        }
+
+        // 3. Each Plausible Mistake must be caught by a hidden case.
+        progress?.Report($"Checking that the hidden cases catch each of the {verified.PlausibleMistakes.Count} Plausible Mistakes");
+        for (var i = 0; i < verified.PlausibleMistakes.Count; i++)
+        {
+            var mistake = verified.PlausibleMistakes[i];
+            var run = await RunAsync(verified, mistake.Query, cases, expectLarge: true, verified.TimeLimitMs, RunMode.Run, AnswerRules.None, cancellationToken);
+            if (Unfinished(run, RunMode.Run, $"plausibleMistakes[{i}].query") is { } mistakeStopped)
+            {
+                errors.AddRange(run.Status == RunStatus.CompileError
+                    ? [$"Plausible Mistake {i + 1} (“{Shorten(mistake.Description)}”) must be a query that runs and returns wrong rows, but it is refused:", .. mistakeStopped.Skip(1)]
+                    : mistakeStopped);
+                continue;
+            }
+
+            if (!run.Cases.Any(c => c.IsHidden && c.IsFailure && c.Error?.Type != "InvalidTestData"))
+            {
+                errors.Add(
+                    $"Plausible Mistake {i + 1} (“{Shorten(mistake.Description)}”) passes every hidden Test Case"
+                    + (run.Cases.Any(c => c.IsFailure) ? " (it only fails a visible one)" : "")
+                    + ". Add a hidden case that it gets wrong: one with the rows that expose this mistake.");
+            }
+        }
+
+        return errors.Count > 0
+            ? Verification.Failed(Limit(errors))
+            : new Verification(verified, [], new VerificationSummary(cases.Count, 0, slowest, verified.TimeLimitMs, 0));
+    }
+
+    /// <summary>Two queries that differ only in whitespace, semicolons and letter case are the same query.</summary>
+    private static bool SameQuery(string a, string b)
+    {
+        static string Squash(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c) && c != ';')).ToUpperInvariant();
+        return Squash(a) == Squash(b);
+    }
+
     /// <summary>The broken Answer Rules a run was refused for, or an empty list.</summary>
     private static List<CompileDiagnostic> BrokenRules(RunResult result) =>
         result.Status == RunStatus.CompileError
@@ -358,7 +479,7 @@ public sealed class ProblemVerifier(ICodeRunner runner)
                 c.TestCase.IsHidden,
                 IsCustom: false))
             .ToList();
-        var request = new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, timeLimitMs, code, runCases, mode, rules, problem.ProvidedTypes);
+        var request = RunRequest.For(problem, code, runCases, mode, timeLimitMs, rules);
         return runner.RunAsync(request, cancellationToken);
     }
 

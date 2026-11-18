@@ -47,6 +47,27 @@ public sealed class Problem
     /// </summary>
     public string? ProvidedTypes { get; set; }
 
+    /// <summary>
+    /// For a SQL Problem (spec §13.4): the <c>CREATE TABLE</c> statements its queries run against. A Problem with a schema is
+    /// answered with a query rather than a C# method, and its <see cref="Signature"/> is <see cref="ProblemSignature.SqlQuery"/>.
+    /// </summary>
+    public string? Schema { get; set; }
+
+    /// <summary>
+    /// For a Relational Problem (spec §13.2): a second correct query, written by a different method from the Reference
+    /// Solution. Verification checks that it agrees with every Test Case. Never shown while practising.
+    /// </summary>
+    public string? AlternativeSolution { get; set; }
+
+    /// <summary>
+    /// For a Relational Problem (spec §13.2): realistic wrong queries, each of which must fail at least one hidden Test Case,
+    /// proving the cases catch the bugs the Pattern is about. Never shown while practising.
+    /// </summary>
+    public List<PlausibleMistake> PlausibleMistakes { get; set; } = [];
+
+    /// <summary>A SQL Problem: answered with one query against <see cref="Schema"/>'s tables.</summary>
+    public bool IsSql => Schema is not null;
+
     public int TimeLimitMs { get; set; }
 
     public string? SimilarLeetCodeUrl { get; set; }
@@ -100,6 +121,9 @@ public sealed class Problem
         AnswerRules = AnswerRules,
         PlainSolution = PlainSolution,
         ProvidedTypes = ProvidedTypes,
+        Schema = Schema,
+        AlternativeSolution = AlternativeSolution,
+        PlausibleMistakes = [.. PlausibleMistakes],
         TimeLimitMs = TimeLimitMs,
         SimilarLeetCodeUrl = SimilarLeetCodeUrl,
         Status = Status,
@@ -155,6 +179,12 @@ public sealed class TestCase
     /// <summary>The body of <c>static object?[] Generate(Random rng)</c>, returning one argument per parameter.</summary>
     public string? GeneratorCode { get; set; }
 }
+
+/// <summary>
+/// A realistic wrong query stored with a SQL Problem (spec §13.2), and what is wrong with it, e.g. "an inner join drops the
+/// customers with no orders". Immutable, so a Problem's copies can share it.
+/// </summary>
+public sealed record PlausibleMistake(string Query, string Description);
 
 public sealed class Hint
 {

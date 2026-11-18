@@ -164,18 +164,27 @@ public sealed partial class CatalogueExporter(
             json["providedTypes"] = CatalogueWriter.Multiline(problem.ProvidedTypes);
         }
 
-        var signature = new JsonObject
+        if (problem.Schema is { } schema)
         {
-            ["methodName"] = problem.Signature.MethodName,
-            ["returnType"] = problem.Signature.ReturnType,
-            ["parameters"] = new JsonArray([.. problem.Signature.Parameters.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["type"] = p.Type })]),
-        };
-        if (problem.Signature.OutputParameterIndex is { } output)
+            // A SQL Problem's tables take the signature's place (spec §13.8).
+            json["schema"] = CatalogueWriter.Multiline(schema);
+        }
+        else
         {
-            signature["outputParameterIndex"] = output;
+            var signature = new JsonObject
+            {
+                ["methodName"] = problem.Signature.MethodName,
+                ["returnType"] = problem.Signature.ReturnType,
+                ["parameters"] = new JsonArray([.. problem.Signature.Parameters.Select(p => (JsonNode)new JsonObject { ["name"] = p.Name, ["type"] = p.Type })]),
+            };
+            if (problem.Signature.OutputParameterIndex is { } output)
+            {
+                signature["outputParameterIndex"] = output;
+            }
+
+            json["signature"] = signature;
         }
 
-        json["signature"] = signature;
         json["comparison"] = problem.Comparison.ToString();
         if (problem.CheckerCode is { } checker)
         {
@@ -196,6 +205,20 @@ public sealed partial class CatalogueExporter(
         if (!string.IsNullOrWhiteSpace(problem.PlainSolution))
         {
             json["plainSolution"] = CatalogueWriter.Multiline(problem.PlainSolution);
+        }
+
+        if (!string.IsNullOrWhiteSpace(problem.AlternativeSolution))
+        {
+            json["alternativeSolution"] = CatalogueWriter.Multiline(problem.AlternativeSolution);
+        }
+
+        if (problem.PlausibleMistakes.Count > 0)
+        {
+            json["plausibleMistakes"] = new JsonArray([.. problem.PlausibleMistakes.Select(m => (JsonNode)new JsonObject
+            {
+                ["description"] = m.Description,
+                ["query"] = CatalogueWriter.Multiline(m.Query),
+            })]);
         }
 
         json["timeLimitMs"] = problem.TimeLimitMs;

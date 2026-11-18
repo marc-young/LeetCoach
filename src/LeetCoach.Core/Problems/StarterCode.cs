@@ -29,7 +29,30 @@ public static class StarterCode
     public static string For(Problem problem)
     {
         ArgumentNullException.ThrowIfNull(problem);
-        return For(problem.Signature, problem.ProvidedTypes);
+        return problem.IsSql ? ForSql(problem) : For(problem.Signature, problem.ProvidedTypes);
+    }
+
+    /// <summary>
+    /// A SQL Problem's starter (spec §13.6): a comment naming the columns the answer returns, taken from the first Test Case
+    /// that expects rows, then <c>SELECT</c>. The tables are shown beside the statement, so they aren't repeated here.
+    /// </summary>
+    public static string ForSql(Problem problem)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        var columns = problem.TestCases
+            .Where(t => !t.IsHidden)
+            .Concat(problem.TestCases.Where(t => t.IsHidden))
+            .Select(t => Judging.ResultSetComparer.Read(t.ExpectedJson))
+            .FirstOrDefault(table => table is { Columns.Count: > 0 })?.Columns;
+        var builder = new StringBuilder();
+        builder.Append("-- Write one query: a SELECT, optionally led by WITH.\n");
+        if (columns is not null)
+        {
+            builder.Append("-- Return the columns: ").Append(string.Join(", ", columns)).Append('\n');
+        }
+
+        builder.Append("SELECT\n");
+        return builder.ToString();
     }
 
     /// <param name="providedTypes">The Problem's Provided Types (spec §12.4), shown commented out above the stub, as

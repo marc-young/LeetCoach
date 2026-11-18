@@ -1,0 +1,103 @@
+@* A SQL result set, or a table's rows, drawn as a table (spec §13.6). Rows in Highlight are marked: missing expected rows
+   in the expected table, unexpected rows in the query's. Text that isn't a result set is shown as it is, never thrown on. *@
+
+@if (_table is null)
+{
+    <pre>@(string.IsNullOrEmpty(Json) ? "(nothing)" : Json)</pre>
+}
+else
+{
+    <div class="result-table-wrap">
+        @if (Caption is not null)
+        {
+            <div class="result-table-caption">@Caption</div>
+        }
+        @if (_table.Rows.Count == 0)
+        {
+            <div class="result-table-empty">(no rows)</div>
+        }
+        else
+        {
+            <table class="result-table">
+                <thead>
+                    <tr>
+                        @foreach (var column in _columns)
+                        {
+                            <th>@column.Name</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var r = 0; r < Math.Min(_table.Rows.Count, MaxRows); r++)
+                    {
+                        var row = _table.Rows[r];
+                        <tr class="@(Highlight.Contains(r) ? HighlightClass : null)">
+                            @foreach (var column in _columns)
+                            {
+                                var value = column.Index < row.Count ? row[column.Index] : default;
+                                <td class="@(value.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined ? "null" : null)">@Text(value)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (_table.Rows.Count > MaxRows)
+            {
+                <div class="result-table-empty">…and @((_table.Rows.Count - MaxRows).ToString("N0", System.Globalization.CultureInfo.CurrentCulture)) more rows</div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private const int MaxRows = 200;
+    private LeetCoach.Core.Judging.ResultTable? _table;
+    private List<(string Name, int Index)> _columns = [];
+
+    /// <summary>A JSON array of row objects.</summary>
+    [Parameter]
+    public string? Json { get; set; }
+
+    [Parameter]
+    public string? Caption { get; set; }
+
+    /// <summary>Column names to show first, in this order (e.g. the schema's or the expected result's); others follow.</summary>
+    [Parameter]
+    public IReadOnlyList<string>? ColumnOrder { get; set; }
+
+    [Parameter]
+    public IReadOnlySet<int> Highlight { get; set; } = new HashSet<int>();
+
+    [Parameter]
+    public string HighlightClass { get; set; } = "row-missing";
+
+    protected override void OnParametersSet()
+    {
+        _table = ResultSetComparer.Read(Json);
+        _columns = [];
+        if (_table is null)
+        {
+            return;
+        }
+
+        var indexed = _table.Columns.Select((name, index) => (name, index)).ToList();
+        foreach (var name in ColumnOrder ?? [])
+        {
+            var match = indexed.FindIndex(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase));
+            if (match >= 0)
+            {
+                _columns.Add(indexed[match]);
+                indexed.RemoveAt(match);
+            }
+        }
+
+        _columns.AddRange(indexed);
+    }
+
+    private static string Text(System.Text.Json.JsonElement value) => value.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined => "NULL",
+        System.Text.Json.JsonValueKind.String => value.GetString() ?? "",
+        _ => value.GetRawText(),
+    };
+}

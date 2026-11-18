@@ -1,5 +1,5 @@
 @using System.Text.Json
-@* Custom inputs for Run: one JSON value per parameter. *@
+@* Custom inputs for Run: one JSON value per parameter, or for a SQL Problem one JSON object giving every table's rows. *@
 
 <div class="custom-inputs">
     @for (var i = 0; i < _inputs.Count; i++)
@@ -12,7 +12,21 @@
                 <MudSpacer />
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => Remove(index)" aria-label="Remove this input" />
             </div>
-            @for (var p = 0; p < Signature.Parameters.Count; p++)
+            @if (IsSql)
+            {
+                <MudTextField T="string"
+                              Value="input[0]"
+                              ValueChanged="value => Set(index, 0, value)"
+                              Label="Tables (JSON)"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Lines="8"
+                              Immediate="true"
+                              Class="code-field mb-1"
+                              Error="@(Problem(input[0]) is not null)"
+                              ErrorText="@Problem(input[0])" />
+            }
+            @for (var p = 0; !IsSql && p < Signature.Parameters.Count; p++)
             {
                 var parameterIndex = p;
                 var parameter = Signature.Parameters[parameterIndex];
@@ -33,6 +47,15 @@
     <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text" Size="Size.Small" OnClick="Add" Disabled="_inputs.Count >= MaxInputs">
         Add custom input
     </MudButton>
+    @if (IsSql)
+    {
+        <MudText Typo="Typo.caption" Class="muted d-block mt-1">
+            Give every table, with <code>[]</code> for an empty one, and every column of every row, with <code>null</code> for a missing value:
+            <code>{"Customers": [{"id": 1, "name": "Ann"}], "Orders": []}</code>. Dates are <code>"2024-03-01"</code>; keys and foreign keys must hold.
+        </MudText>
+    }
+    else
+    {
     <MudText Typo="Typo.caption" Class="muted d-block mt-1">
         Values are JSON: <code>[1,2,3]</code>, <code>"text"</code>, <code>true</code>. Linked lists and trees are arrays in LeetCode's order, with <code>null</code> for gaps.
         @if (Signature.Parameters.Any(p => SequenceInputs.IsSequenceType(p.Type)))
@@ -46,6 +69,7 @@
             </span>
         }
     </MudText>
+    }
 </div>
 
 @code {
@@ -59,6 +83,14 @@
     [Parameter]
     public IReadOnlyList<string> Template { get; set; } = [];
 
+    /// <summary>A SQL Problem (spec §13.4): each input is one object giving every table's rows.</summary>
+    [Parameter]
+    public bool IsSql { get; set; }
+
+    /// <summary>For a SQL Problem: the tables to start a new input with (usually the first example's).</summary>
+    [Parameter]
+    public string SqlTemplate { get; set; } = "";
+
     /// <summary>Every custom input as a JSON argument array, or null if any value isn't valid JSON yet.</summary>
     public IReadOnlyList<string>? Arguments
     {
@@ -69,14 +101,18 @@
                 return null;
             }
 
-            return _inputs.Select(input => "[" + string.Join(",", input) + "]").ToList();
+            return IsSql
+                ? _inputs.Select(input => input[0]).ToList()
+                : _inputs.Select(input => "[" + string.Join(",", input) + "]").ToList();
         }
     }
 
     public int Count => _inputs.Count;
 
     private void Add() =>
-        _inputs.Add(Template.Count == Signature.Parameters.Count ? Template.ToArray() : new string[Signature.Parameters.Count]);
+        _inputs.Add(IsSql
+            ? [SqlTemplate]
+            : Template.Count == Signature.Parameters.Count ? Template.ToArray() : new string[Signature.Parameters.Count]);
 
     private void Remove(int index) => _inputs.RemoveAt(index);
 

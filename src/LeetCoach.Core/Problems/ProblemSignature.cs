@@ -5,6 +5,12 @@ public sealed record SignatureParameter(string Name, string Type);
 /// <summary>The method a solution implements on <c>public class Solution</c>.</summary>
 public sealed record ProblemSignature
 {
+    /// <summary>
+    /// The signature every SQL Problem stores (spec §13.1). A SQL answer is a query, not a method, so there is nothing to
+    /// describe; a fixed value keeps <see cref="Problem.Signature"/> required for the C# Problem Sets.
+    /// </summary>
+    public static ProblemSignature SqlQuery { get; } = new() { MethodName = "Query", ReturnType = "table", Parameters = [] };
+
     public required string MethodName { get; init; }
 
     /// <summary>A supported type (see <see cref="SignatureTypes"/>) or <c>void</c>.</summary>

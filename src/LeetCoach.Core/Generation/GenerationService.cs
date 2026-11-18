@@ -116,9 +116,12 @@ public sealed class GenerationService(
                 continue;
             }
 
-            progress?.Report(problemSet.Verification == VerificationProfile.Fluency
-                ? "Verified: the Reference Solution keeps its Answer Rules and the Plain Solution agrees. Saving the draft"
-                : $"Verified: the Time Limit is {verified.TimeLimitMs} ms. Saving the draft");
+            progress?.Report(problemSet.Verification switch
+            {
+                VerificationProfile.Fluency => "Verified: the Reference Solution keeps its Answer Rules and the Plain Solution agrees. Saving the draft",
+                VerificationProfile.Relational => "Verified: the Alternative Solution agrees and the hidden cases catch every Plausible Mistake. Saving the draft",
+                _ => $"Verified: the Time Limit is {verified.TimeLimitMs} ms. Saving the draft",
+            });
             var stored = await drafts.AddDraftAsync(verified, cancellationToken);
             return PipelineResult.Success(stored);
         }
@@ -136,13 +139,18 @@ public sealed class GenerationService(
     }
 
     /// <summary>
-    /// Why this Problem Set's Problems can't be generated, or null when they can. Every Verification Profile this version
-    /// knows has a prompt and a draft schema (spec §12.7); only a profile from a newer database is refused.
+    /// Why this Problem Set's Problems can't be generated, or null when they can. A profile from a newer database is refused,
+    /// and so is Relational until its prompt and draft schema are built (spec §13.11, slice 3), rather than drafting a SQL
+    /// Problem under another profile's schema.
     /// </summary>
     public static string? UnavailableFor(ProblemSet problemSet) =>
-        problemSet is not null && !Enum.IsDefined(problemSet.Verification)
-            ? $"This version of LeetCoach can't generate {problemSet.Name} problems."
-            : null;
+        problemSet switch
+        {
+            null => null,
+            { Verification: VerificationProfile.Relational } => $"{problemSet.Name} problems can't be generated yet: practise the Catalogue's for now.",
+            _ when !Enum.IsDefined(problemSet.Verification) => $"This version of LeetCoach can't generate {problemSet.Name} problems.",
+            _ => null,
+        };
 
     /// <summary>
     /// Why recent drafts for this Pattern were rejected, newest first (spec §8.3), so the next draft avoids the same mistakes.

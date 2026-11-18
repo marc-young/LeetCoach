@@ -8,6 +8,12 @@ public enum VerificationProfile
 
     /// <summary>No large cases and no Brute Force; at least one Answer Rule, and a Plain Solution that breaks one.</summary>
     Fluency,
+
+    /// <summary>
+    /// SQL (spec §13.2, ADR 0010): an Alternative Solution that agrees on every Test Case, and Plausible Mistakes that each
+    /// fail a hidden one. No large cases, Brute Force, Answer Rules or Plain Solution.
+    /// </summary>
+    Relational,
 }
 
 /// <summary>

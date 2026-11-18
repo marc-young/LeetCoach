@@ -5,7 +5,14 @@
     {
         <div class="field">
             <div class="label">Input</div>
-            <pre>@input</pre>
+            @if (IsSql)
+            {
+                <SqlInputTables Json="@input" Schema="@Schema" />
+            }
+            else
+            {
+                <pre>@input</pre>
+            }
         </div>
     }
 
@@ -25,20 +32,45 @@
         </div>
     }
 
-    @if (Case.ActualDisplay is { } actual)
+    @if (IsSql)
     {
-        <div class="field">
-            <div class="label">Your output</div>
-            <pre class="@(Case.Verdict == CaseVerdict.WrongAnswer ? "error" : "")">@actual</pre>
-        </div>
-    }
+        @* Spec §13.6: result sets as tables, with the rows that differ marked in each. *@
+        var expectedRows = Case.IsCustom ? null : Case.ExpectedDisplay;
+        var diff = expectedRows is not null && Case.Verdict == CaseVerdict.WrongAnswer ? ResultSetComparer.Compare(expectedRows, Case.ActualJson ?? Case.ActualDisplay, Ordered) : null;
+        var expectedColumns = ResultSetComparer.Read(expectedRows)?.Columns;
+        @if ((Case.ActualJson ?? Case.ActualDisplay) is { } actualRows)
+        {
+            <div class="field">
+                <div class="label">Your output@(diff is { UnexpectedRows.Count: > 0 } ? " (rows not expected are marked)" : "")</div>
+                <RowsTable Json="@actualRows" ColumnOrder="expectedColumns" Highlight="@(diff?.UnexpectedRows.ToHashSet() ?? [])" HighlightClass="row-unexpected" />
+            </div>
+        }
 
-    @if (Case.ExpectedDisplay is { } expected && !Case.IsCustom)
+        @if (expectedRows is not null)
+        {
+            <div class="field">
+                <div class="label">Expected@(diff is { MissingRows.Count: > 0 } ? " (rows your output lacks are marked)" : "")</div>
+                <RowsTable Json="@expectedRows" Highlight="@(diff?.MissingRows.ToHashSet() ?? [])" HighlightClass="row-missing" />
+            </div>
+        }
+    }
+    else
     {
-        <div class="field">
-            <div class="label">Expected</div>
-            <pre>@expected</pre>
-        </div>
+        @if (Case.ActualDisplay is { } actual)
+        {
+            <div class="field">
+                <div class="label">Your output</div>
+                <pre class="@(Case.Verdict == CaseVerdict.WrongAnswer ? "error" : "")">@actual</pre>
+            </div>
+        }
+
+        @if (Case.ExpectedDisplay is { } expected && !Case.IsCustom)
+        {
+            <div class="field">
+                <div class="label">Expected</div>
+                <pre>@expected</pre>
+            </div>
+        }
     }
 
     @if (!string.IsNullOrEmpty(Case.Console))
@@ -53,4 +85,16 @@
 @code {
     [Parameter, EditorRequired]
     public CaseResult Case { get; set; } = default!;
+
+    /// <summary>A SQL Problem's case: input, output and expected are tables (spec §13.6).</summary>
+    [Parameter]
+    public bool IsSql { get; set; }
+
+    /// <summary>For a SQL Problem: whether row order matters, so the diff marks the right rows.</summary>
+    [Parameter]
+    public bool Ordered { get; set; }
+
+    /// <summary>For a SQL Problem: its schema, to show the input's tables in order.</summary>
+    [Parameter]
+    public string? Schema { get; set; }
 }

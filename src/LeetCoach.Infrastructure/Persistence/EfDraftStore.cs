@@ -107,6 +107,9 @@ internal sealed class EfDraftStore(IDbContextFactory<LeetCoachDbContext> context
         row.PlainSolution = draft.PlainSolution;
         row.AnswerRules = draft.AnswerRules;
         row.ProvidedTypes = draft.ProvidedTypes;
+        row.Schema = draft.Schema;
+        row.AlternativeSolution = draft.AlternativeSolution;
+        row.PlausibleMistakes = [.. draft.PlausibleMistakes];
         row.TimeLimitMs = draft.TimeLimitMs;
         row.SimilarLeetCodeUrl = draft.SimilarLeetCodeUrl;
 

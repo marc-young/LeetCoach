@@ -645,7 +645,7 @@ Out of scope: the T-SQL dialect for its own sake (`MERGE`, `TRY/CATCH`, procedur
 
 SQL is a Problem Set like LINQ, and §12.1–12.2 apply unchanged: its own Patterns and teaching order, its own Daily Plan section and planning settings, and it starts **inactive** with 1 Problem and 1 new Pattern a day.
 
-- **Problem** gains `Schema` (the tables, §13.4), `Ordered` (§13.5), `AlternativeSolution?` and `PlausibleMistakes` (§13.2). A SQL Problem has no signature, Provided Types, Answer Rules, Brute Force, Plain Solution or large cases.
+- **Problem** gains `Schema` (the tables, §13.4), `AlternativeSolution?` and `PlausibleMistakes` (§13.2). Whether rows must be in order is its existing `Comparison`: `Unordered` or `Exact` (§13.5). A SQL Problem has no signature, Provided Types, Answer Rules, Brute Force, Plain Solution or large cases.
 - **If SQL Server LocalDB isn't installed**, the SQL Problem Set can't be turned on, and Settings says why. Everything else works, as when generation has no API key (§8.5).
 
 #### 13.2 The Relational profile
@@ -698,7 +698,7 @@ SQL is judged against **SQL Server LocalDB** (T-SQL, the real engine), not an em
 
 #### 13.5 Comparing result sets
 
-- **Rows** compare as a multiset (duplicates count), unless the Problem is `Ordered`, when they compare in order and the statement must say how to order them.
+- **Rows** compare as a multiset (duplicates count), unless the Problem is ordered (`Comparison` is `Exact`), when they compare in order and the statement must say how to order them.
 - **Columns** are matched by name, case-insensitively. Column order is ignored. A missing or extra column fails the case with a plain message ("expected a column `total_spent`; the result has `spent`").
 - **Values**: NULL equals NULL for this purpose. Numbers compare by value (`150` equals `150.00`). Dates and times compare in ISO form. Strings compare exactly, case and trailing spaces included. Result columns of any type SQL Server can produce are read by their .NET type, so a computed `money` or `float` still compares.
 
@@ -710,7 +710,7 @@ SQL is judged against **SQL Server LocalDB** (T-SQL, the real engine), not an em
 
 #### 13.7 Generation
 
-- The Relational profile has its own system prompt and draft schema (§12.16 item 2). The draft gives `schema`, `ordered`, Test Cases as in §13.4, `referenceSolution`, `alternativeSolution`, `plausibleMistakes` (2–4, each a query and a description), Hints and `similarLeetCodeUrl`.
+- The Relational profile has its own system prompt and draft schema (§12.16 item 2). The draft gives `schema`, `comparison`, Test Cases as in §13.4, `referenceSolution`, `alternativeSolution`, `plausibleMistakes` (2–4, each a query and a description), Hints and `similarLeetCodeUrl`.
 - **`SimilarLeetCodeUrl` is kept** for SQL. Unlike LINQ, interview SQL Problems have real LeetCode counterparts, and solving the original afterwards is useful. ADR 0005 still applies: the text is never copied.
 - The prompt asks for scenarios that need the Pattern, not "use `LAG`" exercises, with only the last Hint naming the technique (§12.7).
 - **Repair** (at most 2) also triggers when the Alternative Solution disagrees, or when a Plausible Mistake passes every hidden case. For an uncaught mistake, the model may only **add a Test Case that catches it**, never drop or replace the mistake: a check the model can swap out is one it can quietly dodge.
@@ -718,7 +718,7 @@ SQL is judged against **SQL Server LocalDB** (T-SQL, the real engine), not an em
 
 #### 13.8 Catalogue
 
-- `problemSets` gains `sql` (Relational). Problems gain `schema`, `ordered`, `alternativeSolution` and `plausibleMistakes`, each left out when empty, so export reproduces existing entries byte for byte.
+- `problemSets` gains `sql` (Relational). Problems gain `schema` (in place of `signature`), `alternativeSolution` and `plausibleMistakes`, each left out when empty, so export reproduces existing entries byte for byte. `comparison` is `Unordered` or `Exact`.
 - `CatalogueTests` runs every SQL Problem through the Relational checks. Without LocalDB those tests are reported as **skipped** with a reason, never passed.
 
 #### 13.9 The SQL Problem Set
@@ -775,10 +775,29 @@ In vertical slices, as in §12.11:
 4. **Top SQL 50 is a syllabus**, extended with Patterns 8–12, and `SimilarLeetCodeUrl` is kept for SQL.
 5. **An answer is one `SELECT`**, optionally led by CTEs. DML Problems are rewritten as queries.
 6. **A third Verification Profile, Relational**: an Alternative Solution and Plausible Mistakes (ADR 0010).
-7. **Rows compare as a multiset** unless the Problem is `Ordered`. Column names are required, case-insensitively, and column order is ignored.
+7. **Rows compare as a multiset** unless the Problem is ordered. Column names are required, case-insensitively, and column order is ignored.
 8. **The default case-insensitive collation**, not a hostile one.
 9. **One scratch database per Run or Submit**, with each Test Case rolled back, in the app's process, on a dedicated `LeetCoach` LocalDB instance.
 10. **ScriptDom checks the answer before it runs**: parse errors and non-queries (`LC0201`) are compile errors.
 11. **Strict Test Case data**: every table and column given, constraints enforced, and a restricted set of column types (no `char`/`nchar`).
 12. **Repair may only add a Test Case** to catch an uncaught Plausible Mistake, never drop or replace it.
 13. **Plausible Mistakes are never shown** to the user for now.
+
+#### 13.13 Decisions made while building slice 1
+
+These came up while building the SQL judge, the Relational profile and the first four SQL Patterns. They are reflected in the sections above, and are listed here for the author to confirm.
+
+1. **"Ordered" is the Problem's existing `Comparison`**, `Unordered` (a multiset) or `Exact` (in order), rather than a new field. The Catalogue writes `comparison` as it does for every Problem.
+2. **A SQL Problem stores a fixed placeholder signature** (`ProblemSignature.SqlQuery`), so `Signature` stays required for the C# Problem Sets. The Catalogue writes `schema` in its place, and an entry with both is refused.
+3. **The schema is read by Core's own strict parser**, as Provided Types are (§12.14 item 2), and the judge runs `CREATE TABLE` statements rebuilt from what was parsed, never the text itself. `CHECK`, `DEFAULT`, `IDENTITY`, `COLLATE`, schema-qualified names and foreign keys that form a cycle through other tables are refused; a table may refer to itself.
+4. **Test Case values must fit their columns.** SQL Server would otherwise round extra decimal places, refuse or truncate long text, and turn `varchar` characters outside Latin-1 into `?` without a word, leaving an expected output that doesn't match the data. A table holds at most 1,000 rows in a case.
+5. **Rows are loaded by bulk copy with constraints checked**, parents before children. A case that breaks a key is invalid test data, which verification reports, and a custom input that does is Invalid Input.
+6. **Every result column needs its own name.** An unnamed computed column, or two columns with one name, fails the case with a message to name them with `AS`, since the comparison matches columns by name.
+7. **Numbers compare to 12 significant digits, and dates by the moment they name**, so `AVG` over `float` or a `date` cast to `datetime2` isn't failed on how the value is written.
+8. **A result stops at 5,000 rows** (or two million characters) and fails as a wrong answer that suggests a missing join condition; the Time Limit cancels the query on the server.
+9. **The SQL judge shares the C# judge's gate**, and the app's `ICodeRunner` sends each request to one or the other by whether it has a schema.
+10. **The query check refuses `GO`, `SELECT … INTO` and variable assignment** as well as other statements, all as `LC0201`. Parse errors keep SQL Server's numbers (`SQL46010`); errors raised while running show SQL Server's message number (`Msg 8134`) and line.
+11. **A Plausible Mistake must run.** One that fails to parse or is refused doesn't count as caught: it has to return wrong rows, or raise an error, on a hidden case.
+12. **Leftover databases are dropped the first time the server is used in a session**, not at startup, so LocalDB isn't started for someone who doesn't practise SQL. `SqlJudge:ConnectionString` can name another SQL Server, and the tests use their own instance, `LeetCoachTests`.
+13. **Generation is refused for SQL Patterns until slice 3**, with an explanation, as it was for LINQ before its slice 4 (§12.13 item 3).
+14. **A query that returns no rows is told which rows are missing**, not that its columns are wrong: an empty result carries no column names, so only the count can be compared.

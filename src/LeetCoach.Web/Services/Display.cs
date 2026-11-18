@@ -233,6 +233,31 @@ public static class Display
     }
 
     /// <summary>A visible Test Case's arguments as separate JSON values, to prefill custom inputs.</summary>
+    /// <summary>JSON laid out over several lines, for a custom input to start from; the text as it is if it isn't JSON.</summary>
+    public static string Indented(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return "";
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(document.RootElement, IndentedJson);
+        }
+        catch (JsonException)
+        {
+            return json;
+        }
+    }
+
+    private static readonly JsonSerializerOptions IndentedJson = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     public static IReadOnlyList<string> ArgumentValues(string? inputJson, int count)
     {
         try

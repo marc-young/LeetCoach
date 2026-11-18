@@ -171,6 +171,93 @@ code, pre {
     font-size: 0.92em;
 }
 
+/* SQL Problems (spec §13.6): the schema, and result sets drawn as tables with the rows that differ marked. */
+.sql-schema .schema-table {
+    border-collapse: collapse;
+    margin: 0 0 10px;
+    font-size: 13px;
+}
+
+.schema-table caption {
+    text-align: left;
+    font-weight: 600;
+    padding: 2px 0;
+}
+
+.schema-table td {
+    padding: 2px 12px 2px 0;
+    vertical-align: middle;
+}
+
+.schema-column, .schema-type, .schema-null, .schema-ref {
+    font-family: var(--lc-mono);
+}
+
+.schema-type, .schema-null, .schema-ref, .schema-note {
+    opacity: 0.75;
+}
+
+.schema-key {
+    vertical-align: middle;
+    margin-right: 2px;
+}
+
+.schema-note {
+    font-size: 12px;
+    margin: -6px 0 10px;
+}
+
+.result-table-wrap {
+    margin: 4px 0 12px;
+    overflow-x: auto;
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.result-table-caption {
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.result-table {
+    border-collapse: collapse;
+    font-family: var(--lc-mono);
+    font-size: 13px;
+}
+
+.result-table th, .result-table td {
+    border: 1px solid var(--mud-palette-lines-default);
+    padding: 3px 10px;
+    text-align: left;
+    white-space: pre;
+}
+
+.result-table th {
+    background: var(--mud-palette-background-gray);
+    font-weight: 600;
+}
+
+.result-table td.null {
+    font-style: italic;
+    opacity: 0.6;
+}
+
+.result-table tr.row-missing td {
+    background: color-mix(in srgb, var(--mud-palette-warning) 22%, transparent);
+}
+
+.result-table tr.row-unexpected td {
+    background: color-mix(in srgb, var(--mud-palette-error) 18%, transparent);
+}
+
+.result-table-empty {
+    font-size: 13px;
+    font-style: italic;
+    opacity: 0.7;
+    padding: 4px 0;
+}
+
 .example pre, .case-details pre, .code-view {
     margin: 4px 0 12px;
     padding: 10px 12px;

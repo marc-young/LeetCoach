@@ -3,6 +3,7 @@ using LeetCoach.Core.Workspace;
 using LeetCoach.Infrastructure.Catalogue;
 using LeetCoach.Infrastructure.Generation;
 using LeetCoach.Infrastructure.Judging;
+using LeetCoach.Infrastructure.Judging.Sql;
 using LeetCoach.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -101,7 +102,15 @@ public static class ServiceCollectionExtensions
 
         services.Configure<RunnerOptions>(configuration.GetSection(RunnerOptions.Section));
         services.AddSingleton<SolutionCompiler>();
-        services.AddSingleton<Core.Judging.ICodeRunner, ChildProcessCodeRunner>();
+        services.AddSingleton<JudgeGate>();
+        services.AddSingleton<ChildProcessCodeRunner>();
+
+        // SQL Problems run on SQL Server LocalDB (spec §13.3); the router sends each request to its judge.
+        services.Configure<SqlJudgeOptions>(configuration.GetSection(SqlJudgeOptions.Section));
+        services.AddSingleton<SqlServerHost>();
+        services.AddSingleton<Core.Judging.ISqlEngine>(provider => provider.GetRequiredService<SqlServerHost>());
+        services.AddSingleton<SqlQueryRunner>();
+        services.AddSingleton<Core.Judging.ICodeRunner, JudgeRouter>();
 
         services.Configure<GenerationOptions>(configuration.GetSection(GenerationOptions.Section));
         services.PostConfigure<GenerationOptions>(options =>

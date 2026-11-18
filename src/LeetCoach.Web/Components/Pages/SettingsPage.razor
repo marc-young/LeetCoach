@@ -3,6 +3,7 @@
 @inject GenerationLauncher Launcher
 @inject ISnackbar Snackbar
 @inject ILogger<SettingsPage> Logger
+@inject ISqlEngine SqlEngine
 
 <PageTitle>Settings · LeetCoach</PageTitle>
 
@@ -27,8 +28,14 @@
                     <MudText Typo="Typo.h6" HtmlTag="h2">Daily Plan · @problemSet.Name</MudText>
                     <MudSpacer />
                     <MudSwitch T="bool" @bind-Value="problemSet.IsActive" Color="Color.Primary" Label="@(problemSet.IsActive ? "On" : "Off")"
+                               Disabled="@(!problemSet.IsActive && NeedsMissingServer(problemSet))"
                                aria-label="@($"Practise {problemSet.Name} every day")" />
                 </div>
+                @if (NeedsMissingServer(problemSet))
+                {
+                    @* Spec §13.1: SQL needs a server; without one it can't be turned on, and everything else works. *@
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@problemSet.Name can't be practised on this computer: @SqlEngine.UnavailableReason</MudAlert>
+                }
                 @if (!string.IsNullOrWhiteSpace(problemSet.Description))
                 {
                     <MudText Typo="Typo.body2" Class="muted mb-3">@problemSet.Description</MudText>
@@ -114,6 +121,9 @@
 </MudContainer>
 
 @code {
+    private bool NeedsMissingServer(ProblemSet problemSet) =>
+        problemSet.Verification == VerificationProfile.Relational && SqlEngine.UnavailableReason is not null;
+
     private const int MaxNamesShown = 5;
 
     private Settings? _settings;

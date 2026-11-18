@@ -1,4 +1,5 @@
 using LeetCoach.Core.Common;
+using LeetCoach.Core.Judging;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
 
@@ -29,13 +30,15 @@ public sealed record DifficultyCoverage(IReadOnlyDictionary<Difficulty, int> Pro
 /// The planner's operations: the Daily Plan and Pattern states (spec §5), Pattern editing and merging, and Settings.
 /// Like <see cref="WorkspaceService"/>, user-triggered changes return an <see cref="OperationResult{T}"/> instead of throwing.
 /// </summary>
+/// <param name="sqlEngine">Whether SQL Problems can be run; without it (as in tests) nothing is refused.</param>
 public sealed class PlannerService(
     IPatternStore patterns,
     IProblemStore problems,
     IAttemptStore attempts,
     ISettingsStore settings,
     WorkspaceService workspace,
-    IClock clock)
+    IClock clock,
+    ISqlEngine? sqlEngine = null)
 {
     public const int MaxNameLength = 60;
 
@@ -147,6 +150,12 @@ public sealed class PlannerService(
         if (stored is null)
         {
             return OperationResult<ProblemSet>.Failure("That problem set no longer exists.");
+        }
+
+        // SQL needs a server (spec §13.1). One already on stays on: its schedules carry on regardless, and the Runs say why they fail.
+        if (changed.IsActive && !stored.IsActive && stored.Verification == VerificationProfile.Relational && sqlEngine?.UnavailableReason is { } unavailable)
+        {
+            return OperationResult<ProblemSet>.Failure($"{stored.Name} can't be turned on: {unavailable}");
         }
 
         var copy = stored.Copy();

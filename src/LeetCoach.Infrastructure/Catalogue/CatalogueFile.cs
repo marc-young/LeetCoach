@@ -80,7 +80,11 @@ internal sealed class CatalogueProblem
     /// <summary>The positional records the signature uses (spec §12.4), as C# source.</summary>
     public MultilineText? ProvidedTypes { get; set; }
 
+    /// <summary>Left out for a SQL Problem, which has a <see cref="Schema"/> instead (spec §13.8).</summary>
     public ProblemSignature? Signature { get; set; }
+
+    /// <summary>For a SQL Problem: its <c>CREATE TABLE</c> statements (spec §13.4).</summary>
+    public MultilineText? Schema { get; set; }
 
     public ComparisonMode Comparison { get; set; }
 
@@ -97,6 +101,12 @@ internal sealed class CatalogueProblem
     /// <summary>For a Fluency Problem: a solution that ignores the Answer Rules and must break one (spec §12.3).</summary>
     public MultilineText? PlainSolution { get; set; }
 
+    /// <summary>For a SQL Problem: a second correct query, written another way (spec §13.2).</summary>
+    public MultilineText? AlternativeSolution { get; set; }
+
+    /// <summary>For a SQL Problem: realistic wrong queries that the hidden cases must catch (spec §13.2).</summary>
+    public List<CataloguePlausibleMistake> PlausibleMistakes { get; set; } = [];
+
     public int TimeLimitMs { get; set; } = 2000;
 
     public string? SimilarLeetCodeUrl { get; set; }
@@ -106,9 +116,20 @@ internal sealed class CatalogueProblem
     public List<CatalogueTestCase> TestCases { get; set; } = [];
 }
 
+internal sealed class CataloguePlausibleMistake
+{
+    public MultilineText Query { get; set; } = new("");
+
+    /// <summary>What is wrong with the query, e.g. "an inner join drops the customers with no orders".</summary>
+    public string Description { get; set; } = "";
+}
+
 internal sealed class CatalogueTestCase
 {
-    /// <summary>A JSON array with one value per parameter; omitted when <see cref="Generator"/> is set.</summary>
+    /// <summary>
+    /// A JSON array with one value per parameter, or for a SQL Problem an object with one array of rows per table; omitted
+    /// when <see cref="Generator"/> is set.
+    /// </summary>
     public JsonElement? Input { get; set; }
 
     public JsonElement Expected { get; set; }

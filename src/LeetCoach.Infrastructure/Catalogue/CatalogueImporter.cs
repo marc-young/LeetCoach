@@ -177,7 +177,14 @@ public sealed partial class CatalogueImporter(
     private (Problem? Problem, IReadOnlyList<string> Errors) ToProblem(
         CatalogueProblem entry, Dictionary<string, Pattern> patterns, Dictionary<int, ProblemSet> problemSets)
     {
-        if (entry.Signature is null)
+        // A SQL Problem has a schema in place of a signature (spec §13.8).
+        var schema = string.IsNullOrWhiteSpace(entry.Schema?.Value) ? null : entry.Schema.Value;
+        if (schema is not null && entry.Signature is not null)
+        {
+            return (null, ["A SQL problem has a schema, not a signature."]);
+        }
+
+        if (schema is null && entry.Signature is null)
         {
             return (null, ["The signature is missing."]);
         }
@@ -218,7 +225,12 @@ public sealed partial class CatalogueImporter(
             ExpectedMinutes = entry.ExpectedMinutes ?? problemSet.DefaultExpectedMinutes(entry.Difficulty),
             StatementMarkdown = entry.Statement?.Value ?? "",
             ProvidedTypes = string.IsNullOrWhiteSpace(entry.ProvidedTypes?.Value) ? null : entry.ProvidedTypes.Value,
-            Signature = entry.Signature,
+            Signature = entry.Signature ?? ProblemSignature.SqlQuery,
+            Schema = schema,
+            AlternativeSolution = string.IsNullOrWhiteSpace(entry.AlternativeSolution?.Value) ? null : entry.AlternativeSolution.Value,
+            PlausibleMistakes = (entry.PlausibleMistakes ?? [])
+                .Select(m => new PlausibleMistake(m?.Query?.Value ?? "", m?.Description?.Trim() ?? ""))
+                .ToList(),
             Comparison = entry.Comparison,
             CheckerCode = entry.CheckerCode?.Value,
             ReferenceSolution = entry.ReferenceSolution?.Value ?? "",
