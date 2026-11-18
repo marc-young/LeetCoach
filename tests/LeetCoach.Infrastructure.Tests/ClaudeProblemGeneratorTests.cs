@@ -20,6 +20,10 @@ public sealed class ClaudeProblemGeneratorTests
 
     private static readonly string[] LinqPatternSlugs = ["linq-filtering-projection"];
 
+    private static readonly string[] SqlPatternSlugs = ["sql-filtering-null-logic"];
+
+    private static readonly string[] HintsText = ["Look at the members nobody referred.", "NULL compares as unknown.", "Add IS NULL."];
+
     private static readonly Pattern Window = new() { Id = 2, Slug = "sliding-window", Name = "Sliding window", Description = "Grow and shrink a range." };
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -252,6 +256,88 @@ public sealed class ClaudeProblemGeneratorTests
     }
 
     [Fact]
+    public void The_relational_schema_is_strict_and_has_no_signature_generators_or_rules()
+    {
+        var schema = GenerationPrompt.Schema(VerificationProfile.Relational);
+
+        Assert.False(schema["additionalProperties"].GetBoolean());
+        var required = schema["required"].EnumerateArray().Select(e => e.GetString()!).ToHashSet();
+        var properties = schema["properties"].EnumerateObject().Select(p => p.Name).ToHashSet();
+        Assert.Equal(properties, required);
+        foreach (var field in new[] { "schema", "alternativeSolution", "plausibleMistakes", "similarLeetCodeUrl", "comparison" })
+        {
+            Assert.Contains(field, required);
+        }
+
+        foreach (var field in new[] { "signature", "largeTestCaseGenerators", "bruteForceSolution", "plainSolution", "answerRules", "providedTypes", "checkerCode" })
+        {
+            Assert.DoesNotContain(field, required);
+        }
+
+        Assert.Equal(["Unordered", "Exact"], schema["properties"].GetProperty("comparison").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["query", "description"], schema["properties"].GetProperty("plausibleMistakes").GetProperty("items").GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public async Task A_sql_request_sends_the_relational_prompt_and_schema_and_reads_the_relational_fields()
+    {
+        var handler = new FakeAnthropic { Body = Stream(RelationalDraftJsonText(), "end_turn") };
+        using var generator = Generator(handler);
+        var sql = new ProblemSet { Id = 3, Slug = "sql", Name = "SQL", Verification = VerificationProfile.Relational };
+        var nulls = new Pattern { Id = 30, Slug = "sql-filtering-null-logic", Name = "Filtering and NULL logic", ProblemSetId = 3 };
+
+        var reply = await generator.GenerateAsync(new GenerationRequest(nulls, Difficulty.Easy, null, [], [], [], sql), [], Token);
+
+        Assert.True(reply.Draft is not null, reply.Error);
+        var draft = reply.Draft;
+        Assert.Contains("CREATE TABLE Members", draft.Schema, StringComparison.Ordinal);
+        Assert.Equal(ComparisonMode.Unordered, draft.Comparison);
+        Assert.Contains("CASE WHEN", draft.AlternativeSolution, StringComparison.Ordinal);
+        Assert.Equal(2, draft.PlausibleMistakes.Count);
+        Assert.Equal("SELECT name FROM Members WHERE referred_by <> 2;", draft.PlausibleMistakes[0].Query);
+        Assert.StartsWith("Comparing with <>", draft.PlausibleMistakes[0].Description, StringComparison.Ordinal);
+        Assert.Null(draft.Signature);
+        Assert.StartsWith("{\"Members\":", draft.VisibleTestCases[0].Input, StringComparison.Ordinal);
+
+        using var body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        var root = body.RootElement;
+        Assert.Equal(GenerationPrompt.RelationalSystem, root.GetProperty("system")[0].GetProperty("text").GetString());
+        Assert.NotEqual(GenerationPrompt.FluencySystem, GenerationPrompt.RelationalSystem);
+        var properties = root.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetProperty("properties");
+        Assert.True(properties.TryGetProperty("plausibleMistakes", out _));
+        Assert.False(properties.TryGetProperty("signature", out _));
+        Assert.Contains("problem for the SQL pattern **Filtering and NULL logic**", root.GetProperty("messages")[0].GetProperty("content").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_relational_reply_that_ignores_the_schema_becomes_empty_values_instead_of_throwing()
+    {
+        const string reply = """
+            { "title": "T", "schema": null, "alternativeSolution": null,
+              "plausibleMistakes": [ null, { "query": "SELECT 1;" }, { "description": "d" }, "not an object" ] }
+            """;
+
+        var (draft, error) = DraftJson.Parse(reply);
+
+        Assert.Null(error);
+        Assert.Null(draft!.Schema);
+        Assert.Equal("", draft.AlternativeSolution);
+        Assert.Equal([new PlausibleMistake("", ""), new PlausibleMistake("SELECT 1;", ""), new PlausibleMistake("", "d")], draft.PlausibleMistakes.Take(3));
+        Assert.Equal(4, draft.PlausibleMistakes.Count);
+    }
+
+    [Fact]
+    public void A_reply_without_the_relational_fields_has_none()
+    {
+        var (draft, error) = DraftJson.Parse("""{ "title": "T" }""");
+
+        Assert.Null(error);
+        Assert.Null(draft!.Schema);
+        Assert.Empty(draft.PlausibleMistakes);
+        Assert.Equal("", draft.AlternativeSolution);
+    }
+
+    [Fact]
     public void A_reply_with_values_instead_of_json_text_or_in_a_code_fence_still_parses()
     {
         const string reply = """
@@ -335,6 +421,33 @@ public sealed class ClaudeProblemGeneratorTests
             patternSlugs = PatternSlugs,
         });
     }
+
+    /// <summary>A Relational reply whose test case inputs are JSON objects, written as values rather than text (spec §13.4).</summary>
+    private static string RelationalDraftJsonText() => JsonSerializer.Serialize(new
+    {
+        title = "Not Referred",
+        slug = "not-referred",
+        difficulty = "Easy",
+        expectedMinutes = 8,
+        statementMarkdown = "Return the `name` of every member not referred by member 2.",
+        schema = "CREATE TABLE Members (id int PRIMARY KEY, name nvarchar(40) NOT NULL, referred_by int NULL REFERENCES Members(id));",
+        comparison = "Unordered",
+        visibleTestCases = new[]
+        {
+            new { input = """{"Members":[{"id":1,"name":"Ana","referred_by":null},{"id":2,"name":"Ben","referred_by":1}]}""", expected = """[{"name":"Ana"}]""" },
+        },
+        hiddenTestCases = new[] { new { input = """{"Members":[]}""", expected = "[]" } },
+        hints = HintsText,
+        referenceSolution = "SELECT name FROM Members WHERE referred_by <> 2 OR referred_by IS NULL;",
+        alternativeSolution = "SELECT name FROM Members WHERE CASE WHEN referred_by = 2 THEN 1 ELSE 0 END = 0;",
+        plausibleMistakes = new[]
+        {
+            new { query = "SELECT name FROM Members WHERE referred_by <> 2;", description = "Comparing with <> drops members with no referrer." },
+            new { query = "SELECT name FROM Members WHERE id <> 2;", description = "Tests the member's own id." },
+        },
+        similarLeetCodeUrl = "https://leetcode.com/problems/find-customer-referee/",
+        patternSlugs = SqlPatternSlugs,
+    });
 
     private static string FluencyDraftJsonText()
     {

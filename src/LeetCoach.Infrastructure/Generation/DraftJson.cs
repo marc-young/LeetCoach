@@ -70,9 +70,20 @@ internal static class DraftJson
             ProvidedTypes = reply.ProvidedTypes,
             AnswerRules = (reply.AnswerRules ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r!).ToList(),
             PlainSolution = reply.PlainSolution ?? "",
+            Schema = reply.Schema,
+            AlternativeSolution = reply.AlternativeSolution ?? "",
+            // A null or malformed entry becomes empty strings, which the validator reports (spec §13.7).
+            PlausibleMistakes = (reply.PlausibleMistakes ?? []).Select(Mistake).ToList(),
             PatternSlugs = (reply.PatternSlugs ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToList(),
         }, null);
     }
+
+    /// <summary>An entry that isn't an object, or lacks a field, keeps what it has and leaves the rest empty, for the validator to report.</summary>
+    private static PlausibleMistake Mistake(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object ? new PlausibleMistake(Field(entry, "query"), Field(entry, "description")) : new PlausibleMistake("", "");
+
+    private static string Field(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     private static List<DraftTestCase> Cases(List<ReplyTestCase?>? cases) =>
         (cases ?? []).Select(c => new DraftTestCase(Text(c?.Input), Text(c?.Expected))).ToList();
@@ -140,6 +151,12 @@ internal static class DraftJson
         public List<string?>? AnswerRules { get; set; }
 
         public string? PlainSolution { get; set; }
+
+        public string? Schema { get; set; }
+
+        public string? AlternativeSolution { get; set; }
+
+        public List<JsonElement>? PlausibleMistakes { get; set; }
 
         public List<string?>? PatternSlugs { get; set; }
     }
