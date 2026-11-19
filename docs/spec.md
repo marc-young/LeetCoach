@@ -816,7 +816,7 @@ These came up while writing Patterns 5–12 and probing the judge with the T-SQL
 
 #### 13.15 Decisions made while building slice 3
 
-These came up while building SQL generation: the Relational prompt and draft schema, the repair rule and the Drafts view. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building SQL generation: the Relational prompt and draft schema, the repair rule and the Drafts view. They are reflected in the sections above. All were confirmed by the author.
 
 1. **An uncaught Plausible Mistake is pinned for the rest of the generation.** Once verification finds a mistake that passes every hidden case, every later draft must contain the same query (ignoring whitespace, letter case and semicolons). A draft that drops or rewrites it is sent back with that error before it is verified, and costs a repair like any other. The model may change anything else, including other cases, as long as a hidden case then catches the mistake.
 2. **A mistake that only fails on a name the schema doesn't have isn't caught** (`Msg 207`, `208`, `209`, `4104`). It can't run against these tables, so counting it would let a repair "catch" a pinned mistake by renaming the column it reads. This applies to the Catalogue too, and every seed Problem still passes.
