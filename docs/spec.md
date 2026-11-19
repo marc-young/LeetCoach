@@ -359,7 +359,7 @@ These came up while writing and weren't covered in the design interview. All wer
 
 ### Decisions made while building slice 2
 
-These came up while building the planner. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building the planner. They are reflected in the sections above. All were confirmed by the author.
 
 1. **A Failed review is due the next day** (§5.3). Pure FSRS gives a lapse of a well-learned Pattern an interval of several days. A one-day relearning step, the daily-granularity form of FSRS's relearning steps, keeps "a Failed Attempt makes the Pattern due tomorrow" true for every Pattern.
 2. **Days are local calendar days** (§5.3), so practising late one evening and early the next morning counts as a day apart. py-fsrs counts 24-hour periods instead.
@@ -371,7 +371,7 @@ These came up while building the planner. They are reflected in the sections abo
 
 ### Decisions made while building slice 3
 
-These came up while building generation. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building generation. They are reflected in the sections above. All were confirmed by the author.
 
 1. **Every draft has a Brute Force** (§8.2). Two independent solutions agreeing with the model's expected values is stronger evidence than one, and it is the only check that the large cases really separate the intended complexity from a naive one (§7.3). It is stored, exported with the Catalogue, and used by the Catalogue tests.
 2. **Verification ends by judging the finished Problem as a Submit** (§8.2), so a checker that rejects the Reference Solution's own answer, or a Time Limit too tight for it, is caught before review.
@@ -387,7 +387,7 @@ These came up while building generation. They are reflected in the sections abov
 
 ### Decisions made while building pausing
 
-These settle the questions that were left open when pausing was planned for v2 (§6.7). They are listed here for the author to confirm.
+These settle the questions that were left open when pausing was planned for v2 (§6.7). All were confirmed by the author.
 
 1. **Pauses are stored as intervals on the Attempt** (`Pauses`, a JSON column), not as a running total. They are part of the Attempt under ADR 0004, and intervals keep the record auditable: time spent, paused time and every pause can all be derived from them. An unreadable value reads as no pauses, so one bad row can't stop Attempts loading.
 2. **A pause doesn't stop the 24-hour abandonment clock.** Pausing and resuming count as activity, but a pause that lasts 24 hours abandons the Attempt as Failed, ending it when the pause began. That makes 24 hours the longest pause, and it guarantees the lock can't outlive a forgotten pause. Trying to resume after that closes the Attempt instead and says why.
@@ -398,7 +398,7 @@ These settle the questions that were left open when pausing was planned for v2 (
 
 ### Decisions made while building Practice Difficulties
 
-These came up while adding the choice of difficulties the plan offers (§5.6). They are listed here for the author to confirm.
+These came up while adding the choice of difficulties the plan offers (§5.6). All were confirmed by the author.
 
 1. **A set, not a minimum or a range.** Easy, Medium and Hard are chosen independently (e.g. Easy and Hard only). At least one must be chosen; saving none is refused.
 2. **The difficulty preferences still apply within the set.** With Medium and Hard chosen, a new Pattern is introduced with Medium; with Easy and Hard, a Review gets Easy. A Problem generated from the Daily Plan or a Pattern's page defaults to that same difficulty, so the plan can offer it, and the generate dialog warns when the chosen difficulty isn't practised.
@@ -410,7 +410,7 @@ These came up while adding the choice of difficulties the plan offers (§5.6). T
 
 ### Decisions made while fixing the judge's culture
 
-These came up when the judge was found to hide culture bugs (ADR 0009). They are listed here for the author to confirm.
+These came up when the judge was found to hide culture bugs (ADR 0009). All were confirmed by the author.
 
 1. **One fixed culture, not the user's own.** Verdicts must not depend on Windows settings, so every run uses `tr-TR`, chosen because it breaks upper-casing, default string sorting and decimal formatting at once.
 2. **Not several cultures per run.** Running every case under two or more cultures would catch more, but it would multiply run time, and the judge serialises runs so their timings mean something (§7.2).
@@ -421,7 +421,7 @@ These came up when the judge was found to hide culture bugs (ADR 0009). They are
 
 v1 is entirely about data structures and algorithms. v2 adds **Problem Sets**: separate collections of Patterns and Problems, each testing a different kind of knowledge. The first new one is **LINQ**, which tests fluency with C#'s query operators (`GroupBy`, `Join`, `SelectMany`, `Aggregate`, deferred execution) rather than algorithmic technique. Everything in v1 becomes the **Algorithms** Problem Set, and works exactly as before.
 
-The design below settles the questions that were left open here. Its decisions are listed in §12.12 for the author to confirm, and the change to verification is recorded in [ADR 0008](adr/0008-verification-depends-on-the-problem-set.md).
+The design below settles the questions that were left open here. Its decisions are listed in §12.12, and were confirmed by the author, and the change to verification is recorded in [ADR 0008](adr/0008-verification-depends-on-the-problem-set.md).
 
 #### 12.1 Model
 
@@ -569,7 +569,7 @@ Build in vertical slices, as in §10: each one adds LINQ practice that can be us
 4. **Generation**: the Fluency prompt and draft schema, and the Drafts view fields (§12.7). It comes last because the draft schema follows the types and sequence checks, so building it earlier would mean rewriting it in slices 2 and 3.
    **Done when** a LINQ Problem is generated, verified, accepted, offered in the LINQ section of the Daily Plan and exported.
 
-#### 12.12 Decisions to confirm
+#### 12.12 Decisions
 
 1. **Planning settings move to each Problem Set**, rather than one daily total shared between them. Separate counts need no rule for dividing slots, and one Problem Set can never crowd out another's Reviews.
 2. **LINQ starts inactive**, so upgrading leaves the plan as it was.
@@ -582,7 +582,7 @@ Build in vertical slices, as in §10: each one adds LINQ practice that can be us
 
 #### 12.13 Decisions made while building slice 1
 
-These came up while building Problem Sets, the Fluency profile and the first LINQ Patterns. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building Problem Sets, the Fluency profile and the first LINQ Patterns. They are reflected in the sections above. All were confirmed by the author.
 
 1. **Planning settings stay out of the Catalogue** (§12.8). Exporting them would write the user's choices into the seed file, and importing them would override a new user's. A new Problem Set starts inactive with 1 Problem and 1 new Pattern a day; Algorithms keeps the settings it had before Problem Sets existed, which the migration copies across.
 2. **Answer Rule ids are `LC0101` onwards** (§12.6), since `LC0001`–`LC0003` were already in use. Rules are checked only once the code compiles, so the first thing to fix is always a real compile error, and at most 10 markers are shown per rule.
@@ -595,7 +595,7 @@ These came up while building Problem Sets, the Fluency profile and the first LIN
 
 #### 12.14 Decisions made while building slice 2
 
-These came up while building `decimal`, `Dictionary<K, V>`, Provided Types, `IEnumerable<T>`, the three syntax rules and Patterns 7–9. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building `decimal`, `Dictionary<K, V>`, Provided Types, `IEnumerable<T>`, the three syntax rules and Patterns 7–9. They are reflected in the sections above. All were confirmed by the author.
 
 1. **Signature types compose.** A type is a scalar (`decimal` included), a nullable scalar or Provided Type (`int?`, `Employee?`), a Provided Type, or an array, `IList<T>`, `IEnumerable<T>` or `Dictionary<K, V>` of a type, nesting at most two levels as v1 did (`int[][]` yes, `int[][][]` no). `ListNode` and `TreeNode` still only stand alone. This is a little wider than §12.4's table (e.g. `IEnumerable<int?>` or `Dictionary<string, Employee[]>`), at no extra cost, since the converter is recursive anyway.
 2. **Provided Types are checked by Core's own strict parser**, not Roslyn, which Core doesn't reference. It accepts only `public [sealed] record Name(Type Member, …);` and `//` comments, so a mistake is explained when the Problem is imported, not as "the test data failed to compile" when it is run. `public` is required because C# refuses a public method whose parameter type is less accessible (CS0051), and the user would see that as an error in their own code.
@@ -606,7 +606,7 @@ These came up while building `decimal`, `Dictionary<K, V>`, Provided Types, `IEn
 
 #### 12.15 Decisions made while building slice 3
 
-These came up while building sequence objects, the Sequence Misuse verdict and Pattern 10. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building sequence objects, the Sequence Misuse verdict and Pattern 10. They are reflected in the sections above. All were confirmed by the author.
 
 1. **A plain array is still passed as a list**, and only a sequence object is instrumented, so slice 2's Problems behave and time exactly as before. The instrumented sequence implements nothing but `IEnumerable<T>`, so LINQ can't take a shortcut through `ICollection<T>`: `Count()`, `Last()` and `ElementAt` really enumerate it.
 2. **A broken limit stops the solution at once.** The sequence throws an `InvalidOperationException` at the call that broke it, so an eager read of a `cycle` fails in milliseconds rather than at the Time Limit. The first violation is remembered, and it is the verdict whatever it led to: an exception, an answer from a solution that caught it (right or wrong), a timeout, or a crash on a thread the solution started (PLINQ included).
@@ -621,7 +621,7 @@ These came up while building sequence objects, the Sequence Misuse verdict and P
 
 #### 12.16 Decisions made while building slice 4
 
-These came up while building LINQ generation: the Fluency prompt and draft schema, and the Drafts view fields. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building LINQ generation: the Fluency prompt and draft schema, and the Drafts view fields. They are reflected in the sections above. All were confirmed by the author.
 
 1. **The request carries the Problem Set**, not only the Pattern, and everything downstream follows its Verification Profile: the system prompt and draft schema, the validator's requirements, the verifier's checks and the progress messages. A request without one is for Algorithms, so nothing about Algorithms generation changed. A Pattern whose Problem Set isn't stored is generated for as the first Problem Set, as the plan treats it (§12.13, item 4).
 2. **Each profile has its own system prompt**, rather than one prompt with a LINQ section. The LINQ prompt drops large cases, Brute Forces and LeetCode links, and explains the extra types, Provided Types, sequence objects and Answer Rules. Each is cached on its own.
@@ -767,7 +767,7 @@ In vertical slices, as in §12.11:
 3. **Generation** (§13.7). It comes last because the draft schema follows the format.
    **Done when** a SQL Problem is generated, verified (including a repair that adds a case to catch a mistake), accepted, offered in the SQL section of the Daily Plan and exported.
 
-#### 13.12 Decisions to confirm
+#### 13.12 Decisions
 
 1. **Interview SQL, written in T-SQL**, named SQL. The dialect for its own sake is out of scope.
 2. **SQL Server LocalDB** runs the queries. Without it, the SQL Problem Set can't be turned on, and its tests are skipped.
@@ -785,7 +785,7 @@ In vertical slices, as in §12.11:
 
 #### 13.13 Decisions made while building slice 1
 
-These came up while building the SQL judge, the Relational profile and the first four SQL Patterns. They are reflected in the sections above, and are listed here for the author to confirm.
+These came up while building the SQL judge, the Relational profile and the first four SQL Patterns. They are reflected in the sections above. All were confirmed by the author.
 
 1. **"Ordered" is the Problem's existing `Comparison`**, `Unordered` (a multiset) or `Exact` (in order), rather than a new field. The Catalogue writes `comparison` as it does for every Problem.
 2. **A SQL Problem stores a fixed placeholder signature** (`ProblemSignature.SqlQuery`), so `Signature` stays required for the C# Problem Sets. The Catalogue writes `schema` in its place, and an entry with both is refused.
@@ -804,7 +804,7 @@ These came up while building the SQL judge, the Relational profile and the first
 
 #### 13.14 Decisions made while building slice 2
 
-These came up while writing Patterns 5–12 and probing the judge with the T-SQL they need (about 125 queries). They are listed here for the author to confirm.
+These came up while writing Patterns 5–12 and probing the judge with the T-SQL they need (about 125 queries). All were confirmed by the author.
 
 1. **The judge pins its session settings**: `us_english`, `DATEFIRST 7`, `DATEFORMAT mdy` and the ANSI options, rather than inheriting the login's, which follow how SQL Server was installed. `DATENAME`, `DATEPART(weekday)` and ambiguous date strings then mean the same on every machine, and an answer can't change them, since `SET` isn't a query.
 2. **A runtime error is marked where the mistake is, or not at all.** SQL Server reports the line a statement starts on, which for a one-statement answer is always line 1. An unknown or ambiguous name (`Msg 207`, `208`, `209`, `4104`, …) is marked on the line where that name appears. Any other error keeps a line only when the query is a single line.
