@@ -77,6 +77,15 @@ intake → spec → build → gate → review → approve, one PR per issue. Sta
 `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
 open http://localhost:8000/dashboard.html.
 
+`factory/bin/statusline` saves the 5-hour and weekly limit usage to
+`factory/limits.json` for the dashboard when it is set as Claude Code's status
+line (`python <absolute path>/factory/bin/statusline` in
+`.claude/settings.local.json` or `~/.claude/settings.json`). When a limit hits
+100% while a job is running, it arms `factory/bin/resume`, which runs
+`claude -p "/factory run"` once after the reset. `factory/resume.off` turns that
+off; `factory/resume.log` is its log. The unattended run uses only the allowlist
+in `.claude/settings.json`, which applies to every session in this repo.
+
 Each job works in its own git worktree, a full checkout of the repo at
 `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
 read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.

@@ -18,6 +18,7 @@
     "security": { "security": "opus" }
   },
   "protected_paths": [
+    ".claude/settings.json",
     "factory/checks.sh",
     "factory/config.json"
   ],
