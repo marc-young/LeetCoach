@@ -177,6 +177,7 @@ The editor starts with a stub: the class, the method signature and a `// your co
 - Monaco in C# mode with syntax highlighting. No IntelliSense.
 - The code is auto-saved to `Attempt.CurrentCode`, debounced to about 2 seconds, and each save updates `LastActivityAt`.
 - Compile errors appear as inline Monaco markers after a Run or Submit, and also as a list.
+- On wide screens, dividers resize the statement | code split and the editor | results split, by dragging or with the arrow keys. Double-clicking a divider resets its split. The sizes are remembered in the browser and apply to every Problem. Narrow screens stay stacked.
 
 ### 6.3 Comparing answers
 
