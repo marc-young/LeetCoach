@@ -116,6 +116,10 @@ else
             </MudPaper>
         </section>
 
+        @* Spec §6.2: leetcoach.js drags and saves the dividers and keeps their aria-value* attributes current, so they're not rendered here. *@
+        <div class="pane-divider vertical" data-divider="statement" role="separator" tabindex="0"
+             aria-orientation="vertical" aria-label="Resize the statement and code panes"></div>
+
         <section class="code-pane">
             <MudPaper Class="pane code-paper" Elevation="1">
                 <div class="toolbar">
@@ -236,6 +240,9 @@ else
                     }
                 </div>
 
+                <div class="pane-divider horizontal" data-divider="editor" role="separator" tabindex="0"
+                     aria-orientation="horizontal" aria-label="Resize the editor and results panes"></div>
+
                 <div class="bottom-panel">
                     <MudTabs @bind-ActivePanelIndex="_tab" KeepPanelsAlive="true" Elevation="0" Rounded="false" TabPanelsClass="pa-3 bottom-panel-body" Class="bottom-tabs">
                         <MudTabPanel Text="Results">
@@ -281,6 +288,7 @@ else
     }
 
     private MonacoState _monaco;
+    private string? _dividersSlug;
     private ErrorBoundary? _editorBoundary;
     private StandaloneCodeEditor? _editor;
     private CustomInputs? _customInputs;
@@ -374,6 +382,24 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // @key recreates the workspace for each Problem, so its new dividers need their aria values. A failure only loses those.
+        if (!_loading && _problem is { Status: ProblemStatus.Accepted } && _dividersSlug != _problem.Slug)
+        {
+            _dividersSlug = _problem.Slug;
+            try
+            {
+                await JS.InvokeVoidAsync("leetcoach.updateDividers", _lifetime.Token);
+            }
+            catch (JSDisconnectedException)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is JSException or TaskCanceledException)
+            {
+                Logger.LogWarning(ex, "Couldn't set up the pane dividers");
+            }
+        }
+
         if (_monaco != MonacoState.Loading || _problem is null)
         {
             return;
