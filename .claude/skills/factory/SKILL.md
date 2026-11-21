@@ -168,10 +168,31 @@ then moves the job to `merged`; stop any agents still running for it.
    start it at **intake**.
 3. Each time a job finishes, run `factory/bin/job queue` again and start its
    `resume` lines you aren't already running and its `new` lines.
-4. When nothing is queued or running, print `factory/bin/job summary <ids>`
-   for the jobs this run touched, then list what waits on a human: PRs to
-   review (merge one to approve it, or give feedback with `/factory`) and
-   questions waiting on authors.
+4. When nothing is queued or running, cancel the scheduled resume (below),
+   print `factory/bin/job summary <ids>` for the jobs this run touched, then
+   list what waits on a human: PRs to review (merge one to approve it, or give
+   feedback with `/factory`) and questions waiting on authors.
+
+**Resuming after a usage limit.** When the subscription's usage limit is
+reached, this session and every agent stop until it resets. So that the run
+carries on by itself, keep one resume scheduled while work is queued or
+running:
+
+- When `/factory run` starts, and each time you advance a job, run
+  `factory/bin/resume-at`. It prints `<cron>\t<local time>\t<reason>`: a few
+  minutes after the next reset that matters (the 7-day one when that window is
+  nearly used up, otherwise the 5-hour one), from the snapshot the status line
+  saves. Keep exactly one `CronCreate` job with prompt `/factory run`,
+  `recurring: false`, at that cron. If `CronList` already shows it at that
+  time, leave it; otherwise `CronDelete` the old one and create the new one.
+- When it fires while jobs are running normally, it is an ordinary
+  `/factory run`: start only what you aren't already running, then schedule
+  the next resume.
+- An agent that ended with a usage-limit error instead of its one-line reply
+  is not running and has not failed: don't `advance`; run its job's current
+  step again, as under **Resuming**.
+- The scheduled resume lives only as long as this session. If the session
+  closes, nothing resumes until someone runs `/factory run`.
 
 **Resuming.** State lives in files, so a new session picks up where a dead one
 stopped. For a `resume` job, run its stage's step again: `intake` and `spec`
