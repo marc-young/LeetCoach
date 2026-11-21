@@ -300,6 +300,7 @@ code, pre {
 }
 
 .bottom-panel {
+    order: 2;
     flex: calc(100 - var(--lc-editor-height, 55)) 1 0px;
     min-height: 180px;
     display: flex;
@@ -332,6 +333,8 @@ code, pre {
 }
 
 .pane-divider.horizontal {
+    /* It comes before the editor in the markup, for the Tab order, and order draws it between the editor and results. */
+    order: 1;
     flex: none;
     height: 8px;
     cursor: row-resize;
@@ -344,7 +347,7 @@ code, pre {
     left: 50%;
     transform: translate(-50%, -50%);
     border-radius: 2px;
-    background: var(--mud-palette-text-disabled);
+    background: var(--mud-palette-lines-inputs);
 }
 
 .pane-divider.vertical::before {

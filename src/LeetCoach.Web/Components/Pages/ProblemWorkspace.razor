@@ -209,6 +209,11 @@ else
                     </MudAlert>
                 }
 
+                @* Before the editor in the markup but drawn below it (CSS order): Monaco keeps Tab for indenting, so a divider
+                   after it could never be reached with Tab. *@
+                <div class="pane-divider horizontal" data-divider="editor" role="separator" tabindex="0"
+                     aria-orientation="horizontal" aria-label="Resize the editor and results panes"></div>
+
                 <div class="editor-host">
                     @switch (_monaco)
                     {
@@ -239,9 +244,6 @@ else
                             break;
                     }
                 </div>
-
-                <div class="pane-divider horizontal" data-divider="editor" role="separator" tabindex="0"
-                     aria-orientation="horizontal" aria-label="Resize the editor and results panes"></div>
 
                 <div class="bottom-panel">
                     <MudTabs @bind-ActivePanelIndex="_tab" KeepPanelsAlive="true" Elevation="0" Rounded="false" TabPanelsClass="pa-3 bottom-panel-body" Class="bottom-tabs">
@@ -331,6 +333,8 @@ else
         _loadedSlug = Slug;
         _loadedTarget = TargetPatternId;
         _loading = true;
+        // The progress bar replaces the workspace, so even the same Problem comes back with new, unset dividers.
+        _dividersSlug = null;
         _loadError = null;
         _result = null;
         _attempt = null;
