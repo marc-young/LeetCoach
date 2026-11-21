@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Claude Code status line: show the 5-hour and weekly limit usage, and save it for the dashboard.
+
+Usage: statusline < session.json
+
+Set it as the status line command in Claude Code's settings:
+  "statusLine": {"type": "command", "command": "python3 /path/to/project/factory/bin/statusline"}
+
+Claude Code pipes the session JSON on stdin. The script reads
+rate_limits.five_hour and rate_limits.seven_day, writes them to
+factory/limits.json when at least one is present, and prints one line such as
+`5h 42% · wk 18%`. It always exits 0 and never prints a traceback.
+
+When a window is at 100% while a job is in a running stage, it also starts
+factory/bin/resume as a detached one-off timer for that window's reset plus 5
+minutes, recorded in factory/resume.json. Creating factory/resume.off turns
+this off.
+"""
+
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+FACTORY = Path(__file__).resolve().parents[1]
+LIMITS = FACTORY / "limits.json"
+CLAIM = FACTORY / "resume.json"
+WINDOWS = ("five_hour", "seven_day")
+RUNNING = {"intake", "spec", "build", "gate", "review", "approve", "merging"}
+MARGIN = 5 * 60
+STALE = 24 * 60 * 60
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def window(limits, name):
+    """{"used_percentage", "resets_at"} for a valid window, else None."""
+    w = limits.get(name) if isinstance(limits, dict) else None
+    if not isinstance(w, dict) or not number(w.get("used_percentage")) or not number(w.get("resets_at")):
+        return None
+    try:
+        return {"used_percentage": float(w["used_percentage"]), "resets_at": iso(w["resets_at"])}
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def save(windows):
+    snapshot = dict(windows, updated_at=iso(datetime.now(timezone.utc).timestamp()))
+    fd, tmp = tempfile.mkstemp(dir=LIMITS.parent, prefix=".limits-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(snapshot, indent=2) + "\n")
+        os.replace(tmp, LIMITS)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def pct(w):
+    return f"{math.floor(w['used_percentage'] + 0.5)}%" if w else "--"
+
+
+def fire_time(limits, now):
+    """Epoch seconds to restart at, or None when no valid window is at 100%."""
+    resets = [w["resets_at"] for w in (limits.get(name) if isinstance(limits, dict) else None for name in WINDOWS)
+              if isinstance(w, dict) and number(w.get("used_percentage")) and number(w.get("resets_at"))
+              and w["used_percentage"] >= 100]
+    return max(max(resets) + MARGIN, now) if resets else None
+
+
+def job_running():
+    for path in (FACTORY / "jobs").glob("*/job.json"):
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("stage") in RUNNING:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def claim_is_stale(now):
+    try:
+        fires_at = json.loads(CLAIM.read_text(encoding="utf-8"))["fires_at"]
+        return datetime.strptime(fires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() < now - STALE
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return True
+
+
+def write_claim(fires, pid):
+    fd, tmp = tempfile.mkstemp(dir=FACTORY, prefix=".resume-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"fires_at": iso(fires), "pid": pid}) + "\n")
+        os.replace(tmp, CLAIM)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def arm(limits):
+    """Start one detached factory/bin/resume timer when a limit is hit and jobs are unfinished."""
+    now = time.time()
+    fires = fire_time(limits, now)
+    if fires is None or (FACTORY / "resume.off").exists() or not job_running():
+        return
+    if claim_is_stale(now):
+        CLAIM.unlink()
+    # The exclusive create is the claim: concurrent status lines can't both arm.
+    fd = os.open(CLAIM, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"fires_at": iso(fires), "pid": 0}) + "\n")
+    try:
+        cmd = [sys.executable, str(FACTORY / "bin" / "resume"), str(int(fires))]
+        std = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.name == "nt":
+            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+            try:
+                # Leave Claude Code's job object, if it allows it, so the timer outlives the window.
+                proc = subprocess.Popen(cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **std)
+            except OSError:
+                proc = subprocess.Popen(cmd, creationflags=flags, **std)
+        else:
+            proc = subprocess.Popen(cmd, start_new_session=True, **std)
+        write_claim(fires, proc.pid)
+    except BaseException:
+        CLAIM.unlink()
+        raise
+
+
+def main():
+    windows = dict.fromkeys(WINDOWS)
+    limits = None
+    try:
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        limits = data.get("rate_limits") if isinstance(data, dict) else None
+        windows = {name: window(limits, name) for name in WINDOWS}
+        if any(windows.values()):
+            save(windows)
+    except Exception:
+        pass
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(f"5h {pct(windows['five_hour'])} · wk {pct(windows['seven_day'])}", flush=True)
+    except Exception:
+        pass
+    try:
+        arm(limits)
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

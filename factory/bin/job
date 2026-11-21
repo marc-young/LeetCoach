@@ -361,6 +361,15 @@ def require(cond, msg):
         raise Refused(msg)
 
 
+def require_build_status(job, word):
+    """build.md's first line must be `STATUS: <word> (round N)` for the job's current round."""
+    status, want = first_line(job_dir(job["id"]) / "build.md"), f"STATUS: {word} (round {job['round']})"
+    m = re.fullmatch(rf"STATUS: {word}(?: \(round (\d+)\))?", status or "")
+    require(m, f"build.md starts with {status!r}, not {want}")
+    require(m[1], f"build.md's first line {status!r} names no round; the job is in round {job['round']}")
+    require(int(m[1]) == job["round"], f"build.md is from round {m[1]} ({status}), but the job is in round {job['round']}")
+
+
 def escalate(job, why):
     """Write decision.md for an escalation the approver didn't make."""
     (job_dir(job["id"]) / "decision.md").write_text(f"ESCALATE\n\n## Why\n{why}\n")
@@ -443,8 +452,7 @@ def advance(job, stage):
         next_round(job)
 
     elif old == "build" and stage == "gate":
-        status = first_line(d / "build.md")
-        require(status == "STATUS: READY", f"build.md starts with {status!r}, not STATUS: READY")
+        require_build_status(job, "READY")
         require(not git(job, "status", "--porcelain").stdout.strip(), "the worktree has uncommitted changes")
         require(int(git(job, "rev-list", "--count", f"origin/{BASE}..HEAD").stdout) > 0,
                 f"{job['branch']} has no commits on top of origin/{BASE}")
@@ -459,8 +467,7 @@ def advance(job, stage):
             job["pr"], job["pr_url"] = prs[0]["number"], prs[0]["url"]
 
     elif old == "build":  # → needs-human
-        status = first_line(d / "build.md")
-        require(status == "STATUS: BLOCKED", f"build.md starts with {status!r}, not STATUS: BLOCKED")
+        require_build_status(job, "BLOCKED")
         escalate(job, "The builder is blocked:\n\n" + (section(d / "build.md", "Blocked") or "(no Blocked section)"))
 
     elif old == "gate":

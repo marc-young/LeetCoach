@@ -101,7 +101,7 @@ Rewrite it at the end of every round. Keep the Log from earlier rounds and add
 an entry for this one.
 
 ```markdown
-STATUS: READY
+STATUS: READY (round <N>)
 
 # Build: <spec title>
 
@@ -127,7 +127,10 @@ review finding and what you did about it, or why you didn't change anything.
 `## Summary` is 3 to 5 short bullets a human can skim on the dashboard. The
 detail goes in the sections below it.
 
-Write `STATUS: BLOCKED` on the first line instead when you can't meet the spec:
+`<N>` in the first line is the round from your prompt. Rewrite the line every
+round: `advance` refuses a build.md whose first line names an earlier round.
+
+Write `STATUS: BLOCKED (round <N>)` on the first line instead when you can't meet the spec:
 it contradicts itself, it needs a decision only a human can make, or something
 in the environment fails. Explain exactly what blocks you under a `## Blocked`
 heading. Don't paper over a failure to reach READY.

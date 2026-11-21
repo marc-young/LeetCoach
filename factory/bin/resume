@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""One-off timer: restart the factory once after a usage limit resets.
+
+Usage:
+  resume <epoch>    wait until <epoch> (Unix seconds), then run `claude -p "/factory run"` once
+  resume --help     print this help
+
+factory/bin/statusline starts this, detached, when a limit is at 100% while a
+job is in a running stage, and records it in factory/resume.json. At the fire
+time it checks again: if factory/resume.off exists or no job is still running,
+it logs why and stops. Otherwise it runs claude in the main checkout with the
+project's .claude/settings.json allowlist and no permission flags. Everything
+goes to factory/resume.log. It never re-arms itself, and it removes
+factory/resume.json when it exits if the file still names its pid.
+"""
+
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+FACTORY = Path(__file__).resolve().parents[1]
+REPO = FACTORY.parent
+CLAIM = FACTORY / "resume.json"
+LOG = FACTORY / "resume.log"
+RUNNING = {"intake", "spec", "build", "gate", "review", "approve", "merging"}
+
+
+def usage(out):
+    print(__doc__.split("\n\n")[1], file=out)
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(msg):
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"{iso(time.time())}\n{msg}\n")
+
+
+def claim_pid():
+    try:
+        return json.loads(CLAIM.read_text(encoding="utf-8")).get("pid")
+    except Exception:
+        return None
+
+
+def job_running():
+    for path in (FACTORY / "jobs").glob("*/job.json"):
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("stage") in RUNNING:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def fire(epoch):
+    # The status line writes our pid into the claim just after starting us.
+    deadline = time.time() + 5
+    while claim_pid() == 0 and time.time() < deadline:
+        time.sleep(0.1)
+    log(f"timer started, fires at {iso(epoch)}")
+    # Short sleeps, so a machine that wakes from sleep fires soon after the time has passed.
+    while (left := epoch - time.time()) > 0:
+        time.sleep(min(left, 60))
+    if (FACTORY / "resume.off").exists():
+        log("skipped: factory/resume.off exists")
+        return
+    if not job_running():
+        log("skipped: no job in a running stage")
+        return
+    claude = shutil.which("claude")
+    if not claude:
+        log("skipped: claude not found on PATH")
+        return
+    log(f'starting `claude -p "/factory run"` in {REPO}')
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    with open(LOG, "ab") as out:
+        code = subprocess.run([claude, "-p", "/factory run"], cwd=REPO, env=env,
+                              stdin=subprocess.DEVNULL, stdout=out, stderr=out).returncode
+    log(f"run ended, exit code {code}")
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--help"]:
+        usage(sys.stdout)
+        return 0
+    try:
+        epoch = float(args[0]) if len(args) == 1 else math.nan
+        iso(epoch)
+    except (ValueError, OverflowError, OSError):
+        epoch = math.nan
+    if not math.isfinite(epoch):
+        usage(sys.stderr)
+        return 2
+    try:
+        fire(epoch)
+    finally:
+        if claim_pid() == os.getpid():
+            CLAIM.unlink(missing_ok=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
