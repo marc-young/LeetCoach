@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using LeetCoach.Core.Judging;
+using LeetCoach.Infrastructure.Judging.Sql;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient.Diagnostics;
 
 namespace LeetCoach.Infrastructure.Tests;
 
@@ -334,17 +337,50 @@ public sealed class SqlJudgeTests
         var judge = SqlJudge.Create();
         await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token);
 
-        // Leftovers from an earlier crashed run, or another process's Run in flight, aren't this test's to answer for.
-        var before = await SqlJudge.JudgeDatabasesAsync();
-        await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        cancel.CancelAfter(300);
-        var cancelled = await judge.RunAsync(
+        var run = judge.RunAsync(
             SqlJudge.Request(Shop, "WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) AS n FROM n OPTION (MAXRECURSION 0)", [SqlJudge.Case(Data, Totals)], timeLimitMs: 30_000),
             cancel.Token);
+        var name = await RunningQueryDatabaseAsync(run);
+        cancel.Cancel();
+        var cancelled = await run;
 
         Assert.Equal(RunStatus.InternalError, cancelled.Status);
-        Assert.Empty((await SqlJudge.JudgeDatabasesAsync()).Except(before));
+        Assert.False(await DatabaseExistsAsync(name), $"{name} outlived its cancelled run.");
+    }
+
+    [Theory]
+    [InlineData("CREATE DATABASE")]
+    [InlineData("CREATE TABLE")]
+    public async Task No_scratch_database_outlives_a_run_cancelled_during_setup(string step)
+    {
+        SqlJudge.SkipUnlessAvailable();
+        var judge = SqlJudge.Create();
+        await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token);
+
+        // The cancel is made from SqlClient's own "command starting" event, so it lands inside that setup step every time,
+        // not only when a timer happens to fall there. By CREATE TABLE the database exists and must be dropped.
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        string? name = null;
+        using var commands = SqlCommandsOfThisProcess.Watch(command =>
+        {
+            if (command.CommandText.StartsWith("CREATE DATABASE ", StringComparison.Ordinal))
+            {
+                var at = command.CommandText.IndexOf(SqlServerHost.DatabasePrefix, StringComparison.Ordinal);
+                name = command.CommandText[at..(at + SqlServerHost.DatabasePrefix.Length + 32)];
+            }
+
+            if (command.CommandText.StartsWith(step, StringComparison.Ordinal))
+            {
+                cancel.Cancel();
+            }
+        });
+        var cancelled = await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), cancel.Token);
+
+        Assert.True(cancel.IsCancellationRequested, $"The run never reached {step}.");
+        Assert.NotNull(name);
+        Assert.Equal(RunStatus.InternalError, cancelled.Status);
+        Assert.False(await DatabaseExistsAsync(name), $"{name} outlived its cancelled run.");
     }
 
     [Fact]
@@ -364,7 +400,107 @@ public sealed class SqlJudgeTests
         Assert.True(after.AllPassed, Describe(after));
     }
 
+    /// <summary>
+    /// The scratch database this process's query is running in, once the Run's query has reached the server. Other test
+    /// runs may share the LocalDB instance and create judge databases of their own at the same time, so a cancelled Run
+    /// is followed by its own database, not by comparing the instance's databases before and after.
+    /// </summary>
+    private static async Task<string> RunningQueryDatabaseAsync(Task<RunResult> run)
+    {
+        var master = await SqlJudge.Host.GetMasterConnectionStringAsync(Token);
+        await using var connection = new SqlConnection(master);
+        await connection.OpenAsync(Token);
+        await using var query = connection.CreateCommand();
+        query.CommandText = """
+            SELECT TOP (1) DB_NAME(r.database_id)
+            FROM sys.dm_exec_requests r
+            JOIN sys.dm_exec_sessions s ON s.session_id = r.session_id
+            WHERE s.host_process_id = @process AND r.command = 'SELECT' AND DB_NAME(r.database_id) LIKE 'LeetCoach[_]Judge[_]%'
+            """;
+        query.Parameters.AddWithValue("@process", Environment.ProcessId);
+        var waited = Stopwatch.StartNew();
+        while (!run.IsCompleted && waited.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            if (await query.ExecuteScalarAsync(Token) is string name)
+            {
+                return name;
+            }
+
+            await Task.Delay(10, Token);
+        }
+
+        Assert.Fail($"The run's query never started: {Describe(await run)}");
+        return "";
+    }
+
+    private static async Task<bool> DatabaseExistsAsync(string name)
+    {
+        var master = await SqlJudge.Host.GetMasterConnectionStringAsync(Token);
+        await using var connection = new SqlConnection(master);
+        await connection.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DB_ID(@name)";
+        command.Parameters.AddWithValue("@name", name);
+        return await command.ExecuteScalarAsync(Token) is not DBNull;
+    }
+
     private static string Describe(RunResult result) =>
         $"{result.Status} {result.InternalError} {string.Join("; ", result.Diagnostics.Select(d => d.Message))} "
         + string.Join("; ", result.Cases.Select(c => $"{c.Label} {c.Verdict} {c.Message} {c.Error?.Type} {c.Error?.Message} expected={c.ExpectedDisplay} actual={c.ActualDisplay}"));
+
+    /// <summary>
+    /// Every SqlClient command this process starts, seen through SqlClient's diagnostic events on the thread that starts it,
+    /// before it is sent. Tests in this assembly run one at a time, so the commands are the test's own Run's.
+    /// </summary>
+    private sealed class SqlCommandsOfThisProcess(Action<SqlCommand> onStarting) : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly List<IDisposable> _subscriptions = [];
+
+        public static SqlCommandsOfThisProcess Watch(Action<SqlCommand> onStarting)
+        {
+            var watcher = new SqlCommandsOfThisProcess(onStarting);
+            var all = DiagnosticListener.AllListeners.Subscribe(watcher);
+            lock (watcher._subscriptions)
+            {
+                watcher._subscriptions.Add(all);
+            }
+
+            return watcher;
+        }
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "SqlClientDiagnosticListener")
+            {
+                lock (_subscriptions)
+                {
+                    _subscriptions.Add(value.Subscribe(this));
+                }
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Value is SqlClientCommandBefore starting)
+            {
+                onStarting(starting.Command);
+            }
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose()
+        {
+            lock (_subscriptions)
+            {
+                _subscriptions.ForEach(s => s.Dispose());
+            }
+        }
+    }
 }
