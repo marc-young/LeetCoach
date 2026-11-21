@@ -9,6 +9,11 @@ public sealed class ProblemVerifierTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// The Catalogue's one check of each Algorithms Problem's Brute Force (spec §8.2): verification fails unless it passes
+    /// every small case, never disagrees, and exceeds the Time Limit on a large case, and a Problem without one has no
+    /// timeouts. <see cref="CatalogueTests"/> leaves this to here rather than run every Brute Force a second time.
+    /// </summary>
     [Fact]
     public async Task Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs()
     {

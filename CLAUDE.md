@@ -24,6 +24,13 @@ dotnet tool restore                            # dotnet-ef, pinned in dotnet-too
 dotnet ef migrations add <Name> --project src/LeetCoach.Infrastructure
 ```
 
+- A fresh checkout (or worktree) needs no setup beyond the SDK: `dotnet build` restores packages. No env files.
+- To run the app on a given port with its own database, never the user's real one in `%LOCALAPPDATA%` (startup applies the branch's migrations to whatever database it opens):
+  ```sh
+  ConnectionStrings__LeetCoach="Data Source=$PWD/dev.db" dotnet run --project src/LeetCoach.Web --launch-profile http --urls http://localhost:<port>
+  ```
+  `*.db` is gitignored. A run started from a worktree still reads the user's secrets, so don't trigger generation: it calls the real Claude API.
+- Validation is `dotnet build` then `dotnet test --no-build`. `factory/checks.sh` runs exactly that when a branch touches anything the Catalogue-wide tests depend on (the Catalogue, the judge, the harness, the verifier, persistence, build settings); otherwise it skips those six tests and finishes in about 3 minutes instead of about 25. `FACTORY_CHECKS=full` forces the full suite.
 - Migrations live in `src/LeetCoach.Infrastructure/Persistence/Migrations` and are applied automatically at startup (`LeetCoachStartup.InitializeAsync`). `DesignTimeDbContextFactory` lets `dotnet ef` build the model without the web app. `MigrationTests` guards that the model and migrations agree.
 - Windows Smart App Control blocks freshly built unsigned DLLs, so the app and tests fail to start with it on (ADR 0007).
 - Generation needs `Anthropic:ApiKey` in user secrets for `src/LeetCoach.Web` (or `ANTHROPIC_API_KEY`). Without it, generation is switched off and everything else works. Tests never call the real API.
@@ -48,7 +55,7 @@ Cross-cutting ideas that need several files to see:
 - **Generation pipeline** (`Core/Generation`, spec §8.2): `IProblemGenerator` (Claude in Infrastructure) drafts → `DraftValidator` → `ProblemVerifier` runs the Reference Solution on every Test Case, computes large-case outputs and the Time Limit, and checks the Brute Force fails only on a large case → failures go back to Claude for repair (at most twice) → stored as a Draft Problem until accepted in the Drafts UI. Background jobs run in `GenerationJobs`. The Pattern's Problem Set travels in `GenerationRequest`, and its Verification Profile picks the system prompt and draft schema (`GenerationPrompt`), the validator's requirements and the verifier's checks (spec §12.7). Editing a draft re-verifies by the same profile, found from its Patterns (`DraftReviewService.ProblemSetOfAsync`).
 - **Problem Sets** (spec §12): Algorithms (everything in v1) and LINQ. Each Pattern belongs to one; each set has its own Daily Plan section, planning settings (`ProblemSet`, not `Settings`), teaching order and Verification Profile (ADR 0008). Algorithms is verified by Brute Force and large cases; LINQ (Fluency) by Answer Rules (Roslyn syntax checks in `AnswerRuleChecker`, reported as `LC01xx` compile errors) and a Plain Solution that must pass every case and break a rule. LINQ signatures can also use `decimal`, `Dictionary<K, V>`, `IEnumerable<T>` and **Provided Types** (spec §12.4): positional records a Problem declares, checked by Core's own parser (`ProvidedTypes`), compiled beside the user's code and converted to and from JSON objects by the harness (`ProvidedRecords`). Results that may be lazy are written on the solution's thread, under the Time Limit. An `IEnumerable<T>` parameter's Test Case value may be a **sequence object** (spec §12.5, `SequenceInputs` in Core): the harness passes a `TrackedSequence<T>` that counts passes and reads and knows when the method returned, and a broken limit is the Sequence Misuse verdict, which wins over whatever the misuse led to (an exception, a caught exception, a timeout).
 - **SQL Problem Set** (spec §13, ADR 0010; all three slices built: twelve Patterns, 24 seed Problems, generation): interview queries in T-SQL, judged in the app's process on a dedicated SQL Server LocalDB instance (`Judging/Sql`), not by the harness. `JudgeRouter` is the app's `ICodeRunner` and sends a request with a `Schema` there; both judges share one `JudgeGate`. A Problem's schema is parsed by Core's own strict parser (`SqlSchema`) and run as rebuilt DDL; Test Case input is one array of row objects per table (`SqlTestData`); answers are checked by ScriptDom before they run (`SqlQueryChecker`, `LC0201`); results compare as result sets (`ResultSetComparer`). Each Run gets a scratch database, each case runs in a rolled-back transaction. Verified by the third profile, Relational: an Alternative Solution must agree and each Plausible Mistake must fail a hidden case. Without LocalDB, SQL can't be turned on and SQL tests are skipped (`SqlJudge.SkipUnlessAvailable`); tests use the `LeetCoachTests` instance.
-- **Catalogue** (`data/catalogue.json`, copied to the build output): imported at startup idempotently. It inserts missing slugs and never touches existing rows, so the user's edits survive. Editing an existing entry in the JSON won't update an existing database. Export writes back to the repo's `data/catalogue.json`. `CatalogueTests` runs every Catalogue Problem through the real judge by its profile (Reference Solution and Brute Force for Algorithms; `ProblemVerifier`'s Fluency checks for LINQ), so a new or edited Problem must pass verification. `CatalogueCultureTests` also requires each LINQ Problem's solutions to be culture-safe and its Test Cases to fail every culture-naive variant of the Reference Solution (ADR 0009).
+- **Catalogue** (`data/catalogue.json`, copied to the build output): imported at startup idempotently. It inserts missing slugs and never touches existing rows, so the user's edits survive. Editing an existing entry in the JSON won't update an existing database. Export writes back to the repo's `data/catalogue.json`. `CatalogueTests` runs every Catalogue Problem through the real judge by its profile (the Reference Solution for every Problem; `ProblemVerifier`'s Fluency checks for LINQ), and `ProblemVerifierTests.Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs` fully verifies each Algorithms Problem, its Brute Force included, so a new or edited Problem must pass verification. `CatalogueCultureTests` also requires each LINQ Problem's solutions to be culture-safe and its Test Cases to fail every culture-naive variant of the Reference Solution (ADR 0009).
 - Problem content is original. A Problem may link a similar LeetCode problem but never copies its text (ADR 0005).
 
 ## Tests
@@ -61,3 +68,17 @@ Cross-cutting ideas that need several files to see:
 - Analyzers at `latest-recommended` with warnings as errors. CA1515 and CA1707 are suppressed. Use `[LoggerMessage]` source-generated logging, as elsewhere.
 - Code comments explain *why* and cite spec sections or ADRs. Match that style.
 - `docs/future-features.md` holds unscheduled ideas. A feature moves into `spec.md` once it is designed.
+
+## Software factory
+
+`/factory run` builds every open GitHub issue labeled `factory` through
+intake → spec → build → gate → review → approve, one PR per issue. State is in
+`factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
+`factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
+open http://localhost:8000/dashboard.html.
+
+Each job works in its own git worktree, a full checkout of the repo at
+`.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
+read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
+
+The factory's scripts are ported to Windows (UTF-8 mode, `msvcrt` locking, scripts started through `sys.executable`); keep that if you update them from the reference. Run them from Git Bash.

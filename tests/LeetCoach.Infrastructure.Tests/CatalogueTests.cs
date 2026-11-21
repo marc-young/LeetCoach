@@ -11,13 +11,22 @@ namespace LeetCoach.Infrastructure.Tests;
 
 /// <summary>
 /// Checks the real <c>data/catalogue.json</c>: every entry imports, every Reference Solution passes every Test Case,
-/// and each Problem meets its Problem Set's Verification Profile (spec §12.3, §13.2): for Algorithms, the large cases
-/// separate efficient solutions from brute force; for LINQ, the Plain Solution agrees and breaks an Answer Rule; for SQL,
-/// the Alternative Solution agrees and the hidden cases catch every Plausible Mistake. SQL needs LocalDB; without it those
-/// checks are skipped, with the reason, never passed (spec §13.8).
+/// and each Problem meets its Problem Set's Verification Profile (spec §12.3, §13.2): for LINQ, the Plain Solution agrees
+/// and breaks an Answer Rule; for SQL, the Alternative Solution agrees and the hidden cases catch every Plausible Mistake.
+/// SQL needs LocalDB; without it those checks are skipped, with the reason, never passed (spec §13.8). For Algorithms,
+/// that the large cases separate efficient solutions from the Brute Force is checked once, by full verification, in
+/// <see cref="ProblemVerifierTests.Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs"/>:
+/// each Brute Force waits out the Time Limit, so checking it twice cost minutes.
 /// </summary>
 public sealed class CatalogueTests
 {
+    /// <summary>
+    /// The imported Catalogue, loaded once: hundreds of theory rows each need one Problem from it, and importing the
+    /// whole file again for every row cost minutes. Tests only read the Problems (the verifier judges a clone), so one
+    /// copy can be shared, as in <see cref="CatalogueCultureTests"/>.
+    /// </summary>
+    private static readonly Lazy<Task<List<Problem>>> Problems = new(LoadProblemsAsync);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -39,14 +48,14 @@ public sealed class CatalogueTests
     public async Task A_problem_without_its_own_expected_time_gets_its_difficultys_default()
     {
         // Quiet Stretch leaves expectedMinutes out of the Catalogue file.
-        var quietStretch = (await LoadProblemsAsync()).Single(p => p.Slug == "quiet-stretch");
+        var quietStretch = (await Problems.Value).Single(p => p.Slug == "quiet-stretch");
         Assert.Equal(Problem.DefaultExpectedMinutes(quietStretch.Difficulty), quietStretch.ExpectedMinutes);
     }
 
     [Fact]
     public async Task A_linq_problem_without_its_own_expected_time_gets_the_linq_default()
     {
-        var problems = await LoadProblemsAsync();
+        var problems = await Problems.Value;
         Assert.Equal(5, problems.Single(p => p.Slug == "banner-words").ExpectedMinutes);
         Assert.Equal(10, problems.Single(p => p.Slug == "readings-for-a-key").ExpectedMinutes);
     }
@@ -83,7 +92,7 @@ public sealed class CatalogueTests
             ],
             (await store.ListAsync(Token)).Where(p => p.ProblemSetId == sql.Id).OrderBy(p => p.TeachingOrder).Select(p => p.Slug));
 
-        var problems = (await LoadProblemsAsync()).Where(p => p.IsSql).ToList();
+        var problems = (await Problems.Value).Where(p => p.IsSql).ToList();
         Assert.All(problems, p =>
         {
             Assert.Equal(ProblemSignature.SqlQuery, p.Signature);
@@ -116,7 +125,7 @@ public sealed class CatalogueTests
         using var csharp = Runner.Create();
         var runner = SqlJudge.CreateRouter(csharp);
         var sqlAvailable = SqlJudge.Host.UnavailableReason is null;
-        foreach (var problem in (await LoadProblemsAsync()).Where(p => sqlAvailable || !p.IsSql))
+        foreach (var problem in (await Problems.Value).Where(p => sqlAvailable || !p.IsSql))
         {
             // With the Problem's own Answer Rules, as a Submit would judge it.
             var request = RunRequest.For(problem, problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit);
@@ -134,7 +143,7 @@ public sealed class CatalogueTests
     [Fact]
     public async Task Brute_force_fails_Quiet_Stretch_on_a_large_case_only()
     {
-        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == "quiet-stretch");
+        var problem = (await Problems.Value).Single(p => p.Slug == "quiet-stretch");
         var bruteForce = problem.BruteForceSolution!;
         using var runner = Runner.Create();
 
@@ -149,9 +158,6 @@ public sealed class CatalogueTests
         Assert.StartsWith("noise = [", failure.InputDisplay, StringComparison.Ordinal);
         Assert.All(result.Cases.Where(c => !c.Label.Contains("large", StringComparison.Ordinal)), c => Assert.Equal(CaseVerdict.Passed, c.Verdict));
     }
-
-    /// <summary>Every Algorithms problem: each has a brute force (spec §8.2), and the large cases must defeat it.</summary>
-    public static TheoryData<string> Slugs() => [.. SlugsIn(VerificationProfile.Algorithmic)];
 
     /// <summary>Every LINQ problem (spec §12.3).</summary>
     public static TheoryData<string> FluencySlugs() => [.. SlugsIn(VerificationProfile.Fluency)];
@@ -193,7 +199,7 @@ public sealed class CatalogueTests
     [MemberData(nameof(FluencySlugs))]
     public async Task A_linq_problem_passes_fluency_verification_unchanged(string slug)
     {
-        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        var problem = (await Problems.Value).Single(p => p.Slug == slug);
         using var runner = Runner.Create();
 
         var verification = await new ProblemVerifier(runner).VerifyAsync(problem, VerificationProfile.Fluency, null, Token);
@@ -207,7 +213,7 @@ public sealed class CatalogueTests
     [MemberData(nameof(FluencySlugs))]
     public async Task A_linq_problems_plain_solution_is_refused_by_its_answer_rules_at_the_loop(string slug)
     {
-        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        var problem = (await Problems.Value).Single(p => p.Slug == slug);
         using var runner = Runner.Create();
 
         var result = await runner.RunAsync(
@@ -244,32 +250,13 @@ public sealed class CatalogueTests
     public async Task A_sql_problem_passes_relational_verification_unchanged(string slug)
     {
         SqlJudge.SkipUnlessAvailable();
-        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
+        var problem = (await Problems.Value).Single(p => p.Slug == slug);
 
         var verification = await new ProblemVerifier(SqlJudge.Create()).VerifyAsync(problem, VerificationProfile.Relational, null, Token);
 
         Assert.True(verification.Problem is not null, $"{slug}: {string.Join(" ", verification.Errors)}");
         Assert.Equal(problem.TimeLimitMs, verification.Problem.TimeLimitMs);
         Assert.Equal(problem.TestCases.Select(t => t.ExpectedJson), verification.Problem.TestCases.Select(t => t.ExpectedJson));
-    }
-
-    [Theory]
-    [MemberData(nameof(Slugs))]
-    public async Task Brute_force_passes_every_small_case_and_exceeds_the_time_limit_on_a_large_one(string slug)
-    {
-        var problem = (await LoadProblemsAsync()).Single(p => p.Slug == slug);
-        Assert.False(string.IsNullOrWhiteSpace(problem.BruteForceSolution), $"{slug} has no brute force.");
-        var bruteForce = problem.BruteForceSolution;
-        using var runner = Runner.Create();
-
-        var result = await runner.RunAsync(
-            new RunRequest(problem.Signature, problem.Comparison, problem.CheckerCode, problem.TimeLimitMs, bruteForce, WorkspaceService.AllCases(problem), RunMode.Submit),
-            Token);
-
-        var failure = Assert.IsType<CaseResult>(result.FirstFailure);
-        Assert.Equal(CaseVerdict.TimeLimitExceeded, failure.Verdict);
-        Assert.Contains("large input", failure.Label, StringComparison.Ordinal);
-        Assert.All(result.Cases.Where(c => !c.Label.Contains("large", StringComparison.Ordinal)), c => Assert.Equal(CaseVerdict.Passed, c.Verdict));
     }
 
     [Fact]
@@ -305,16 +292,17 @@ public sealed class CatalogueTests
     private static CatalogueImporter Importer(TestDatabase database) =>
         new(database.Contexts, new FixedClock(DateTime.UtcNow), NullLogger<CatalogueImporter>.Instance);
 
+    // No test's token: the load is shared, so cancelling the test that happened to start it mustn't fail the rest.
     private static async Task<List<Problem>> LoadProblemsAsync()
     {
         await using var database = await TestDatabase.CreateAsync();
-        await Importer(database).ImportAsync(Repo.CataloguePath, Token);
-        await using var db = await database.Contexts.CreateDbContextAsync(Token);
+        await Importer(database).ImportAsync(Repo.CataloguePath, CancellationToken.None);
+        await using var db = await database.Contexts.CreateDbContextAsync();
         return await db.Problems
             .Include(p => p.TestCases)
             .Include(p => p.Hints)
             .Include(p => p.Patterns)
             .AsSplitQuery()
-            .ToListAsync(Token);
+            .ToListAsync();
     }
 }

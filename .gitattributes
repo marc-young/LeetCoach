@@ -1,0 +1,3 @@
+# C# sources keep LF in the working tree too, whatever core.autocrlf says: raw string literals in
+# tests carry the file's line endings into expected values, and the code under test writes LF.
+*.cs text eol=lf
