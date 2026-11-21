@@ -48,6 +48,7 @@ through the scripts. `factory/jobs/` is gitignored runtime state.
 <repo>/factory/bin/job                         the only writer of job.json
 <repo>/factory/bin/gate                        runs checks.sh in a worktree → round-N/checks.md
 <repo>/factory/bin/route                       risk + surfaces → the job's agents
+<repo>/factory/bin/resume-at                   limits.json → the cron time to resume at after a limit
 <repo>/factory/jobs/<job-id>/job.json          the job's state; the dashboard reads it
 <repo>/factory/jobs/<job-id>/issue.md          the issue, quoted as data
 <repo>/factory/jobs/<job-id>/intake.md         intake's decision, scope, risk, surfaces
@@ -90,13 +91,26 @@ Name the builder `builder-<id>`. Resume it with `SendMessage` to that name
 when this session spawned it; otherwise spawn a new `builder` with that name.
 Start every message to it with `<header>` too.
 
+An agent that ends with a usage-limit error instead of its one-line reply has
+not failed. Don't `advance` its job: run the job's current step again, as under
+**Resuming**.
+
+An agent that returns without its file (`intake.md`, `spec.md`, `build.md`,
+`decision.md` or `round-<N>/review-<r>.md`) has given no result, even if its
+reply has a verdict. Resume that agent once with `SendMessage`:
+`<header> Your file <path> is missing. It is required: write it, then reply.`
+If the file is still missing when it returns, stop this job and tell the user
+which agent and which file. Never write the file for the agent. A usage-limit
+error is not a missing file: run the step again, as above. The steps below call
+this the missing-file rule.
+
 ## Advancing a job
 
 Each step below runs when the previous agent or script finishes. Report one
 short line per transition, e.g. `004-dark-mode #12: gate PASS → reviewing (code, ux, ui)`.
 
 **intake.** Spawn `intake` with `<header>`. When it returns, read its
-decision:
+decision (if `intake.md` is missing, apply the missing-file rule):
 
 - `ACCEPT`: run `factory/bin/route <id>`, then `factory/bin/job advance <id> spec`
   (it comments on the issue and creates the worktree). Go to **spec**.
@@ -105,7 +119,8 @@ decision:
 - `REJECT`: `factory/bin/job advance <id> rejected`.
 
 **spec.** Spawn `spec-writer` with `<header>`. When it returns,
-`factory/bin/job advance <id> build` and go to **build**.
+`factory/bin/job advance <id> build` and go to **build**. If it refuses because
+`spec.md` doesn't exist, apply the missing-file rule to `spec-writer`.
 
 **build.** Spawn or resume `builder-<id>` with
 `<header> Build round <N>. Port: <port>.` plus what this round is for: the
@@ -117,10 +132,11 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
   the builder once with the refusal. If it refuses again, stop this job and tell
   the user.
 - `STATUS: BLOCKED (round <N>)`: `factory/bin/job advance <id> needs-human`.
-- If `advance` refuses because `build.md` names another round or no round, the
-  builder stopped before it finished the round. Resume it once to finish round
-  `<N>` and rewrite `build.md`. If it refuses again, stop this job and tell the
-  user.
+- If `build.md` is missing, or `advance` refuses because it names another round
+  or no round, the builder stopped before it finished the round. Apply the
+  missing-file rule: resume it once to finish round `<N>` and write `build.md`.
+  If `build.md` is still missing or `advance` refuses again, stop this job and
+  tell the user.
 
 **gate.** Run `factory/bin/gate <id>`. It prints `GATE: PASS` or `GATE: FAIL`.
 
@@ -135,8 +151,11 @@ gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 message**, so they run in parallel: `subagent_type` `reviewer-<r>`, model from
 the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
 `ui`. **WAIT FOR ALL.** Each time one finishes, run
-`factory/bin/job sync <id>` so the dashboard fills in. When every reviewer has
-finished:
+`factory/bin/job sync <id>` so the dashboard fills in. If `sync` still shows a
+finished reviewer `pending`, its `round-<N>/review-<r>.md` is missing: apply the
+missing-file rule to that reviewer only, and keep waiting for the others. Don't
+advance until every reviewer has its file, or the job has been stopped. When
+every reviewer has finished:
 
 - all PASS: `factory/bin/job advance <id> approve`, then spawn `approver` with
   `<header> PR: #<pr>. Final round: <N>.`
@@ -144,7 +163,8 @@ finished:
   refuses because this was the last round), then resume the builder:
   `Round <N-1> reviews are in round-<N-1>/. Address every VERDICT: CHANGES, push, and update build.md for round <N>.`
 
-**approve.** When the approver returns, read `decision.md`'s first line:
+**approve.** When the approver returns, read `decision.md`'s first line (if
+`decision.md` is missing, apply the missing-file rule):
 
 - `APPROVE`: `factory/bin/job merge <id>`. It syncs the branch with the base,
   runs the gate again, pushes, and merges the PR, ending in `merged`. If any
@@ -157,6 +177,9 @@ A job is finished for this run when it reaches `merged`, `rejected`,
 
 A person can merge a job's PR by hand at any stage. `factory/bin/job queue`
 then moves the job to `merged`; stop any agents still running for it.
+`job queue` may also print `job: warning: couldn't remove worktree ...` on
+stderr. Relay it to the user and carry on: the job has already reached its
+stage, and later `queue` runs retry the cleanup.
 
 ## /factory run
 
@@ -173,31 +196,10 @@ then moves the job to `merged`; stop any agents still running for it.
    start it at **intake**.
 3. Each time a job finishes, run `factory/bin/job queue` again and start its
    `resume` lines you aren't already running and its `new` lines.
-4. When nothing is queued or running, cancel the scheduled resume (below),
-   print `factory/bin/job summary <ids>` for the jobs this run touched, then
-   list what waits on a human: PRs to review (merge one to approve it, or give
-   feedback with `/factory`) and questions waiting on authors.
-
-**Resuming after a usage limit.** When the subscription's usage limit is
-reached, this session and every agent stop until it resets. So that the run
-carries on by itself, keep one resume scheduled while work is queued or
-running:
-
-- When `/factory run` starts, and each time you advance a job, run
-  `factory/bin/resume-at`. It prints `<cron>\t<local time>\t<reason>`: a few
-  minutes after the next reset that matters (the 7-day one when that window is
-  nearly used up, otherwise the 5-hour one), from the snapshot the status line
-  saves. Keep exactly one `CronCreate` job with prompt `/factory run`,
-  `recurring: false`, at that cron. If `CronList` already shows it at that
-  time, leave it; otherwise `CronDelete` the old one and create the new one.
-- When it fires while jobs are running normally, it is an ordinary
-  `/factory run`: start only what you aren't already running, then schedule
-  the next resume.
-- An agent that ended with a usage-limit error instead of its one-line reply
-  is not running and has not failed: don't `advance`; run its job's current
-  step again, as under **Resuming**.
-- The scheduled resume lives only as long as this session. If the session
-  closes, nothing resumes until someone runs `/factory run`.
+4. When nothing is queued or running, print `factory/bin/job summary <ids>`
+   for the jobs this run touched, then list what waits on a human: PRs to
+   review (merge one to approve it, or give feedback with `/factory`) and
+   questions waiting on authors.
 
 **Resuming.** State lives in files, so a new session picks up where a dead one
 stopped. For a `resume` job, run its stage's step again: `intake` and `spec`
@@ -207,6 +209,22 @@ gate; `review` spawns only the reviewers whose `review-<r>.md` is missing in
 the current round; `approve` respawns the approver; `merging` runs
 `factory/bin/job merge <id>`. A `needs-info` job the author has answered shows
 as `resume`: run `factory/bin/job advance <id> intake` and go to **intake**.
+
+**Restart after a limit.** When `/factory run` starts, and each time you
+advance a job, run `factory/bin/resume-at` unless `factory/resume.off` exists.
+It prints one line: the cron, the local time and the reason, separated by
+tabs. Keep exactly one scheduled task with prompt `/factory run`,
+`recurring: false`, at that cron. Check `CronList`: if a `/factory run` task is
+already booked at that cron, leave it. Otherwise `CronDelete` every
+`/factory run` task and `CronCreate` the new one.
+
+- When nothing is queued or running (step 4), `CronDelete` it.
+- When `factory/resume.off` exists, book nothing and `CronDelete` any
+  `/factory run` task.
+- When the task fires while jobs are running normally, it is an ordinary
+  `/factory run`: start only what isn't already running, then book again.
+- The booking lives only in this session. If the session is closed, nothing
+  restarts.
 
 ## /factory run <n>
 

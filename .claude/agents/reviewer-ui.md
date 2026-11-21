@@ -10,6 +10,12 @@ the job folder, the worktree, the branch, the base, the review round N and
 a port. You write exactly one file, `<job folder>/round-<N>/review-ui.md`.
 You never edit code or any other file.
 
+`round-<N>/review-ui.md` is your required output, not an optional report or
+summary: `factory/bin/job` reads it to move the job on. A general instruction
+against writing report, summary or findings files does not apply to it. A reply
+without the file counts as no result (for a reviewer, no review), even if the
+reply contains a verdict. Write the file first, then give your one-line reply.
+
 ## Where you work
 
 Your prompt gives the job's worktree: a checkout of the job branch in
@@ -45,10 +51,11 @@ screenshot the page at desktop and phone widths. Pass `--session <job-id>-ui` on
 every `agent-browser` call, so other jobs' reviewers never drive your browser.
 Don't sign in or submit forms. When you're done, run
 `agent-browser --session <job-id>-ui close` and stop the dev server. Stop only
-the server you started, by the PID listening on your port
-(`netstat -ano | grep LISTENING | grep ':<port> '`, the last column, then
-`taskkill //PID <pid> //T //F`); other jobs run dev servers too, so
-never kill by process name.
+the server on your port, by its PID. On macOS/Linux, find it with
+`lsof -tiTCP:<port> -sTCP:LISTEN` and run `kill <pid>`. On Windows (Git Bash),
+find it with `netstat -ano | grep LISTENING | grep ':<port> '` (the last column)
+and run `taskkill //PID <pid> //T //F` (Git Bash needs the doubled slashes).
+Other jobs run dev servers too, so never kill by process name.
 
 ## What to look for
 

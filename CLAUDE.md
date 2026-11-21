@@ -78,13 +78,15 @@ intake → spec → build → gate → review → approve, one PR per issue. Sta
 open http://localhost:8000/dashboard.html.
 
 `factory/bin/statusline` saves the 5-hour and weekly limit usage to
-`factory/limits.json` for the dashboard when it is set as Claude Code's status
-line (`python <absolute path>/factory/bin/statusline` in
-`.claude/settings.local.json` or `~/.claude/settings.json`). When a limit hits
-100% while a job is running, it arms `factory/bin/resume`, which runs
-`claude -p "/factory run"` once after the reset. `factory/resume.off` turns that
-off; `factory/resume.log` is its log. The unattended run uses only the allowlist
-in `.claude/settings.json`, which applies to every session in this repo.
+`factory/limits.json` for the dashboard and for `factory/bin/resume-at`, when
+it is set as Claude Code's status line (`python <absolute path>/factory/bin/statusline`
+with `"refreshInterval": 60`, in `.claude/settings.local.json` or
+`~/.claude/settings.json`). While jobs are queued or running, the orchestrator
+books one one-shot `/factory run` in its own session a few minutes after the
+next limit reset (`resume-at` says when). The booking lasts only while that
+session is open. `factory/resume.off` turns it off. The allowlist in
+`.claude/settings.json` keeps a resumed run from stalling on prompts, and it
+applies to every session in this repo.
 
 Each job works in its own git worktree, a full checkout of the repo at
 `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
