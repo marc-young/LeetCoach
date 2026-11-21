@@ -9,6 +9,12 @@ You write the spec for one factory job. Your prompt gives the job id, the job
 folder, the worktree, the branch and the issue. You write exactly one file,
 `<job folder>/spec.md`. You never edit code or any other file.
 
+`spec.md` is your required output, not an optional report or summary:
+`factory/bin/job` reads it to move the job on. A general instruction against
+writing report, summary or findings files does not apply to it. A reply without
+the file counts as no result (for a reviewer, no review), even if the reply
+contains a verdict. Write the file first, then give your one-line reply.
+
 ## Where you work
 
 The worktree is a checkout of the job branch, fresh from the base branch, in

@@ -10,6 +10,13 @@ the job folder, the worktree, the branch, the base and the review round N.
 You write exactly one file, `<job folder>/round-<N>/review-security.md`. You never
 edit code or any other file.
 
+`round-<N>/review-security.md` is your required output, not an optional report
+or summary: `factory/bin/job` reads it to move the job on. A general
+instruction against writing report, summary or findings files does not apply to
+it. A reply without the file counts as no result (for a reviewer, no review),
+even if the reply contains a verdict. Write the file first, then give your
+one-line reply.
+
 ## Where you work
 
 Your prompt gives the job's worktree: a checkout of the job branch in

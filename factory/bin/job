@@ -18,6 +18,7 @@ Usage:
   job summary [<job>...]         table of jobs: issue, stage, PR, cost, time
 
 <job> is a job id (004-dark-mode) or an issue number (12).
+FACTORY_GH, a path to a Python script, runs in place of `gh` (for tests).
 """
 
 import json
@@ -100,6 +101,8 @@ def run(cmd, cwd=REPO, check=True):
 
 
 def gh(*args):
+    if "FACTORY_GH" in os.environ:
+        return run([sys.executable, os.environ["FACTORY_GH"], *args]).stdout
     return run(["gh", *args]).stdout
 
 
@@ -529,13 +532,42 @@ def advance(job, stage):
             comment("issue", job["issue"], body)
         label("issue", job["issue"], add=LABELS["needs_human"])
 
-    if stage in TERMINAL and Path(job["worktree"]).exists():
-        run(["git", "worktree", "remove", "--force", job["worktree"]])
-        run(["git", "branch", "-D", job["branch"]], check=False)
-
     job["stage"] = stage
     job["ended"] = now() if stage in TERMINAL | WAITING else None
     return job
+
+
+def remove_worktree(job):
+    """Best-effort cleanup of a finished job's worktree and branch, after its stage is saved.
+
+    A folder git no longer lists (a half-finished removal) is only deleted when empty.
+    A failure prints one warning; it never raises, so the next `queue` run retries.
+    """
+    path = Path(job["worktree"])
+    if not path.exists():
+        return
+    listed = run(["git", "worktree", "list", "--porcelain"], check=False).stdout
+    key = os.path.normcase(path.resolve())
+    registered = any(os.path.normcase(Path(line[len("worktree "):]).resolve()) == key
+                     for line in listed.splitlines() if line.startswith("worktree "))
+    reason = None
+    if registered:
+        res = run(["git", "worktree", "remove", "--force", job["worktree"]], check=False)
+        if res.returncode != 0:
+            reason = ((res.stderr or res.stdout).strip().splitlines() or [f"exit {res.returncode}"])[0]
+    else:
+        try:
+            if any(path.iterdir()):
+                reason = "not empty and not a git worktree"
+            else:
+                path.rmdir()
+        except OSError as e:
+            reason = e.strerror or str(e)
+    run(["git", "worktree", "prune"], check=False)
+    run(["git", "branch", "-D", job["branch"]], check=False)
+    if reason:
+        print(f"job: warning: couldn't remove worktree {job['worktree']} ({reason}). "
+              "Close any terminal, editor or Explorer window using it, then delete the folder.", file=sys.stderr)
 
 
 # ---- Commands --------------------------------------------------------------
@@ -585,6 +617,10 @@ def cmd_queue():
     for j in jobs.values():
         if j["stage"] not in TERMINAL and j["pr"] and pr_state(j) == "MERGED":
             save(advance(sync(j), "merged"))
+    # After the saves: a worktree that can't be removed never holds a job back. Retried every run.
+    for j in jobs.values():
+        if j["stage"] in TERMINAL:
+            remove_worktree(j)
     issues = gh_json("issue", "list", "--label", LABELS["queue"], "--state", "open",
                      "--limit", "200", "--json", "number,title")
     open_numbers = {i["number"] for i in issues}
@@ -632,6 +668,7 @@ def cmd_merge(job):
         die(f"{job['id']} is in {job['stage']}, not approve or merging")
     if job["pr"] and pr_state(job) == "MERGED":
         save(advance(sync(job), "merged"))
+        remove_worktree(job)
         print(f"{job['id']}: merged PR #{job['pr']}")
         return
 
@@ -660,6 +697,7 @@ def cmd_merge(job):
     # GitHub may already have deleted the branch on merge.
     run(["git", "push", "origin", "--delete", job["branch"]], check=False)
     save(advance(sync(job), "merged"))
+    remove_worktree(job)
     print(f"{job['id']}: merged PR #{job['pr']}")
 
 
@@ -682,6 +720,7 @@ def cmd_reject(job, text):
         die("no reason on stdin")
     (job_dir(job["id"]) / "rejection.md").write_text(f"REJECTED\n\nBy @{operator()} while the job was {job['stage']}.\n\n{text.strip()}\n")
     save(advance(sync(job), "rejected"))
+    remove_worktree(job)
     print(f"{job['id']}: rejected")
 
 
@@ -725,6 +764,8 @@ def main(argv):
         elif cmd == "advance" and len(args) == 2:
             job = advance(sync(resolve(args[0])), args[1])
             save(sync(job))
+            if job["stage"] in TERMINAL:
+                remove_worktree(job)
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
         elif cmd == "merge" and len(args) == 1:
             cmd_merge(resolve(args[0]))
