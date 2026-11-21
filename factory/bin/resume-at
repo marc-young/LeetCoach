@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Say when the factory should resume after a usage limit.
+
+Usage: resume-at
+
+Reads the rate-limit snapshot the user's status line saves
+(~/.claude/rate-limits.json, or $FACTORY_RATE_LIMITS) and prints one line:
+
+    <cron>\t<local time>\t<reason>
+
+<cron> is a one-shot, 5-field cron expression in local time, a few minutes
+after the reset the factory has to wait for: the 7-day window's when it is
+nearly used up (a 5-hour reset wouldn't help then), otherwise the 5-hour
+window's. Without a usable snapshot it falls back to 5 hours from now, the
+longest a 5-hour window can still have to run.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+# Windows: run in UTF-8 mode, as factory/bin/job does.
+if os.name == "nt" and not sys.flags.utf8_mode:
+    os.environ["PYTHONUTF8"] = "1"
+    sys.exit(subprocess.run([sys.executable, *sys.argv]).returncode)
+
+SNAPSHOT = Path(os.environ.get("FACTORY_RATE_LIMITS") or Path.home() / ".claude" / "rate-limits.json")
+WEEKLY_FULL_PCT = 95     # at or above this, wait for the 7-day reset
+MARGIN_S = 3 * 60        # resume just after the reset, not on it
+FALLBACK_S = 5 * 60 * 60
+
+
+def window(limits, name):
+    w = (limits or {}).get(name) or {}
+    try:
+        return float(w["used_percentage"]), int(w["resets_at"])
+    except (KeyError, TypeError, ValueError):
+        return None, None
+
+
+def target(now):
+    """The epoch second to resume at, and why."""
+    try:
+        limits = json.loads(SNAPSHOT.read_text()).get("rate_limits")
+    except (OSError, ValueError, AttributeError):
+        return now + FALLBACK_S, f"no rate-limit snapshot at {SNAPSHOT}; 5 hours from now"
+    week_pct, week_reset = window(limits, "seven_day")
+    if week_pct is not None and week_pct >= WEEKLY_FULL_PCT and week_reset > now:
+        return week_reset + MARGIN_S, f"7-day window at {week_pct:.0f}%; its reset"
+    five_pct, five_reset = window(limits, "five_hour")
+    if five_reset is not None and five_reset > now:
+        return five_reset + MARGIN_S, f"5-hour window at {five_pct:.0f}%; its reset"
+    return now + FALLBACK_S, "the snapshot's resets have passed; 5 hours from now"
+
+
+def main(argv):
+    if argv:
+        print("usage: resume-at", file=sys.stderr)
+        return 1
+    when, reason = target(time.time())
+    at = datetime.fromtimestamp(when)  # local time, as cron expects
+    print(f"{at.minute} {at.hour} {at.day} {at.month} *\t{at:%Y-%m-%d %H:%M}\t{reason}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
