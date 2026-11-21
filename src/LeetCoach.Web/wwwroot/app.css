@@ -103,11 +103,16 @@ code, pre {
     opacity: 0.7;
 }
 
-/* The workspace: statement on the left, editor and results on the right. */
+/* The workspace: statement on the left, editor and results on the right, with a divider in the gap between them.
+   --lc-statement-width is the statement's percentage of the panes' shared width, set by the divider (leetcoach.js).
+   clamp() keeps the statement at 320px and the code pane at 420px for any saved value and any window width. */
 .workspace {
     display: grid;
-    grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
-    gap: var(--lc-gap);
+    grid-template-columns:
+        clamp(320px, calc((100% - var(--lc-gap)) * var(--lc-statement-width, 40) / 100), calc(100% - var(--lc-gap) - 420px))
+        var(--lc-gap)
+        minmax(0, 1fr);
+    row-gap: var(--lc-gap);
     padding: var(--lc-gap);
     height: calc(100vh - var(--lc-appbar));
     box-sizing: border-box;
@@ -281,8 +286,10 @@ code, pre {
     padding: 8px 12px;
 }
 
+/* Grow factors on a zero basis split the height exactly by --lc-editor-height (the editor's percentage, set by the
+   divider), while each min-height still wins. */
 .editor-host {
-    flex: 1 1 55%;
+    flex: var(--lc-editor-height, 55) 1 0px;
     min-height: 240px;
     border-top: 1px solid var(--mud-palette-lines-default);
     border-bottom: 1px solid var(--mud-palette-lines-default);
@@ -293,7 +300,8 @@ code, pre {
 }
 
 .bottom-panel {
-    flex: 1 1 45%;
+    order: 2;
+    flex: calc(100 - var(--lc-editor-height, 55)) 1 0px;
     min-height: 180px;
     display: flex;
     flex-direction: column;
@@ -309,6 +317,60 @@ code, pre {
 .bottom-panel-body {
     overflow-y: auto;
     flex: 1;
+}
+
+/* The workspace's dividers (spec §6.2): the statement | code one fills the grid gap, the editor | results one is a thin
+   strip in the code pane. leetcoach.js handles dragging, the arrow keys and double-click. */
+.pane-divider {
+    position: relative;
+    border-radius: 4px;
+    /* Touch drags move the divider instead of scrolling the page. */
+    touch-action: none;
+}
+
+.pane-divider.vertical {
+    cursor: col-resize;
+}
+
+.pane-divider.horizontal {
+    /* It comes before the editor in the markup, for the Tab order, and order draws it between the editor and results. */
+    order: 1;
+    flex: none;
+    height: 8px;
+    cursor: row-resize;
+}
+
+.pane-divider::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 2px;
+    background: var(--mud-palette-lines-inputs);
+}
+
+.pane-divider.vertical::before {
+    width: 4px;
+    height: 40px;
+}
+
+.pane-divider.horizontal::before {
+    width: 40px;
+    height: 4px;
+}
+
+.pane-divider:hover, .pane-divider.dragging {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.pane-divider:hover::before, .pane-divider.dragging::before, .pane-divider:focus-visible::before {
+    background: var(--mud-palette-primary);
+}
+
+.pane-divider:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
 }
 
 .case-title {
@@ -392,11 +454,15 @@ code, pre {
     text-overflow: ellipsis;
 }
 
-/* Narrow screens: stack the panes and let the page scroll. */
+/* Narrow screens: stack the panes and let the page scroll. The dividers and their saved sizes don't apply. */
 @media (max-width: 960px) {
     .workspace {
         grid-template-columns: 1fr;
         height: auto;
+    }
+
+    .pane-divider {
+        display: none;
     }
 
     .statement-pane .pane {
