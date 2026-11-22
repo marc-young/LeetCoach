@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Merge a new software-factory version into this project, on a new branch.
+
+Usage: update [--ref REF] [--from URL] [--base SHA] [--check]
+
+Run it from a clean tree. It fetches REF (default `main`) from URL (default:
+`upstream_url` in the factory config, else UPSTREAM_URL below), creates the
+branch factory-update/<short-sha> from HEAD and updates every file in the new
+factory/manifest.txt there:
+
+  added      the project didn't have it
+  updated    the project's copy matched the base version, so it is replaced
+  merged     both sides changed it; git merge-file merged them cleanly
+  conflict   both sides changed it; committed with conflict markers to resolve
+  manual     factory/bin/gate always protects it and upstream changed it, so it
+             is not written; a human applies it in a direct PR to the base branch
+
+Files the base manifest lists and the new one doesn't are deleted if the
+project never changed them (`deleted`), otherwise left alone (`kept`); a
+gate-protected one is never deleted (`manual`). The base is factory/UPSTREAM,
+or --base for an install that predates that file. The result is committed with
+factory/UPSTREAM set to the new commit; nothing is pushed. Exit 1 if any file
+has a conflict, 2 on an error. `manual` files don't change the exit code.
+
+With --check, it only fetches upstream and compares it with the base. If
+upstream is newer and no open issue with the queue label is titled "Update the
+factory from software-factory", it files one through `gh` (FACTORY_GH, a
+Python script, runs in its place when set). It never creates branches or
+changes files, and needs no clean tree.
+"""
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Windows: run in UTF-8 mode, as factory/bin/job does.
+if os.name == "nt" and not sys.flags.utf8_mode:
+    os.environ["PYTHONUTF8"] = "1"
+    sys.exit(subprocess.run([sys.executable, *sys.argv]).returncode)
+
+sys.dont_write_bytecode = True  # no __pycache__ in factory/bin/
+import factory_config  # noqa: E402
+
+UPSTREAM_URL = "https://github.com/marc-young/software-factory.git"
+FACTORY = Path(__file__).resolve().parents[1]
+REPO = FACTORY.parent
+MANIFEST = "factory/manifest.txt"
+UPSTREAM = "factory/UPSTREAM"
+# Never written by an update. Compared case-folded, like factory/bin/gate's paths.
+PROJECT_OWNED = {"factory/checks.sh", "factory/config.local.json", UPSTREAM.casefold(), "factory/local"}
+# Mirrors FACTORY_FILES in factory/bin/gate: the gate fails any branch that changes one of these, so an
+# update never writes or deletes them (`manual`). fnmatch patterns, matched case-folded, as the gate does.
+GATE_PROTECTED = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
+                  "factory/config.local.json", "factory/local", "factory/local/*"]
+REGULAR = {"100644", "100755"}
+ISSUE_TITLE = "Update the factory from software-factory"
+
+
+def die(msg):
+    print(f"update: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def git(*args, input=None, check=True):
+    """Run git in the project; stdout as bytes. On failure: die, or None if check is False."""
+    res = subprocess.run(["git", "--literal-pathspecs", *args], cwd=REPO, input=input, capture_output=True)
+    if res.returncode != 0:
+        if not check:
+            return None
+        die(f"`git {' '.join(args)}` failed: {res.stderr.decode(errors='replace').strip()}")
+    return res.stdout
+
+
+def gh(*args, input=None):
+    """Run gh (or FACTORY_GH) as an argument list; stdout as text. On failure: die."""
+    cmd = [sys.executable, os.environ["FACTORY_GH"], *args] if "FACTORY_GH" in os.environ else ["gh", *args]
+    try:
+        res = subprocess.run(cmd, cwd=REPO, input=input, capture_output=True, text=True, encoding="utf-8")
+    except OSError as e:
+        die(f"`gh {' '.join(args)}` failed: {e}")
+    if res.returncode != 0:
+        die(f"`gh {' '.join(args)}` failed: {(res.stderr or res.stdout).strip()}")
+    return res.stdout
+
+
+def commit_sha(rev):
+    out = git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}", check=False)
+    return out.decode().strip() if out else None
+
+
+def tree(rev):
+    """{path: (mode, blob id)} for every file in the commit's tree."""
+    entries = {}
+    for item in git("ls-tree", "-r", "-z", rev).split(b"\0"):
+        if item:
+            meta, path = item.split(b"\t", 1)
+            mode, _, sha = meta.decode().split(" ")
+            entries[path.decode("utf-8", errors="surrogateescape")] = (mode, sha)
+    return entries
+
+
+def unsafe(path):
+    """Why a manifest entry may not be written, or None if it may."""
+    parts = path.split("/")
+    if path.startswith("/") or "\\" in path or re.match(r"[A-Za-z]:", path):
+        return "not a relative path with forward slashes"
+    if any(p in ("", ".", "..") for p in parts):
+        return "has an empty, '.' or '..' component"
+    if parts[0].casefold() == ".git":
+        return "is inside .git"
+    folded = path.casefold()
+    if folded in PROJECT_OWNED or folded.startswith("factory/local/"):
+        return "is project-owned"
+    return None
+
+
+def gate_protected(path):
+    folded = path.casefold()
+    return any(fnmatch.fnmatch(folded, pattern.casefold()) for pattern in GATE_PROTECTED)
+
+
+def changed_upstream(path, base_files, new_files):
+    """Whether upstream's blob for `path` differs between base and new; absent at base counts as changed."""
+    return base_files.get(path, (None, None))[1] != new_files.get(path, (None, None))[1]
+
+
+def manifest(rev, files):
+    """The manifest's paths at `rev`, in order, or None if it has none."""
+    if MANIFEST not in files:
+        return None
+    try:
+        text = git("cat-file", "blob", files[MANIFEST][1]).decode("utf-8")
+    except UnicodeDecodeError:
+        die(f"{MANIFEST} at {rev[:7]} is not UTF-8")
+    paths = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and line not in paths:
+            paths.append(line)
+    return paths
+
+
+def write(path, mode, content):
+    """Store `content` as a blob with no filters, stage it, and check it out through git's eol rules."""
+    blob = git("hash-object", "-w", "--no-filters", "--stdin", input=content).decode().strip()
+    git("update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
+    git("checkout-index", "-f", "--", path)
+
+
+def blob(sha):
+    return git("cat-file", "blob", sha) if sha else b""
+
+
+def merge(ours, base, theirs, short):
+    """Three-way merge of blob contents: (merged bytes, clean?)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        names = []
+        for name, sha in (("ours", ours), ("base", base), ("theirs", theirs)):
+            p = Path(tmp) / name
+            p.write_bytes(blob(sha))
+            names.append(str(p))
+        res = subprocess.run(["git", "merge-file", "-p", "-L", "HEAD", "-L", "base", "-L", f"upstream {short}",
+                              *names], cwd=REPO, capture_output=True)
+    if res.returncode > 127:
+        die(f"git merge-file failed: {res.stderr.decode(errors='replace').strip()}")
+    return res.stdout, res.returncode == 0
+
+
+def manual_paths(base, new):
+    """The gate-protected manifest paths a run of `update` would print as `manual`, in its order."""
+    new_files, base_files, head_files = tree(new), tree(base), tree("HEAD")
+    paths = manifest(new, new_files) or []
+    out = [p for p in paths if unsafe(p) is None and gate_protected(p) and changed_upstream(p, base_files, new_files)]
+    for path in manifest(base, base_files) or []:
+        if path not in paths and path in head_files and unsafe(path) is None and gate_protected(path):
+            out.append(path)
+    return out
+
+
+def check(url, ref, base, new):
+    """Upstream is newer than the base: file the update issue unless one is open. Changes no files."""
+    label = factory_config.load(FACTORY)["labels"]["queue"]
+    issues = json.loads(gh("issue", "list", "--label", label, "--state", "open", "--limit", "500",
+                           "--json", "number,title"))
+    for issue in issues:
+        if issue["title"] == ISSUE_TITLE:
+            print(f"upstream {new[:7]} is newer than {base[:7]}; issue #{issue['number']} is already open")
+            return 0
+    log = git("log", "--format=%h %s", f"{base}..{new}").decode("utf-8", errors="replace")
+    manual = manual_paths(base, new)
+    body = [f"`factory/bin/update --check` found a newer software-factory: `{ref}` from {url}", "",
+            f"- Base: {base[:7]}", f"- New: {new[:7]}", "", "## Upstream commits", "", "```",
+            *log.splitlines(), "```", "", "## Manual files", ""]
+    if manual:
+        body += ["Upstream changed these gate-protected files. `factory/bin/update` doesn't change them; a human "
+                 "applies each one in a direct PR to the base branch:", ""]
+        body += [f"- `{path}`: manual, needs a direct PR to the base branch" for path in manual]
+    else:
+        body.append("None: upstream changed no gate-protected file.")
+    body += ["", "The factory builds this issue by running `factory/bin/update`.", ""]
+    out = gh("issue", "create", "--title", ISSUE_TITLE, "--label", label, "--body-file", "-", input="\n".join(body))
+    print(f"upstream {new[:7]} is newer than {base[:7]}; filed {out.strip()}")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="update", description="Merge a new software-factory version into this "
+                                 "project on a factory-update/<short-sha> branch. Files factory/bin/gate always "
+                                 "protects are never written: each one upstream changed prints `manual <path>`, "
+                                 "for a human to apply in a direct PR to the base branch.")
+    ap.add_argument("--ref", default="main", help="branch or tag to update to (default: main)")
+    ap.add_argument("--from", dest="url", help="the software-factory repository (default: upstream_url in the "
+                    f"config, else {UPSTREAM_URL})")
+    ap.add_argument("--base", metavar="SHA",
+                    help="the commit the project's factory came from (default: factory/UPSTREAM)")
+    ap.add_argument("--check", action="store_true",
+                    help=f"only compare upstream with the base; if it is newer, file a \"{ISSUE_TITLE}\" issue "
+                    "unless one is open. Changes no files and needs no clean tree")
+    args = ap.parse_args(argv)
+
+    for name, value in (("--ref", args.ref), ("--from", args.url), ("--base", args.base)):
+        if value is not None and value.startswith("-"):
+            die(f"{name} must not start with '-'")
+    if ":" in args.ref:
+        die("--ref must be a branch or tag name, not a refspec")
+    if not args.check and git("status", "--porcelain").strip():
+        die("the working tree has changes; commit or stash them first")
+    base_rev = args.base
+    if base_rev is None:
+        upstream_file = REPO / UPSTREAM
+        base_rev = upstream_file.read_text(encoding="utf-8").strip() if upstream_file.is_file() else ""
+        if not base_rev:
+            die(f"{UPSTREAM} is missing or empty; pass --base <sha> with the commit this install came from")
+    if base_rev.startswith("-"):
+        die(f"{UPSTREAM} must hold a commit SHA")
+    url = args.url or factory_config.load(FACTORY).get("upstream_url") or UPSTREAM_URL
+
+    git("fetch", "-q", "--no-tags", url, args.ref)
+    new = commit_sha("FETCH_HEAD")
+    if not new:
+        die(f"{args.ref} from {url} is not a commit")
+    base = commit_sha(base_rev)
+    if not base:
+        git("fetch", "-q", "--no-tags", url, base_rev, check=False)
+        base = commit_sha(base_rev)
+    if not base:
+        die(f"base commit {base_rev} not found in {url}")
+    short = new[:7]
+    if new == base:
+        print(f"already up to date at {short}")
+        return 0
+    if args.check:
+        return check(url, args.ref, base, new)
+
+    new_files, base_files, head_files = tree(new), tree(base), tree("HEAD")
+    paths = manifest(new, new_files)
+    if paths is None:
+        die(f"{short} has no {MANIFEST}")
+    for path in paths:
+        why = unsafe(path)
+        if why is None and new_files.get(path, ("",))[0] not in REGULAR:
+            why = f"is not a regular file in {short}"
+        if why:
+            die(f"refusing manifest entry {path!r}: it {why}")
+    branch = f"factory-update/{short}"
+    if git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False):
+        die(f"branch {branch} already exists")
+
+    git("checkout", "-q", "-b", branch)
+    conflicts = manual = False
+    for path in paths:
+        if gate_protected(path):
+            if changed_upstream(path, base_files, new_files):
+                print(f"manual {path}")
+                manual = True
+            continue
+        mode, theirs = new_files[path]
+        ours = head_files.get(path, (None, None))[1]
+        base_blob = base_files.get(path, (None, None))[1]
+        if ours is None:
+            write(path, mode, blob(theirs))
+            status = "added"
+        elif ours == theirs:
+            continue
+        elif ours == base_blob:
+            write(path, mode, blob(theirs))
+            status = "updated"
+        else:
+            content, clean = merge(ours, base_blob, theirs, short)
+            write(path, mode, content)
+            status = "merged" if clean else "conflict"
+            conflicts = conflicts or not clean
+        print(f"{status} {path}")
+
+    old_paths = manifest(base, base_files)
+    if old_paths is None:
+        print(f"no manifest at base {base[:7]}; no files deleted")
+    else:
+        for path in old_paths:
+            if path in paths or path not in head_files:
+                continue
+            why = unsafe(path)
+            if why is None and base_files.get(path, ("",))[0] not in REGULAR:
+                why = f"is not a regular file in {base[:7]}"
+            if why:
+                print(f"update: skipping base manifest entry {path!r}: it {why}", file=sys.stderr)
+                continue
+            if gate_protected(path):
+                print(f"manual {path}")
+                manual = True
+            elif head_files[path][1] == base_files[path][1]:
+                git("rm", "-q", "--", path)
+                print(f"deleted {path}")
+            else:
+                print(f"kept {path}")
+
+    write(UPSTREAM, "100644", f"{new}\n".encode())
+    git("commit", "-q", "-m", f"Update factory to {short}")
+    print(f"committed on branch {branch}; review it, resolve any conflicts there, then merge it")
+    if manual:
+        print("the manual files were not changed; apply upstream's change to each one by hand in a direct PR "
+              "to the base branch")
+    return 1 if conflicts else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

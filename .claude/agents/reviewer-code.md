@@ -34,6 +34,8 @@ is in the main checkout; your one file goes there.
    Read the changed files in full where the diff isn't enough.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-code.md`). Check whether each finding was fixed.
+5. `factory/local/reviewer-code.md` in the worktree, if it exists:
+   the project's conventions for code review. A missing file means no project additions.
 
 ## Checks are done
 

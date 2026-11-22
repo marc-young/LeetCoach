@@ -22,7 +22,7 @@ tell the user; never work around it.
 
 ```
 intake (opus)      → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
-route (script)     → reviewers + models from risk/surfaces via config.json
+route (script)     → reviewers + models from risk/surfaces via config.json merged with config.local.json
 worktree           → factory/<job-id> from origin/<base>
 spec-writer (opus) → spec.md
 builder (opus)     → commits; the first push opens a draft PR "Closes #<n>"
@@ -32,9 +32,10 @@ approver (opus)    → APPROVE: sync origin/<base>, gate, gh pr merge
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
 ```
 
-A job has at most `max_rounds` build rounds (`config.json`); a round is one
-build → gate → review pass. `factory/bin/job advance` sends the job to
-`needs-human` instead of another round when the last one fails.
+A job has at most `max_rounds` build rounds (`config.json` merged with
+`config.local.json`); a round is one build → gate → review pass.
+`factory/bin/job advance` sends the job to `needs-human` instead of another
+round when the last one fails.
 
 ## Files
 
@@ -44,11 +45,15 @@ through the scripts. `factory/jobs/` is gitignored runtime state.
 
 ```
 <repo>/factory/config.json                     concurrency, rounds, labels, routing, prices
+<repo>/factory/config.local.json               the project's changes to config.json; merged over it
+<repo>/factory/local/<agent>.md                the project's additions for one agent
 <repo>/factory/checks.sh                       the repo's checks; the gate runs it
 <repo>/factory/bin/job                         the only writer of job.json
 <repo>/factory/bin/gate                        runs checks.sh in a worktree → round-N/checks.md
 <repo>/factory/bin/route                       risk + surfaces → the job's agents
 <repo>/factory/bin/resume-at                   limits.json → the cron time to resume at after a limit
+<repo>/factory/bin/update                      merges a new software-factory version; --check files the update issue
+<repo>/factory/update.off                      if it exists, /factory run doesn't run update --check
 <repo>/factory/jobs/<job-id>/job.json          the job's state; the dashboard reads it
 <repo>/factory/jobs/<job-id>/issue.md          the issue, quoted as data
 <repo>/factory/jobs/<job-id>/intake.md         intake's decision, scope, risk, surfaces
@@ -87,9 +92,23 @@ Agents that open pages get ports. With `n` the job number (`004` → 4), the
 builder gets `5100 + 10n`, `reviewer-ux` `5101 + 10n` and `reviewer-ui`
 `5102 + 10n` (`ports` in `config.json`).
 
-Name the builder `builder-<id>`. Resume it with `SendMessage` to that name
-when this session spawned it; otherwise spawn a new `builder` with that name.
-Start every message to it with `<header>` too.
+To resume an agent with `SendMessage`, address it by the name you gave it when
+you spawned it, if the Agent tool takes a name; otherwise by the agent id in
+the Agent tool's spawn result. Note that id when you spawn an agent you may
+need to resume: the builder, and every agent the missing-file rule covers. If
+`SendMessage` is a deferred tool, load it with ToolSearch before its first use.
+When you have neither a name nor an id (another session spawned the agent, or
+the session restarted), spawn a new agent of the same type with the same
+`<header>` and its step's prompt, and tell it that it is resuming and what it
+must finish. For the missing-file rule, this new agent counts as the one
+resume: if its file is still missing when it returns, stop this job and tell
+the user.
+
+When the Agent tool takes a name, name the builder `builder-<id>` and resume it
+by that name; otherwise resume it by its agent id. When this session can't
+address it, spawn a new `builder` told it is resuming (it reads `build.md` and
+`git log` to see how far the last one got). Start every message to it with
+`<header>` too.
 
 An agent that ends with a usage-limit error instead of its one-line reply has
 not failed. Don't `advance` its job: run the job's current step again, as under
@@ -97,7 +116,9 @@ not failed. Don't `advance` its job: run the job's current step again, as under
 
 An agent that returns without its file (`intake.md`, `spec.md`, `build.md`,
 `decision.md` or `round-<N>/review-<r>.md`) has given no result, even if its
-reply has a verdict. Resume that agent once with `SendMessage`:
+reply has a verdict. Resume that agent once with `SendMessage`, by name or
+agent id (or spawn a new one told it is resuming when you have neither, as
+above):
 `<header> Your file <path> is missing. It is required: write it, then reply.`
 If the file is still missing when it returns, stop this job and tell the user
 which agent and which file. Never write the file for the agent. A usage-limit
@@ -122,7 +143,7 @@ decision (if `intake.md` is missing, apply the missing-file rule):
 `factory/bin/job advance <id> build` and go to **build**. If it refuses because
 `spec.md` doesn't exist, apply the missing-file rule to `spec-writer`.
 
-**build.** Spawn or resume `builder-<id>` with
+**build.** Spawn or resume the builder with
 `<header> Build round <N>. Port: <port>.` plus what this round is for: the
 gate's `round-<N-1>/checks.md`, the reviews in `round-<N-1>/`, or
 `feedback-<k>.md`. When it returns, read `build.md`'s first line:
@@ -183,20 +204,26 @@ stage, and later `queue` runs retry the cleanup.
 
 ## /factory run
 
-1. Run `factory/bin/job queue`. Each line is `action  issue  job  stage  note`:
+1. Unless `factory/update.off` exists, run `factory/bin/update --check` once
+   and relay its output in one line. If it exits non-zero, report that and
+   continue the run. It files a `factory`-labelled "Update the factory from
+   software-factory" issue when upstream is newer, so the `job queue` below
+   picks it up. Run it only here: not on each queue refresh, and not for
+   `/factory run <n>`.
+2. Run `factory/bin/job queue`. Each line is `action  issue  job  stage  note`:
    `resume` (pick it up from its stage), `new` (no job yet), `hold` (no free
    slot), `wait` (needs the author or you) or `skip`. The script enforces
    `concurrency`: every job in a running stage holds a slot, and only as many
    `new` and replied `needs-info` lines as there are free slots come out as
    `new` or `resume`; the rest are `hold`. `job create` and the
    `needs-info → intake` move refuse when no slot is free.
-2. Start every `resume` and `new` line, nothing else. Don't judge issues
+3. Start every `resume` and `new` line, nothing else. Don't judge issues
    yourself: every new issue goes to intake, which decides whether it gets
    built. For a new issue, `factory/bin/job create <n>` prints the job id;
    start it at **intake**.
-3. Each time a job finishes, run `factory/bin/job queue` again and start its
+4. Each time a job finishes, run `factory/bin/job queue` again and start its
    `resume` lines you aren't already running and its `new` lines.
-4. When nothing is queued or running, print `factory/bin/job summary <ids>`
+5. When nothing is queued or running, print `factory/bin/job summary <ids>`
    for the jobs this run touched, then list what waits on a human: PRs to
    review (merge one to approve it, or give feedback with `/factory`) and
    questions waiting on authors.
@@ -218,7 +245,7 @@ tabs. Keep exactly one scheduled task with prompt `/factory run`,
 already booked at that cron, leave it. Otherwise `CronDelete` every
 `/factory run` task and `CronCreate` the new one.
 
-- When nothing is queued or running (step 4), `CronDelete` it.
+- When nothing is queued or running (step 5), `CronDelete` it.
 - When `factory/resume.off` exists, book nothing and `CronDelete` any
   `/factory run` task.
 - When the task fires while jobs are running normally, it is an ordinary
@@ -228,9 +255,9 @@ already booked at that cron, leave it. Otherwise `CronDelete` every
 
 ## /factory run <n>
 
-Run one issue with the same steps. If `factory/bin/job queue` shows a job for
-it, resume that job; otherwise `factory/bin/job create <n>`. Finish with the
-summary line for that job.
+Run one issue with the same steps, without the update check in step 1. If
+`factory/bin/job queue` shows a job for it, resume that job; otherwise
+`factory/bin/job create <n>`. Finish with the summary line for that job.
 
 ## /factory <anything>
 

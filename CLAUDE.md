@@ -92,4 +92,12 @@ Each job works in its own git worktree, a full checkout of the repo at
 `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
 read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
 
-The factory's scripts are ported to Windows (UTF-8 mode, `msvcrt` locking, scripts started through `sys.executable`); keep that if you update them from the reference. Run them from Git Bash.
+The factory comes from https://github.com/marc-young/software-factory. Its
+shipped files (listed in `factory/manifest.txt`) are never edited here: LeetCoach's
+tailoring lives in `factory/local/<agent>.md` and `factory/config.local.json`,
+and `factory/checks.sh` is LeetCoach's own. `factory/UPSTREAM` records the
+software-factory commit the shipped files came from. `/factory run` starts with
+`factory/bin/update --check`, which files an update issue when software-factory
+is newer; `factory/update.off` turns that off. Changes upstream makes to
+`.claude/settings.json` or `factory/config.json` are applied by hand in a direct
+PR, keeping LeetCoach's own allowlist entries. Run the scripts from Git Bash.

@@ -35,36 +35,15 @@ is in the main checkout; your one file goes there.
    Read the changed files in full where the diff isn't enough.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-security.md`). Check whether each finding was fixed.
-
-## This project's hot spots
-
-LeetCoach is single-user and localhost-only, with no accounts and no HTTP API
-(ADR 0002): Razor components call Core services directly. The risks are where
-untrusted text meets the machine:
-
-- **Bound to localhost**: nothing may make the app listen beyond localhost or add
-  an endpoint; it would expose the judge, which runs arbitrary code.
-- **The judge** (`Judging/`, `LeetCoach.Harness`) runs the user's and Claude's code.
-  It is not a sandbox (ADR 0006), but it must keep what it has: the Windows Job
-  Object limits, the nonce prefix on every result line (`Harness/Protocol.cs`) so a
-  solution's output can't forge a verdict, and loading from memory.
-- **The SQL judge** (`Judging/Sql`): queries are checked by ScriptDom
-  (`SqlQueryChecker`) before they run, schemas are rebuilt from Core's own parser
-  (`SqlSchema`) with quoted names, and each case runs in a rolled-back
-  transaction in a scratch database. String-built SQL is the thing to look for.
-- **Generated content** (Claude drafts, `Core/Generation`) is untrusted: it is shown
-  in the UI and run by the judge. Markdown goes through `MarkdownRenderer`
-  (Markdig with `DisableHtml()`); any other `MarkupString` or raw HTML is a finding.
-- **Secrets**: `Anthropic:ApiKey` comes from user secrets or `ANTHROPIC_API_KEY`
-  and must never be logged, shown, exported or committed.
-- **Files**: Catalogue import/export and run directories (`RunDirectory`) must not
-  take paths from content.
+5. `factory/local/reviewer-security.md` in the worktree, if it exists:
+   the project's hot spots (auth, data access rules, payment and
+   webhook code, where user input meets queries or HTML). A missing file means no project additions.
 
 ## What to look for
 
 - **Access control**: every new or changed endpoint, handler or query checks who
   the caller is and that they own what they touch. Database or storage rules
-  that open data to the wrong readers. (Here: no new endpoints at all, as above.)
+  that open data to the wrong readers.
 - **Input**: user input is validated, and never reaches SQL, shell commands,
   file paths or templates unescaped.
 - **XSS**: raw HTML rendering, markdown rendering, and user-supplied strings put

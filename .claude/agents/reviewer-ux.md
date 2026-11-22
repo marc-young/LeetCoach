@@ -33,6 +33,8 @@ is in the main checkout; your one file goes there.
 3. The change: `git log --oneline <base>..HEAD` and `git diff <base>...HEAD`.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-ux.md`). Check whether each finding was fixed.
+5. `factory/local/reviewer-ux.md` in the worktree, if it exists: the kinds of
+   users the app has. A missing file means no project additions.
 
 ## Look at it
 
@@ -54,13 +56,8 @@ Other jobs run dev servers too, so never kill by process name.
 
 - The flow does what the spec promises, with no dead ends.
 - Loading, empty and error states exist and say something useful.
-- Each kind of user the change affects gets a sensible path, following the
-  patterns the app already uses. LeetCoach has one user, its owner, practising
-  for coding interviews on their own machine: there is no sign-in and no roles.
-  What varies is their setup and their data: a new database with nothing
-  attempted yet, a long history of Attempts with Reviews due, no Anthropic API key
-  (generation switched off), no LocalDB (SQL switched off), and the Algorithms,
-  LINQ and SQL Problem Sets. Use `CONTEXT.md`'s terms in copy.
+- Each kind of user the change affects (signed out, signed in, different roles)
+  gets a sensible path, following the patterns the app already uses.
 - The copy is short, plain and consistent with the rest of the app.
 - Accessibility: real buttons and links, labels, focus order, keyboard use, and
   alt text.

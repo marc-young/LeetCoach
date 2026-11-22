@@ -8,8 +8,15 @@ Usage:
 
 The gate runs the main checkout's factory/checks.sh inside the job's worktree,
 so a branch can't change the checks it is judged by. It also fails when the
-branch modifies or deletes a file matching config.json `protected_paths`
-(fnmatch patterns, where `*` also matches `/`). Adding new files is fine.
+branch modifies or deletes a file matching `protected_paths` (config.json merged
+with config.local.json), or adds, modifies or deletes one matching the built-in
+FACTORY_FILES, which a local `protected_paths` list can't drop. FACTORY_FILES
+includes files that change the factory just by existing (config.local.json,
+factory/local/*, and factory/local itself, which could be a symlink), so only a
+human adds them, on the base branch. Both are fnmatch patterns, where `*` also
+matches `/`, matched case-insensitively on every platform: on a case-insensitive
+file system `factory/LOCAL/x.md` is `factory/local/x.md`. Adding other new files
+is fine.
 """
 
 import fnmatch
@@ -26,10 +33,17 @@ if os.name == "nt" and not sys.flags.utf8_mode:
     os.environ["PYTHONUTF8"] = "1"
     sys.exit(subprocess.run([sys.executable, *sys.argv]).returncode)
 
+sys.dont_write_bytecode = True  # no __pycache__ in factory/bin/
+import factory_config  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 FACTORY = REPO / "factory"
-CONFIG = json.loads((FACTORY / "config.json").read_text())
+CONFIG = factory_config.load(FACTORY)
 CHECKS = FACTORY / "checks.sh"
+# Always protected, additions included: a local protected_paths replaces the shipped list whole.
+# "factory/local" itself: a branch could add it as a symlink to files it controls.
+FACTORY_FILES = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
+                 "factory/config.local.json", "factory/local", "factory/local/*"]
 TAIL = 80
 
 
@@ -45,16 +59,26 @@ def git(worktree, *args):
     return res.stdout
 
 
+def matches(path, patterns):
+    """Case-folded fnmatch: a case-insensitive file system can't sneak a path past a pattern."""
+    return any(fnmatch.fnmatchcase(path.casefold(), pattern.casefold()) for pattern in patterns)
+
+
 def protected_changes(worktree):
-    """Existing files under protected_paths that the branch modified or deleted."""
+    """FACTORY_FILES the branch touched at all, and existing protected_paths it modified or deleted."""
     diff = git(worktree, "diff", "--name-status", f"origin/{CONFIG['base_branch']}...HEAD")
     hits = []
     for line in diff.splitlines():
         status, *paths = line.split("\t")
+        # Every path counts here, a rename's or copy's new path too: adding one is a change.
+        factory = [p for p in paths if matches(p, FACTORY_FILES)]
+        if factory:
+            hits.append(f"{status[0]} {factory[0]}")
+            continue
         if status.startswith("A"):
             continue
         old = paths[0]  # for renames and copies, the original path
-        if any(fnmatch.fnmatch(old, pattern) for pattern in CONFIG["protected_paths"]):
+        if matches(old, CONFIG["protected_paths"]):
             hits.append(f"{status[0]} {old}")
     return hits
 
