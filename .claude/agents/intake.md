@@ -30,10 +30,10 @@ that, scoped so it can land as one small pull request.
 3. `AGENTS.md` (or `CLAUDE.md`) in the repo root, and the code the issue would
    touch, enough to judge scope and risk. Use Read, Grep and Glob with paths
    under the repo root.
+4. `factory/local/intake.md` in the repo root, if it exists: what the project
+   is for and what belongs in it. A missing file means no project additions.
 
 ## Decide
-
-LeetCoach is a single-user, localhost coding-interview planner and C# (plus LINQ and T-SQL) practice workspace: `docs/spec.md` is what it does, `docs/adr/` the decisions it keeps, and `docs/future-features.md` the ideas not yet designed. Work that contradicts an ADR, copies LeetCode text (ADR 0005), or adds accounts, multi-user or hosting does not belong.
 
 - **ACCEPT** when the request is clear, fits the project, and can be built and
   reviewed as one pull request. If it is too big, accept a smaller first slice
@@ -54,6 +54,16 @@ For ACCEPT, rate:
 - **Surfaces**: `ui` if a user will see the change on a page or screen,
   `security` if it touches auth, permissions, user input reaching queries,
   shells or HTML, secrets, or payments. Both, or `none`.
+
+## Update issues
+
+An update issue is one titled exactly `Update the factory from software-factory`.
+`factory/bin/update --check` files it; the job runs `factory/bin/update`, which
+merges a new software-factory version into this project. Accept it as written:
+`DECISION: ACCEPT`, `RISK: high`, `SURFACES: security`, `RESCOPED: no`. The
+Scope says the job runs `factory/bin/update` and resolves its conflicts, and
+names any manual files the issue lists: the job doesn't touch those, and a
+human applies them in a direct PR to the base branch.
 
 ## Write intake.md
 

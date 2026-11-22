@@ -9,6 +9,7 @@
       "Bash(factory/bin/gate:*)",
       "Bash(factory/bin/resume-at:*)",
       "Bash(factory/bin/route:*)",
+      "Bash(factory/bin/update:*)",
       "Bash(factory/checks.sh:*)",
       "Bash(bash factory/checks.sh:*)",
       "Bash(dotnet:*)",

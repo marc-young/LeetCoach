@@ -35,6 +35,9 @@ if os.name == "nt" and not sys.flags.utf8_mode:
     os.environ["PYTHONUTF8"] = "1"
     sys.exit(subprocess.run([sys.executable, *sys.argv]).returncode)
 
+sys.dont_write_bytecode = True  # no __pycache__ in factory/bin/
+import factory_config  # noqa: E402
+
 try:
     import fcntl
 except ImportError:  # Windows has no flock; msvcrt locks a byte range instead.
@@ -57,7 +60,7 @@ REPO = Path(__file__).resolve().parents[2]
 FACTORY = REPO / "factory"
 JOBS = FACTORY / "jobs"
 BIN = FACTORY / "bin"
-CONFIG = json.loads((FACTORY / "config.json").read_text())
+CONFIG = factory_config.load(FACTORY)
 LABELS = CONFIG["labels"]
 BASE = CONFIG["base_branch"]
 MARKER = "<!-- factory -->"
@@ -314,7 +317,7 @@ def cost_usd(job):
             if tokens == 0:
                 continue
             if model not in prices:
-                die(f"no price for model {model} in factory/config.json prices_usd_per_mtok")
+                die(f"no price for model {model} in prices_usd_per_mtok in factory/config.json or factory/config.local.json")
             p = prices[model]
             split = u.get("cache_creation") or {}
             write_1h = split.get("ephemeral_1h_input_tokens", 0)

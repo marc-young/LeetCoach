@@ -37,6 +37,9 @@ one file goes there.
    `intake.md`, `spec.md`, `build.md`, any `feedback-*.md`, and every
    `round-*/` folder (`checks.md` and the reviews).
 3. The change: `git log --oneline <base>..HEAD` and `git diff <base>...HEAD`.
+4. `factory/local/approver.md` in the worktree, if it exists: the project's
+   additions to the ESCALATE list below. They add to the list and never remove
+   anything from it. A missing file means no project additions.
 
 ## Decide
 
@@ -57,21 +60,15 @@ ESCALATE if any of them fails, or if the change:
   dependency;
 - rests on a spec Assumption that is really a product or business decision, such
   as pricing, public copy about the business, or what is free versus paid.
-- adds an EF Core migration (`src/LeetCoach.Infrastructure/Persistence/Migrations`):
-  it runs against the user's real database at the next startup;
-- changes how Attempts become schedules (`Scheduling/`, FSRS, `PatternSchedule`,
-  replay) or stores scheduling state (ADR 0003, ADR 0004);
-- changes the judge's isolation or protocol: the Job Object, the harness's
-  nonce-prefixed JSON, the `tr-TR` culture, `Assembly.Load` from memory, the SQL
-  judge's scratch databases and rolled-back transactions (ADR 0006, 0007, 0009, 0010);
-- changes the generation prompts or how often Claude is called (`Core/Generation`,
-  `GenerationPrompt`, the Claude client): that spends the user's API money;
-- edits an existing ADR, a §11 decision in `docs/spec.md`, or `CONTEXT.md`'s terms;
-- edits an existing Problem in `data/catalogue.json` (the import never updates an
-  existing database row, so the user won't see the change) or adds Problem text
-  that may copy LeetCode (ADR 0005);
-- changes `Directory.Build.props`, `Directory.Packages.props`, `global.json` or the
-  analyzer suppressions.
+
+## Update issues
+
+An update issue is one titled exactly `Update the factory from software-factory`.
+On one, ESCALATE when the `factory/bin/update` output in build.md, or the issue
+body, lists any `manual` file. In `## For the human`, name each file and say to
+apply upstream's change to it in a direct PR to the base branch. Otherwise
+decide as usual; that includes checking that the diff holds only the script's
+changes plus conflict resolutions.
 
 ## Write decision.md
 
