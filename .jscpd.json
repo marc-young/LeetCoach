@@ -1,0 +1,22 @@
+{
+  "format": [
+    "csharp"
+  ],
+  "formatsExts": {
+    "csharp": [
+      "cs",
+      "razor"
+    ]
+  },
+  "ignore": [
+    "**/bin/**",
+    "**/obj/**",
+    "**/Migrations/**",
+    "**/.claude/**",
+    "**/factory/**"
+  ],
+  "gitignore": false,
+  "threshold": 0,
+  "minLines": 5,
+  "minTokens": 50
+}
