@@ -1,0 +1,25 @@
+# Habit Hooks: code-smell coaching for the agents that build LeetCoach.
+# Decisions behind these settings: https://claude.ai/artifact/SDZwJcaSfHuXtizCHc6xub
+
+plugins = ["csharp", "generic"]
+
+# A generic-only project scans nothing unless it names its files. EF Core
+# migrations are generated (see .editorconfig), so they are left out.
+files = [
+  "src/**/*.cs",
+  "src/**/*.razor",
+  "tests/**/*.cs",
+  "!**/Migrations/*.cs",
+]
+
+[scope]
+# Factory branches (factory/<job-id>) are measured against main from their merge base.
+autoBranchOffMain = true
+
+# Splitting a large file is its own job, not part of a feature branch, so
+# these two coach without failing the run.
+[smells.oversized-file]
+severity = "suggested"
+
+[smells.duplicated-code]
+severity = "suggested"

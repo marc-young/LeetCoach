@@ -1,0 +1,12 @@
+# A vendored C# plugin. It reads the C# compiler's own diagnostics rather than
+# spawning a separate linter: Directory.Build.props turns on the rules in
+# habit.globalconfig and logs each project's compile to obj/habit-hooks.sarif.
+language = "csharp"
+files = ["**/*.cs", "!**/Migrations/*.cs"]
+sensors = [
+  { name = "roslyn", tool = "${python}", args = ["${dir}/sarif_sensor.py", "${detector:dotnet}", "--", "${files}"] },
+]
+transformers = []
+detectors = [
+  { name = "dotnet", kind = "command", install = "winget install Microsoft.DotNet.SDK.10" },
+]

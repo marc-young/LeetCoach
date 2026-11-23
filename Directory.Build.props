@@ -8,4 +8,23 @@
     <!-- CA1515 (make types internal) and CA1707 (underscores in test names) fight xUnit and Blazor conventions. -->
     <NoWarn>$(NoWarn);CA1515;CA1707</NoWarn>
   </PropertyGroup>
+
+  <!--
+    Code-smell diagnostics for habit-hooks (.habit-hooks/csharp). The rules run at suggestion
+    severity, so they never fail the build; each project's compile logs them to
+    obj/habit-hooks.sarif, which the habit-hooks sensor reads. A skipped (up-to-date) compile
+    leaves the last log in place, and it is still current.
+  -->
+  <PropertyGroup>
+    <ErrorLog>$(MSBuildProjectDirectory)/obj/habit-hooks.sarif,version=2.1</ErrorLog>
+    <!-- IDE0005 (unused usings) only runs in a build that generates documentation. -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591 and CS1573: missing XML comments and param tags. Comments explain why, not every member. -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SonarAnalyzer.CSharp" PrivateAssets="all" />
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory).habit-hooks/csharp/habit.globalconfig" />
+  </ItemGroup>
 </Project>

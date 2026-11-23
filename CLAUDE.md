@@ -66,6 +66,7 @@ Cross-cutting ideas that need several files to see:
 ## Conventions
 
 - Analyzers at `latest-recommended` with warnings as errors. CA1515 and CA1707 are suppressed. Use `[LoggerMessage]` source-generated logging, as elsewhere.
+- Code-smell rules for habit-hooks (Sonar's S138, S107, S3776, S134 and a few others, plus CA1502, IDE0005 and IDE0051/52) run at `suggestion` severity from `.habit-hooks/csharp/habit.globalconfig`, so they never fail the build. Every other rule Sonar turns on by default is turned off there; after upgrading `SonarAnalyzer.CSharp`, regenerate that list with `python .habit-hooks/csharp/sonar_defaults.py src/LeetCoach.Core/obj/habit-hooks.sarif`. Each compile logs its diagnostics to `obj/habit-hooks.sarif`, which `habit-hooks` reads. Run `habit-hooks` before declaring work done.
 - Code comments explain *why* and cite spec sections or ADRs. Match that style.
 - `docs/future-features.md` holds unscheduled ideas. A feature moves into `spec.md` once it is designed.
 
