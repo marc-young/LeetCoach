@@ -1,0 +1,52 @@
+@* A Draft Problem's solutions, each in its own panel, shown read-only. The page owns loading the draft. *@
+
+@{
+    var problem = Problem;
+    var sql = problem.IsSql;
+}
+
+<MudExpansionPanels Elevation="1" MultiExpansion="true">
+    <MudExpansionPanel Text="Reference Solution" Expanded="true">
+        <pre class="code-view">@problem.ReferenceSolution</pre>
+    </MudExpansionPanel>
+    @if (sql)
+    {
+        <MudExpansionPanel Text="Alternative Solution">
+            <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent query: it must give the same result on every case.</MudText>
+            <pre class="code-view">@problem.AlternativeSolution</pre>
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="@($"Plausible Mistakes ({problem.PlausibleMistakes.Count})")" Expanded="true">
+            <MudText Typo="Typo.caption" Class="muted d-block mb-2">Queries that look right but are wrong: each must fail at least one hidden case.</MudText>
+            @foreach (var mistake in problem.PlausibleMistakes)
+            {
+                <MudText Typo="Typo.body2" Class="mt-2">@mistake.Description</MudText>
+                <pre class="code-view">@mistake.Query</pre>
+            }
+        </MudExpansionPanel>
+    }
+    @if (!string.IsNullOrWhiteSpace(problem.PlainSolution))
+    {
+        <MudExpansionPanel Text="Plain Solution">
+            <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent solution that ignores the Answer Rules: it must pass every case and break at least one rule.</MudText>
+            <pre class="code-view">@problem.PlainSolution</pre>
+        </MudExpansionPanel>
+    }
+    @if (!string.IsNullOrWhiteSpace(problem.BruteForceSolution))
+    {
+        <MudExpansionPanel Text="Brute force">
+            <MudText Typo="Typo.caption" Class="muted d-block mb-2">An independent, slower solution: it must agree on every small case and exceed the Time Limit on a large one.</MudText>
+            <pre class="code-view">@problem.BruteForceSolution</pre>
+        </MudExpansionPanel>
+    }
+    @if (problem.CheckerCode is { } checker)
+    {
+        <MudExpansionPanel Text="Checker">
+            <pre class="code-view">@checker</pre>
+        </MudExpansionPanel>
+    }
+</MudExpansionPanels>
+
+@code {
+    [Parameter, EditorRequired]
+    public Problem Problem { get; set; } = default!;
+}
