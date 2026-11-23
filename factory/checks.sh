@@ -9,6 +9,10 @@
 # (Directory.Build.props), and the tests include the real judge. SQL tests skip
 # themselves when LocalDB isn't installed (SqlJudge.SkipUnlessAvailable).
 #
+# After the build, .habit-hooks/check.sh coaches the code smells this branch
+# added (exit 1 on an enforced one), and a branch that changes habit-hooks config
+# fails. Both report after the tests, so one round shows everything.
+#
 # The Catalogue-wide tests judge all 544 Catalogue Problems and take most of the
 # suite's ~25 minutes. They run only when the branch changes something they
 # depend on (the paths below); otherwise the rest of the suite runs in a few
@@ -40,36 +44,91 @@ if [[ -n "$mode" && "$mode" != full && "$mode" != fast ]]; then
   echo "checks.sh: FACTORY_CHECKS must be full or fast, not '$mode'." >&2
   exit 2
 fi
+
+base="origin/$(python3 -c 'import json; print(json.load(open("factory/config.json"))["base_branch"])')"
+fork=$(git merge-base "$base" HEAD 2>/dev/null) || fork=""
+
+# Committed on the branch, plus uncommitted and untracked work (the builder runs this before committing).
+branch_changes() {
+  { git diff --name-only "$fork"; git ls-files --others --exclude-standard; } | sort -u
+}
+
 if [[ -z "$mode" ]]; then
-  base="origin/$(python3 -c 'import json; print(json.load(open("factory/config.json"))["base_branch"])')"
-  if ! fork=$(git merge-base "$base" HEAD 2>/dev/null); then
+  if [[ -z "$fork" ]]; then
     mode=full
     echo "checks.sh: can't find where HEAD left $base; running the full suite." >&2
   else
     mode=fast
-    # Committed on the branch, plus uncommitted and untracked work (the builder runs this before committing).
     while IFS= read -r path; do
       if [[ -n "$path" ]] && catalogue_inputs "$path"; then
         mode=full
         echo "checks.sh: $path can affect Catalogue Problems; running the full suite." >&2
         break
       fi
-    done < <({ git diff --name-only "$fork"; git ls-files --others --exclude-standard; } | sort -u)
+    done < <(branch_changes)
   fi
+fi
+
+# What decides which code smells habit-hooks reports, and how strictly. The gate's
+# protected_paths only covers files that already exist, and a new file here (an
+# override under .habit-hooks/, a nested .editorconfig turning a rule off) can
+# switch a check off just as well. These are the user's to change, never a branch's.
+habit_hooks_config() {
+  case "$1" in
+    .habit-hooks/* | .jscpd.json | .editorconfig | */.editorconfig | *.globalconfig) return 0 ;;
+  esac
+  return 1
+}
+
+config_changes=()
+if [[ -z "$fork" ]]; then
+  config_changes=("(can't tell what this branch changed: $base isn't an ancestor of HEAD)")
+else
+  while IFS= read -r path; do
+    if [[ -n "$path" ]] && habit_hooks_config "$path"; then
+      config_changes+=("$path")
+    fi
+  done < <(branch_changes)
+fi
+if [[ ${#config_changes[@]} -gt 0 && "${HABIT_HOOKS_CONFIG_CHANGE:-}" == approved ]]; then
+  echo "checks.sh: HABIT_HOOKS_CONFIG_CHANGE=approved, so these habit-hooks config changes are allowed: ${config_changes[*]}" >&2
+  config_changes=()
 fi
 
 dotnet build --nologo
 
+# habit-hooks runs before the tests but reports after them, so its summary is the
+# last thing in the log, where the gate's tail shows it. Its script comes from the
+# checkout this file is in (the gate runs the main checkout's), so a branch can't
+# change how it is judged.
+habit_hooks_log="$(mktemp)"
+trap 'rm -f "$habit_hooks_log"' EXIT
+habit_hooks_code=0
+bash "$(dirname "${BASH_SOURCE[0]}")/../.habit-hooks/check.sh" >"$habit_hooks_log" 2>&1 || habit_hooks_code=$?
+
+tests_code=0
 case "$mode" in
   full)
-    dotnet test --no-build ;;
+    dotnet test --no-build || tests_code=$? ;;
   *)
     echo "checks.sh: no Catalogue inputs changed; skipping the Catalogue-wide tests." >&2
-    dotnet test --no-build \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.ProblemVerifierTests.Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs" \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.Every_reference_solution_passes_every_test_case_with_headroom" \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_linq_problem_passes_fluency_verification_unchanged" \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_linq_problems_plain_solution_is_refused_by_its_answer_rules_at_the_loop" \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_sql_problem_passes_relational_verification_unchanged" \
-      --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueCultureTests.Every_culture_naive_variant_of_a_linq_reference_solution_fails_a_test_case" ;;
+    dotnet test --no-build       --filter-not-method "LeetCoach.Infrastructure.Tests.ProblemVerifierTests.Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs"       --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.Every_reference_solution_passes_every_test_case_with_headroom"       --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_linq_problem_passes_fluency_verification_unchanged"       --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_linq_problems_plain_solution_is_refused_by_its_answer_rules_at_the_loop"       --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueTests.A_sql_problem_passes_relational_verification_unchanged"       --filter-not-method "LeetCoach.Infrastructure.Tests.CatalogueCultureTests.Every_culture_naive_variant_of_a_linq_reference_solution_fails_a_test_case"       || tests_code=$? ;;
 esac
+
+echo
+cat "$habit_hooks_log"
+if [[ ${#config_changes[@]} -gt 0 ]]; then
+  echo
+  echo "checks.sh: FAIL: this branch changes habit-hooks config, which only the user changes:"
+  printf '  %s
+' "${config_changes[@]}"
+  echo "Revert these. If a smell can't be fixed within this job, say so in build.md instead."
+fi
+if [[ $tests_code -ne 0 ]]; then
+  echo "checks.sh: FAIL: dotnet test exited $tests_code (its output is above the habit-hooks report)."
+  exit "$tests_code"
+fi
+if [[ ${#config_changes[@]} -gt 0 ]]; then
+  exit 1
+fi
+exit "$habit_hooks_code"

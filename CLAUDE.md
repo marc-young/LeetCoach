@@ -66,9 +66,18 @@ Cross-cutting ideas that need several files to see:
 ## Conventions
 
 - Analyzers at `latest-recommended` with warnings as errors. CA1515 and CA1707 are suppressed. Use `[LoggerMessage]` source-generated logging, as elsewhere.
-- Code-smell rules for habit-hooks (Sonar's S138, S107, S3776, S134 and a few others, plus CA1502, IDE0005 and IDE0051/52) run at `suggestion` severity from `.habit-hooks/csharp/habit.globalconfig`, so they never fail the build. Every other rule Sonar turns on by default is turned off there; after upgrading `SonarAnalyzer.CSharp`, regenerate that list with `python .habit-hooks/csharp/sonar_defaults.py src/LeetCoach.Core/obj/habit-hooks.sarif`. Each compile logs its diagnostics to `obj/habit-hooks.sarif`, which `habit-hooks` reads. Run `habit-hooks` before declaring work done.
 - Code comments explain *why* and cite spec sections or ADRs. Match that style.
 - `docs/future-features.md` holds unscheduled ideas. A feature moves into `spec.md` once it is designed.
+
+## Habit Hooks
+
+[habit-hooks](https://github.com/habit-hooks/habit-hooks) reports code smells with a coaching guide for each. Run `bash .habit-hooks/check.sh` before declaring work done; it checks what the branch changed since it left `origin/main` (pass `--all` for everything) and exits 0 clean, 1 for an enforced smell, 2 when it couldn't run. Fix each smell as its guide says, never by gaming the measure. `factory/checks.sh` runs it too, after the build.
+
+- **Install** (once per machine): habit-hooks from upstream main, because 1.5.0 on PyPI reports clean on Windows after its jscpd scan found nothing: `pip install --user "habit-hooks @ git+https://github.com/habit-hooks/habit-hooks@main" "habit-hooks-generic @ git+https://github.com/habit-hooks/habit-hooks@main#subdirectory=plugins/generic"` (both in one command, or pip takes the generic plugin from PyPI). Also `npm i -g jscpd@4` (jscpd 5 reports paths habit-hooks can't key). `check.sh` finds pip's user scripts directory itself.
+- **C# rules**: Sonar's S138, S107, S3776, S134 and a few others, plus CA1502, IDE0005 and IDE0051/52, run at `suggestion` severity from `.habit-hooks/csharp/habit.globalconfig` (loaded by `Directory.Build.props`), so they never fail the build. Each compile logs them to its project's `obj/habit-hooks.sarif`, which the sensor (`.habit-hooks/csharp/sarif_sensor.py`) reads. It refuses to answer when a log is missing, stale or shows a coached rule switched off, and in-source suppressions don't hide a coached rule. Every other rule Sonar turns on by default is turned off by ID; after upgrading `SonarAnalyzer.CSharp`, regenerate that list with `python .habit-hooks/csharp/sonar_defaults.py src/LeetCoach.Core/obj/habit-hooks.sarif`. Sensor tests: `python -m unittest discover -s .habit-hooks/csharp -p "test_*.py"`.
+- **Snoozes**: `.habit-hooks/snooze.json` holds the findings the user accepted. Editing a file brings its findings back. Only the user snoozes: `habit-sensors --all | habit-snooze --snooze`, and now and then `habit-sensors --all --no-snooze | habit-snooze --prune`.
+- **The user's configuration**: `.habit-hooks/`, `.jscpd.json`, any `.editorconfig` and `*.globalconfig`. `factory/checks.sh` fails a branch that changes any of them; set `HABIT_HOOKS_CONFIG_CHANGE=approved` for a run of your own that does so on purpose.
+- Build a checkout from one spelling of its path. Building a worktree from `C:/Repos/LeetCoach/…` when its earlier builds ran from `C:/Repos/leetcoach/…` missed the migrations' `generated_code` section of `.editorconfig` and failed CA1861 on them; building again from the earlier spelling passed.
 
 ## Software factory
 

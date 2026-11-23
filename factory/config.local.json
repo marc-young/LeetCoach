@@ -1,3 +1,11 @@
 {
-  "concurrency": 3
+  "concurrency": 3,
+  "protected_paths": [
+    ".claude/settings.json",
+    "factory/checks.sh",
+    "factory/config.json",
+    ".habit-hooks/*",
+    ".jscpd.json",
+    ".editorconfig"
+  ]
 }
