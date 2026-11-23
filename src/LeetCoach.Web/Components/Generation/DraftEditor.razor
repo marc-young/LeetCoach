@@ -82,17 +82,14 @@
         else
         {
             @:Inputs are JSON arrays with one value per parameter (@string.Join(", ", problem.Signature.Parameters.Select(p => $"{p.Type} {p.Name}"))).
-        }
-        @if (sql)
-        {
-        }
-        else if (fluency)
-        {
-            @:An <code>IEnumerable</code> parameter can take a sequence object, such as <code>{"items": [1, 2], "maxPasses": 1}</code>, to check how it is read.
-        }
-        else
-        {
-            @:A large case's input comes from generator code and its output is computed by the Reference Solution.
+            @if (fluency)
+            {
+                @:An <code>IEnumerable</code> parameter can take a sequence object, such as <code>{"items": [1, 2], "maxPasses": 1}</code>, to check how it is read.
+            }
+            else
+            {
+                @:A large case's input comes from generator code and its output is computed by the Reference Solution.
+            }
         }
         Changing any test case or solution re-runs verification when you save.
     </MudText>

@@ -97,12 +97,7 @@
                 <MudText Typo="Typo.body2"><b>@failed.Error</b></MudText>
                 @if (failed.Details.Count > 0)
                 {
-                    <ul class="job-details">
-                        @foreach (var detail in failed.Details)
-                        {
-                            <li>@detail</li>
-                        }
-                    </ul>
+                    @DetailList(failed.Details)
                 }
             </MudAlert>
         }
@@ -279,6 +274,15 @@
             _busy = false;
         }
     }
+
+    /// <summary>A failed save's details, one item each, as the generation job cards list them.</summary>
+    private static RenderFragment DetailList(IReadOnlyList<string> details) =>
+        @<ul class="job-details">
+            @foreach (var detail in details)
+            {
+                <li>@detail</li>
+            }
+        </ul>;
 
     public void Dispose()
     {
