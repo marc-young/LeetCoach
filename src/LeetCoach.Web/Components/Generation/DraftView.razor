@@ -1,0 +1,108 @@
+@* A Draft Problem as the reviewer reads it: statement, facts, Test Cases and solutions. The page owns loading and the review actions. *@
+@inject MarkdownRenderer Markdown
+
+@{
+    var problem = Problem;
+    var sql = problem.IsSql;
+    var fluency = Fluency;
+}
+
+<div class="draft-grid">
+    <MudPaper Class="pa-5" Elevation="1">
+        <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
+        <AnswerRulesBox Rules="problem.AnswerRules" />
+        @if (sql)
+        {
+            <SqlSchemaView Schema="@problem.Schema" />
+        }
+        @foreach (var (example, index) in problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).Select((e, i) => (e, i)))
+        {
+            <div class="example">
+                <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
+                @if (sql)
+                {
+                    <SqlInputTables Json="@example.InputJson" Schema="@problem.Schema" />
+                    <RowsTable Json="@example.ExpectedJson" Caption="@(problem.Comparison == ComparisonMode.Exact ? "Result (in this order)" : "Result (rows in any order)")" />
+                }
+                else
+                {
+                <pre><b>Input:</b> @Display.ExampleInput(problem.Signature, example.InputJson)
+<b>Output:</b> @example.ExpectedJson</pre>
+                }
+            </div>
+        }
+
+        <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Hints</MudText>
+        @foreach (var hint in problem.Hints.OrderBy(h => h.Order))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
+                <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
+            </MudAlert>
+        }
+
+        @if (problem.SimilarLeetCodeUrl is { } similar)
+        {
+            <MudText Typo="Typo.body2" Class="mt-4">Similar: <MudLink Href="@similar" Target="_blank" rel="noopener">@similar</MudLink></MudText>
+        }
+    </MudPaper>
+
+    <MudPaper Class="pa-5" Elevation="1">
+        @if (sql)
+        {
+            <MudText Typo="Typo.subtitle1" Class="mb-1">Tables</MudText>
+            <SqlSchemaView Schema="@problem.Schema" />
+        }
+        else
+        {
+            <MudText Typo="Typo.subtitle1" Class="mb-1">Signature</MudText>
+            <pre class="code-view">@StarterCode.For(problem).Trim()</pre>
+        }
+        <MudSimpleTable Dense="true" Elevation="0" Class="mt-2 facts">
+            <tbody>
+                <tr><td class="muted">Comparison</td><td>@Display.Comparison(problem.Comparison)</td></tr>
+                @if (fluency)
+                {
+                    <tr><td class="muted">Answer Rules</td><td>@string.Join(", ", AnswerRuleCatalog.In(problem.AnswerRules).Select(r => r.Title))</td></tr>
+                }
+                <tr><td class="muted">Time Limit</td><td>@problem.TimeLimitMs ms per test case</td></tr>
+                <tr><td class="muted">Source</td><td>@(problem.Source == ProblemSource.Generated ? "Generated" : "Seed")@(problem.Source == ProblemSource.Generated ? $", {Display.LocalTime(problem.CreatedAt)}" : "")</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+</div>
+
+<MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-5 mb-2">Test cases</MudText>
+<MudTable Items="problem.TestCases.OrderBy(t => t.IsHidden).ThenBy(t => t.Order)" Elevation="1" Dense="true" Breakpoint="Breakpoint.Sm" Class="mb-4 case-table">
+    <HeaderContent>
+        <MudTh>Kind</MudTh>
+        <MudTh>Input</MudTh>
+        <MudTh>Expected</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Kind">
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(context.IsLarge ? Color.Secondary : context.IsHidden ? Color.Default : Color.Primary)">@TestCaseText.KindOf(context)</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Input">
+            @if (context.IsLarge)
+            {
+                <pre class="code-view small">@context.GeneratorCode</pre>
+            }
+            else
+            {
+                <code>@(sql ? TestCaseText.Truncate(context.InputJson) : Display.ExampleInput(problem.Signature, context.InputJson))</code>
+            }
+        </MudTd>
+        <MudTd DataLabel="Expected"><code>@TestCaseText.Truncate(context.ExpectedJson)</code></MudTd>
+    </RowTemplate>
+</MudTable>
+
+<DraftSolutionPanels Problem="Problem" />
+
+@code {
+    [Parameter, EditorRequired]
+    public Problem Problem { get; set; } = default!;
+
+    /// <summary>Whether the draft is verified by the Fluency profile (spec §12.3), so its Answer Rules are listed.</summary>
+    [Parameter]
+    public bool Fluency { get; set; }
+}
