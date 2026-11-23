@@ -2,8 +2,6 @@
 @implements IAsyncDisposable
 @inject WorkspaceService Workspace
 @inject PauseBroadcast PauseBroadcast
-@inject MarkdownRenderer Markdown
-@inject ThemeState ThemeState
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
@@ -47,72 +45,8 @@ else
     <div class="workspace" @key="problem.Slug">
         <section class="statement-pane">
             <MudPaper Class="pane pa-5" Elevation="1">
-                <MudText Typo="Typo.h5" HtmlTag="h1">@problem.Title</MudText>
-                <div class="chips mb-3">
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(problem.Difficulty)">@problem.Difficulty</MudChip>
-                    <MudTooltip Text="Expected time to solve">
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Timer">@Display.ExpectedTime(problem.ExpectedMinutes)</MudChip>
-                    </MudTooltip>
-                    @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
-                    {
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@link.Pattern?.Name</MudChip>
-                    }
-                </div>
-
-                <div class="statement">@Markdown.Render(problem.StatementMarkdown)</div>
-
-                <AnswerRulesBox Rules="problem.AnswerRules" />
-
-                @if (problem.IsSql)
-                {
-                    <SqlSchemaView Schema="@problem.Schema" />
-                }
-
-                @foreach (var (example, index) in _examples.Select((e, i) => (e, i)))
-                {
-                    <div class="example">
-                        <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
-                        @if (problem.IsSql)
-                        {
-                            @* Spec §13.6: a SQL example's tables and its result, as tables. *@
-                            <SqlInputTables Json="@example.InputJson" Schema="@problem.Schema" />
-                            <RowsTable Json="@example.ExpectedJson" Caption="@(problem.Comparison == ComparisonMode.Exact ? "Result (in this order)" : "Result (rows in any order)")" />
-                        }
-                        else
-                        {
-                        <pre><b>Input:</b> @Display.ExampleInput(problem.Signature, example.InputJson)
-<b>Output:</b> @example.ExpectedJson</pre>
-                        }
-                    </div>
-                }
-
-                @if (problem.Hints.Count > 0)
-                {
-                    <MudDivider Class="my-4" />
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Hints</MudText>
-                    @foreach (var hint in problem.Hints.OrderBy(h => h.Order).Where(h => IsReadOnly || h.Order <= (_attempt?.HintsRevealed ?? 0)))
-                    {
-                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
-                            <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
-                        </MudAlert>
-                    }
-
-                    @if (!IsReadOnly && (_attempt?.HintsRevealed ?? 0) < problem.Hints.Count)
-                    {
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Lightbulb"
-                                   OnClick="RevealHintAsync" Disabled="_busy">
-                            Reveal hint @((_attempt?.HintsRevealed ?? 0) + 1) of @problem.Hints.Count
-                        </MudButton>
-                        <MudText Typo="Typo.caption" Class="muted d-block mt-1">
-                            A hint makes this attempt count as Hinted at best.
-                        </MudText>
-                    }
-                }
-
-                @if (problem.SimilarLeetCodeUrl is { } similar)
-                {
-                    <MudText Typo="Typo.body2" Class="mt-4">Similar: <MudLink Href="@similar" Target="_blank" rel="noopener">@similar</MudLink></MudText>
-                }
+                <ProblemStatement Problem="problem" Examples="_examples" HintsRevealed="@(_session.Attempt?.HintsRevealed ?? 0)"
+                                  ReadOnly="IsReadOnly" Busy="_busy" OnRevealHint="RevealHintAsync" />
             </MudPaper>
         </section>
 
@@ -122,86 +56,18 @@ else
 
         <section class="code-pane">
             <MudPaper Class="pane code-paper" Elevation="1">
-                <div class="toolbar">
-                    @if (_attempt is null)
-                    {
-                        <MudText Typo="Typo.body2" Class="muted status-text">
-                            Not started: your attempt begins when you edit, run, or take a hint.
-                            @if (_previous is { } previous)
-                            {
-                                <span> Last time: <MudLink OnClick="() => ShowCodeAsync(previous)" Typo="Typo.body2">@(previous.Outcome?.ToString() ?? "unfinished"), @Display.LocalTime(previous.EndedAt ?? previous.StartedAt)</MudLink>.</span>
-                            }
-                        </MudText>
-                    }
-                    else if (_attempt.IsOpen)
-                    {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Icon="@Icons.Material.Filled.Timer">
-                            <ElapsedTime Attempt="_attempt" />
-                        </MudChip>
-                        <MudTooltip Text="Pause: stops the clock and hides the problem until you resume">
-                            <MudIconButton Icon="@Icons.Material.Filled.Pause" Size="Size.Small" OnClick="PauseAsync" Disabled="_busy" aria-label="Pause this attempt" />
-                        </MudTooltip>
-                        <MudText Typo="Typo.caption" Class="muted">@_attempt.RunCount run(s) · @_attempt.SubmitCount submit(s)</MudText>
-                    }
-                    else
-                    {
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.OutcomeColor(_attempt.Outcome)">
-                            @(_attempt.Outcome?.ToString() ?? "Passed") · @Display.EndReason(_attempt.EndReason) · @Display.Duration(_attempt.TimeSpent)
-                        </MudChip>
-                    }
-
-                    @if (problem.Patterns.Count > 1 && !IsReadOnly)
-                    {
-                        @if (_attempt is null || _attempt.CanChangeTarget)
-                        {
-                            <MudSelect T="int" Value="_targetPatternId ?? 0" ValueChanged="ChangeTargetAsync" Dense="true" Margin="Margin.Dense"
-                                       Label="Practising" Variant="Variant.Outlined" Disabled="_busy" Class="target-picker">
-                                @foreach (var link in problem.Patterns.OrderBy(p => p.Position))
-                                {
-                                    <MudSelectItem T="int" Value="@link.PatternId">@(link.Pattern?.Name ?? "pattern")</MudSelectItem>
-                                }
-                            </MudSelect>
-                            @* Beside the picker, not around it: a tooltip around a select covers its open list. *@
-                            <MudTooltip Text="Which pattern this attempt counts for in your schedule. It can change until your first Run.">
-                                <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Size="Size.Small" Class="muted" />
-                            </MudTooltip>
-                        }
-                        else
-                        {
-                            <MudText Typo="Typo.caption" Class="muted">Practising: @PatternName(_attempt.TargetPatternId)</MudText>
-                        }
-                    }
-
-                    <MudSpacer />
-
-                    @if (IsReadOnly)
-                    {
-                        <MudButton Href="/" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Today">Today</MudButton>
-                        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ShowSolutionAsync">Solution</MudButton>
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Replay" OnClick="PractiseAgainAsync">Practise again</MudButton>
-                    }
-                    else
-                    {
-                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Disabled="_busy" AriaLabel="More actions">
-                            <MudMenuItem OnClick="GiveUpAsync" Icon="@Icons.Material.Filled.Flag">Give up</MudMenuItem>
-                            <MudMenuItem OnClick="RevealSolutionAsync" Icon="@Icons.Material.Filled.Visibility">Reveal solution</MudMenuItem>
-                            <MudMenuItem OnClick="ResetCodeAsync" Icon="@Icons.Material.Filled.RestartAlt">Reset code</MudMenuItem>
-                        </MudMenu>
-                        <MudTooltip Text="Run the examples and custom inputs (Ctrl+')">
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="RunAsync" Disabled="_busy">Run</MudButton>
-                        </MudTooltip>
-                        <MudTooltip Text="Check every test case (Ctrl+Enter)">
-                            <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Send" OnClick="SubmitAsync" Disabled="_busy">Submit</MudButton>
-                        </MudTooltip>
-                    }
-                </div>
+                <AttemptToolbar Problem="problem" Attempt="_session.Attempt" Previous="_session.Previous" TargetPatternId="_session.TargetPatternId"
+                                ReadOnly="IsReadOnly" Busy="_busy" OnPause="PauseAsync" OnChangeTarget="ChangeTargetAsync"
+                                OnShowCode="_dialogs.ShowCodeAsync" OnGiveUp="GiveUpAsync" OnRevealSolution="RevealSolutionAsync"
+                                OnResetCode="ResetCodeAsync" OnRun="RunAsync" OnSubmit="SubmitAsync" OnShowSolution="ShowSolutionAsync"
+                                OnPractiseAgain="PractiseAgainAsync" />
 
                 @if (problem.IsSql && _sqlUnavailable is { } unavailable)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mx-3 mb-2">Queries can't run here: @unavailable</MudAlert>
                 }
 
-                @if (_attempt is { IsAwaitingOutcome: true })
+                @if (_session.Attempt is { IsAwaitingOutcome: true })
                 {
                     <MudAlert Severity="Severity.Success" Dense="true" Class="mx-3 mb-2">
                         Accepted. Say how it went so LeetCoach can schedule your next review.
@@ -215,34 +81,9 @@ else
                      aria-orientation="horizontal" aria-label="Resize the editor and results panes"></div>
 
                 <div class="editor-host">
-                    @switch (_monaco)
-                    {
-                        case MonacoState.Ready:
-                            @* Its own boundary: an editor failure must not take down the statement, hints or results. *@
-                            <ErrorBoundary @ref="_editorBoundary">
-                                <ChildContent>
-                                    <StandaloneCodeEditor @ref="_editor"
-                                                          Id="solution-editor"
-                                                          CssClass="solution-editor"
-                                                          ConstructionOptions="EditorOptions"
-                                                          OnDidInit="OnEditorReadyAsync"
-                                                          OnDidChangeModelContent="OnCodeChangedAsync" />
-                                </ChildContent>
-                                <ErrorContent>
-                                    <MudAlert Severity="Severity.Error" Class="ma-3">
-                                        The code editor failed. Your code is saved.
-                                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ReloadEditor">Reload the editor</MudButton>
-                                    </MudAlert>
-                                </ErrorContent>
-                            </ErrorBoundary>
-                            break;
-                        case MonacoState.Failed:
-                            <MudAlert Severity="Severity.Error" Class="ma-3">The code editor couldn't load. Reload the page to try again.</MudAlert>
-                            break;
-                        default:
-                            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
-                            break;
-                    }
+                    <SolutionEditor @ref="_editor" InitialCode="@_initialCode" IsSql="problem.IsSql" ReadOnly="IsReadOnly"
+                                    Guard="_guard" ReloadCode="ReloadEditorCodeAsync" OnCodeChanged="OnCodeChangedAsync"
+                                    OnSubmit="SubmitAsync" OnRun="RunAsync" />
                 </div>
 
                 <div class="bottom-panel">
@@ -261,15 +102,9 @@ else
 }
 
 @code {
-    private const string MarkerOwner = "leetcoach";
-    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
-
     private readonly CancellationTokenSource _lifetime = new();
     private string? _loadedSlug;
     private int? _loadedTarget;
-
-    // The Pattern a new Attempt will practise: the plan's choice (?pattern=), else the Problem's first Pattern.
-    private int? _targetPatternId;
     private bool _loading = true;
     private string? _loadError;
     private Problem? _problem;
@@ -278,28 +113,14 @@ else
     private string _sqlTemplate = "";
     private string? _sqlUnavailable;
 
-    // The Attempt being worked on, or the one that just ended in this session; null before the first action.
-    private Attempt? _attempt;
-    private Attempt? _previous;
-
-    private enum MonacoState
-    {
-        Loading,
-        Ready,
-        Failed,
-    }
-
-    private MonacoState _monaco;
+    private AttemptSession _session = default!;
+    private CodeAutosave _autosave = default!;
+    private WorkspaceDialogs _dialogs = default!;
+    private WorkspaceGuard _guard = default!;
     private string? _dividersSlug;
-    private ErrorBoundary? _editorBoundary;
-    private StandaloneCodeEditor? _editor;
+    private SolutionEditor _editor = default!;
     private CustomInputs? _customInputs;
     private string _initialCode = "";
-    private string _lastKnownCode = "";
-    private bool _suppressChanges;
-    private bool _dirty;
-    private CancellationTokenSource? _pendingSave;
-    private Task<Attempt?>? _starting;
 
     private bool _busy;
     private RunResult? _result;
@@ -312,19 +133,28 @@ else
     [SupplyParameterFromQuery(Name = "pattern")]
     public int? TargetPatternId { get; set; }
 
-    private bool IsReadOnly => _attempt is { IsOpen: false };
+    private bool IsReadOnly => _session.IsReadOnly;
 
-    protected override void OnInitialized() => PauseBroadcast.Changed += OnPauseChanged;
+    private bool CanJudge => !_busy && _problem is not null && !IsReadOnly && _session.Attempt is not { IsPaused: true };
+
+    protected override void OnInitialized()
+    {
+        _session = new AttemptSession(Workspace, error => Snackbar.Add(error, Severity.Error), StateHasChanged, _lifetime.Token);
+        _autosave = new CodeAutosave(_session, () => _editor.GetCodeAsync(), ReloadAfterConflictAsync, Logger);
+        _dialogs = new WorkspaceDialogs(Dialogs);
+        _guard = new WorkspaceGuard(Snackbar, Logger, _lifetime.Token);
+        PauseBroadcast.Changed += OnPauseChanged;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
         if (Slug == _loadedSlug)
         {
             // Same Problem, opened for another Pattern: that only matters before the Attempt starts.
-            if (TargetPatternId != _loadedTarget && _problem is not null && _attempt is null)
+            if (TargetPatternId != _loadedTarget && _problem is not null && _session.Attempt is null)
             {
                 _loadedTarget = TargetPatternId;
-                _targetPatternId = ValidTarget(_problem, TargetPatternId);
+                _session.ChooseTarget(_problem, TargetPatternId);
             }
 
             return;
@@ -337,8 +167,7 @@ else
         _dividersSlug = null;
         _loadError = null;
         _result = null;
-        _attempt = null;
-        _previous = null;
+        _session.Clear();
         try
         {
             _problem = await Workspace.GetProblemAsync(Slug, _lifetime.Token);
@@ -347,7 +176,7 @@ else
                 return;
             }
 
-            _targetPatternId = ValidTarget(_problem, TargetPatternId);
+            _session.ChooseTarget(_problem, TargetPatternId);
             _examples = _problem.TestCases.Where(t => !t.IsHidden).OrderBy(t => t.Order).ToList();
             _template = Display.ArgumentValues(_examples.FirstOrDefault()?.InputJson, _problem.Signature.Parameters.Count);
             _sqlTemplate = Display.Indented(_examples.FirstOrDefault()?.InputJson);
@@ -358,20 +187,8 @@ else
                 _ = SqlEngine.WarmUpAsync(_lifetime.Token);
             }
 
-            var latest = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token);
-            if (latest is { IsOpen: true } or { IsAwaitingOutcome: true })
-            {
-                _attempt = latest;
-                _targetPatternId = latest.TargetPatternId;
-                _initialCode = latest.IsOpen ? latest.CurrentCode : latest.FinalCode ?? latest.CurrentCode;
-            }
-            else
-            {
-                _previous = latest;
-                _initialCode = StarterCode.For(_problem);
-            }
-
-            _lastKnownCode = _initialCode;
+            await _session.LoadLatestAsync(_problem);
+            _initialCode = _session.CodeToShow(_problem);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -387,246 +204,58 @@ else
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // @key recreates the workspace for each Problem, so its new dividers need their aria values. A failure only loses those.
-        if (!_loading && _problem is { Status: ProblemStatus.Accepted } && _dividersSlug != _problem.Slug)
-        {
-            _dividersSlug = _problem.Slug;
-            try
-            {
-                await JS.InvokeVoidAsync("leetcoach.updateDividers", _lifetime.Token);
-            }
-            catch (JSDisconnectedException)
-            {
-                return;
-            }
-            catch (Exception ex) when (ex is JSException or TaskCanceledException)
-            {
-                Logger.LogWarning(ex, "Couldn't set up the pane dividers");
-            }
-        }
-
-        if (_monaco != MonacoState.Loading || _problem is null)
+        if (_loading || _problem is not { Status: ProblemStatus.Accepted } || _dividersSlug == _problem.Slug)
         {
             return;
         }
 
+        _dividersSlug = _problem.Slug;
         try
         {
-            _monaco = await JS.InvokeAsync<bool>("leetcoach.waitForMonaco", _lifetime.Token, 20_000) ? MonacoState.Ready : MonacoState.Failed;
+            await JS.InvokeVoidAsync("leetcoach.updateDividers", _lifetime.Token);
         }
         catch (JSDisconnectedException)
         {
-            return;
+            // The browser is gone; there are no dividers to set up.
         }
         catch (Exception ex) when (ex is JSException or TaskCanceledException)
         {
-            Logger.LogWarning(ex, "Monaco didn't load");
-            _monaco = MonacoState.Failed;
-        }
-
-        StateHasChanged();
-    }
-
-    /// <summary>Recreates the editor from the last saved code after it failed.</summary>
-    private async Task ReloadEditor()
-    {
-        if (_attempt is { IsOpen: true } && _problem is not null)
-        {
-            _attempt = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token) ?? _attempt;
-            _initialCode = _attempt.CurrentCode;
-        }
-        else
-        {
-            _initialCode = _lastKnownCode;
-        }
-
-        _editor = null;
-        _editorBoundary?.Recover();
-    }
-
-    private StandaloneEditorConstructionOptions EditorOptions(StandaloneCodeEditor editor) => new()
-    {
-        Language = _problem?.IsSql == true ? "sql" : "csharp",
-        Value = _initialCode,
-        AutomaticLayout = true,
-        Theme = ThemeState.IsDark ? "vs-dark" : "vs",
-        ReadOnly = IsReadOnly,
-        FontSize = 14,
-        Minimap = new EditorMinimapOptions { Enabled = false },
-        ScrollBeyondLastLine = false,
-        TabSize = 4,
-        InsertSpaces = true,
-        FixedOverflowWidgets = true,
-    };
-
-    private async Task OnEditorReadyAsync()
-    {
-        // The editor can be recreated (see ReloadEditor), so make sure there's exactly one subscription.
-        ThemeState.Changed -= OnThemeChangedAsync;
-        ThemeState.Changed += OnThemeChangedAsync;
-        if (_editor is null)
-        {
-            return;
-        }
-
-        await SafelyAsync(async () =>
-        {
-            await _editor.AddCommand((int)KeyMod.CtrlCmd | (int)KeyCode.Enter, args => _ = InvokeAsync(SubmitAsync));
-            await _editor.AddCommand((int)KeyMod.CtrlCmd | (int)KeyCode.Quote, args => _ = InvokeAsync(RunAsync));
-        });
-    }
-
-    private async Task OnThemeChangedAsync() =>
-        await SafelyAsync(() => BlazorMonaco.Editor.Global.SetTheme(JS, ThemeState.IsDark ? "vs-dark" : "vs"));
-
-    private async Task OnCodeChangedAsync(ModelContentChangedEvent change)
-    {
-        if (_suppressChanges || IsReadOnly || _problem is null)
-        {
-            return;
-        }
-
-        _dirty = true;
-        if (_attempt is null)
-        {
-            var code = await GetCodeAsync();
-            if (code is not null)
-            {
-                await EnsureAttemptAsync(code);
-            }
-        }
-
-        ScheduleSave();
-    }
-
-    private void ScheduleSave()
-    {
-        _pendingSave?.Cancel();
-        _pendingSave?.Dispose();
-        _pendingSave = new CancellationTokenSource();
-        _ = SaveAfterDelayAsync(_pendingSave.Token);
-    }
-
-    private async Task SaveAfterDelayAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(SaveDelay, cancellationToken);
-            await SaveNowAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            // Superseded by a newer edit, or the page closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Autosave failed");
+            Logger.LogWarning(ex, "Couldn't set up the pane dividers");
         }
     }
 
-    private async Task SaveNowAsync()
+    /// <summary>The code to recreate a failed editor from: an open Attempt's last saved code, else null for the editor's own.</summary>
+    private async Task<string?> ReloadEditorCodeAsync()
     {
-        if (!_dirty || _attempt is not { IsOpen: true } attempt)
-        {
-            return;
-        }
-
-        var code = await GetCodeAsync();
-        if (code is null)
-        {
-            return;
-        }
-
-        _dirty = false;
-        var saved = await Workspace.SaveCodeAsync(attempt.Id, code, _lifetime.Token);
-        if (saved.Succeeded)
-        {
-            _attempt = saved.Value;
-        }
-        else
-        {
-            // Unsaved, not lost: e.g. another tab paused the Attempt, and the edit is saved once it resumes.
-            _dirty = true;
-            await ReloadAfterConflictAsync(saved.Error!);
-        }
-    }
-
-    /// <summary>Starts the Attempt on the first action. Concurrent callers share one start.</summary>
-    private async Task<Attempt?> EnsureAttemptAsync(string code)
-    {
-        if (_attempt is { IsOpen: true } open)
-        {
-            return open;
-        }
-
-        if (_problem is null || IsReadOnly)
+        if (_session.Attempt is not { IsOpen: true } || _problem is null)
         {
             return null;
         }
 
-        _starting ??= StartAttemptAsync(_problem, code);
-        try
-        {
-            return await _starting;
-        }
-        finally
-        {
-            _starting = null;
-        }
-    }
-
-    private async Task<Attempt?> StartAttemptAsync(Problem problem, string code)
-    {
-        var started = await Workspace.StartAttemptAsync(problem, _targetPatternId, code, _lifetime.Token);
-        if (!started.Succeeded)
-        {
-            Snackbar.Add(started.Error!, Severity.Error);
-            return null;
-        }
-
-        _attempt = started.Value;
-        _targetPatternId = _attempt.TargetPatternId;
+        var attempt = await _session.ReloadLatestAsync(_problem);
         StateHasChanged();
-        return _attempt;
+        return attempt?.CurrentCode;
     }
 
-    /// <summary>A Pattern id from the URL, if it is one of the Problem's; otherwise the Problem's default.</summary>
-    private static int? ValidTarget(Problem problem, int? requested) =>
-        requested is { } id && problem.Patterns.Any(p => p.PatternId == id) ? id : problem.DefaultTargetPatternId;
-
-    private string PatternName(int patternId) =>
-        _problem?.Patterns.FirstOrDefault(p => p.PatternId == patternId)?.Pattern?.Name ?? "another pattern";
+    private async Task OnCodeChangedAsync()
+    {
+        if (!IsReadOnly && _problem is not null)
+        {
+            await _autosave.EditedAsync(_problem);
+        }
+    }
 
     private async Task ChangeTargetAsync(int patternId)
     {
-        if (_problem is null || patternId == _targetPatternId)
+        if (_problem is not null && patternId != _session.TargetPatternId)
         {
-            return;
+            await _guard.RunAsync(async () => await ReloadIfRefusedAsync(await _session.ChangeTargetAsync(_problem, patternId)));
         }
-
-        if (_attempt is not { IsOpen: true } attempt)
-        {
-            _targetPatternId = patternId;
-            return;
-        }
-
-        await SafelyAsync(async () =>
-        {
-            var changed = await Workspace.ChangeTargetPatternAsync(_problem, attempt.Id, patternId, _lifetime.Token);
-            if (changed.Succeeded)
-            {
-                _attempt = changed.Value;
-                _targetPatternId = patternId;
-            }
-            else
-            {
-                await ReloadAfterConflictAsync(changed.Error!);
-            }
-        });
     }
 
     private async Task RunAsync()
     {
-        if (_busy || _problem is null || IsReadOnly || _attempt is { IsPaused: true })
+        if (!CanJudge)
         {
             return;
         }
@@ -640,24 +269,21 @@ else
             return;
         }
 
-        await JudgeAsync(RunMode.Run, async (problem, attempt, code) =>
-            await Workspace.RunAsync(problem, attempt.Id, code, customInputs, _lifetime.Token));
+        await JudgeAsync(RunMode.Run, (problem, attempt, code) => Workspace.RunAsync(problem, attempt.Id, code, customInputs, _lifetime.Token));
     }
 
     private async Task SubmitAsync()
     {
-        if (_busy || _problem is null || IsReadOnly || _attempt is { IsPaused: true })
+        if (!CanJudge)
         {
             return;
         }
 
-        await JudgeAsync(RunMode.Submit, async (problem, attempt, code) =>
-            await Workspace.SubmitAsync(problem, attempt.Id, code, _lifetime.Token));
-
-        if (_attempt is { IsOpen: false, EndReason: AttemptEndReason.Passed })
+        await JudgeAsync(RunMode.Submit, (problem, attempt, code) => Workspace.SubmitAsync(problem, attempt.Id, code, _lifetime.Token));
+        if (_session.Attempt is { IsOpen: false, EndReason: AttemptEndReason.Passed })
         {
             StateHasChanged();
-            await SetReadOnlyAsync(true);
+            await _editor.SetReadOnlyAsync(true);
             await AskOutcomeAsync();
         }
     }
@@ -669,15 +295,16 @@ else
         _tab = 0;
         try
         {
-            var code = await GetCodeAsync();
-            var attempt = code is null ? null : await EnsureAttemptAsync(code);
+            var code = await _editor.GetCodeAsync();
+            var attempt = code is null ? null : await _session.EnsureAttemptAsync(_problem, code);
             if (code is null || attempt is null || _problem is null)
             {
                 return;
             }
 
-            _pendingSave?.Cancel();
-            _dirty = false;
+            // The Run or Submit saves this code itself.
+            _autosave.Cancel();
+            _autosave.IsDirty = false;
             StateHasChanged();
 
             var outcome = await judge(_problem, attempt, code);
@@ -687,9 +314,9 @@ else
                 return;
             }
 
-            _attempt = outcome.Value.Attempt;
+            _session.Attempt = outcome.Value.Attempt;
             _result = outcome.Value.Result;
-            await ShowMarkersAsync(_result);
+            await _editor.ShowMarkersAsync(_result);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
@@ -708,35 +335,17 @@ else
 
     private async Task RevealHintAsync()
     {
-        if (_busy || _problem is null || IsReadOnly)
+        if (!_busy && _problem is not null && !IsReadOnly)
         {
-            return;
+            await _guard.RunAsync(async () =>
+                await ReloadIfRefusedAsync(await _session.RevealHintAsync(_problem, await _editor.GetCodeAsync() ?? _editor.LastKnownCode)));
         }
-
-        await SafelyAsync(async () =>
-        {
-            var code = await GetCodeAsync() ?? _lastKnownCode;
-            if (await EnsureAttemptAsync(code) is not { } attempt)
-            {
-                return;
-            }
-
-            var revealed = await Workspace.RevealHintAsync(_problem, attempt.Id, _lifetime.Token);
-            if (revealed.Succeeded)
-            {
-                _attempt = revealed.Value;
-            }
-            else
-            {
-                await ReloadAfterConflictAsync(revealed.Error!);
-            }
-        });
     }
 
     /// <summary>Saves the code, then pauses: the lock screen covers the app (in every tab) until Resume.</summary>
     private async Task PauseAsync()
     {
-        if (_busy || _attempt is not { IsOpen: true, IsPaused: false })
+        if (_busy || _session.Attempt is not { IsOpen: true, IsPaused: false })
         {
             return;
         }
@@ -744,24 +353,13 @@ else
         _busy = true;
         try
         {
-            await SafelyAsync(async () =>
+            await _guard.RunAsync(async () =>
             {
                 // A paused Attempt refuses saves, so the latest edits go in first.
-                _pendingSave?.Cancel();
-                await SaveNowAsync();
-                if (_attempt is not { IsOpen: true, IsPaused: false } attempt)
+                await _autosave.FlushAsync();
+                if (_session.Attempt is { IsOpen: true, IsPaused: false } attempt)
                 {
-                    return;
-                }
-
-                var paused = await Workspace.PauseAsync(attempt.Id, _lifetime.Token);
-                if (paused.Succeeded)
-                {
-                    _attempt = paused.Value;
-                }
-                else
-                {
-                    await ReloadAfterConflictAsync(paused.Error!);
+                    await ReloadIfRefusedAsync(await _session.PauseAsync(attempt));
                 }
             });
         }
@@ -791,30 +389,27 @@ else
     /// </summary>
     private async Task RefreshPausedAttemptAsync()
     {
-        if (_lifetime.IsCancellationRequested || _problem is null || _attempt is not { IsOpen: true } shown)
+        if (_lifetime.IsCancellationRequested || _problem is null || _session.Attempt is not { IsOpen: true } shown)
         {
             return;
         }
 
-        await SafelyAsync(async () =>
+        await _guard.RunAsync(async () =>
         {
-            var latest = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token);
-            if (latest is null || latest.Id != shown.Id || _attempt?.Id != shown.Id)
+            if (await _session.RefreshAsync(_problem, shown) is not { } latest)
             {
                 return;
             }
 
-            _attempt = latest;
             if (!latest.IsOpen)
             {
-                _dirty = false;
-                await SetCodeAsync(latest.FinalCode ?? latest.CurrentCode);
-                await SetReadOnlyAsync(true);
+                _autosave.IsDirty = false;
+                await ShowEndedAsync(latest);
             }
-            else if (!latest.IsPaused && _dirty)
+            else if (!latest.IsPaused && _autosave.IsDirty)
             {
                 // Edits that couldn't be saved while it was paused.
-                ScheduleSave();
+                _autosave.Schedule();
             }
 
             StateHasChanged();
@@ -823,60 +418,40 @@ else
 
     private async Task GiveUpAsync()
     {
-        var confirmed = await Dialogs.ShowMessageBoxAsync(
-            "Give up?",
-            "This attempt will be recorded as Failed, and the problem will come back for review sooner. You can see the solution afterwards.",
-            yesText: "Give up",
-            cancelText: "Keep going");
-        if (confirmed != true)
+        if (await _dialogs.ConfirmGiveUpAsync())
         {
-            return;
+            await EndAsync(_session.GiveUpAsync);
         }
-
-        await EndAsync(attempt => Workspace.GiveUpAsync(attempt.Id, _lifetime.Token));
     }
 
     private async Task RevealSolutionAsync()
     {
-        var confirmed = await Dialogs.ShowMessageBoxAsync(
-            "Reveal the solution?",
-            "Seeing the solution ends this attempt as Failed.",
-            yesText: "Reveal",
-            cancelText: "Keep going");
-        if (confirmed != true)
-        {
-            return;
-        }
-
-        if (await EndAsync(attempt => Workspace.RevealSolutionAsync(attempt.Id, _lifetime.Token)))
+        if (await _dialogs.ConfirmRevealSolutionAsync() && await EndAsync(_session.RevealSolutionAsync))
         {
             await ShowSolutionAsync();
         }
     }
 
-    private async Task<bool> EndAsync(Func<Attempt, Task<LeetCoach.Core.Common.OperationResult<Attempt>>> end)
+    private async Task<bool> EndAsync(Func<Attempt, Task<string?>> end)
     {
         var ended = false;
-        await SafelyAsync(async () =>
+        await _guard.RunAsync(async () =>
         {
-            var code = await GetCodeAsync() ?? _lastKnownCode;
-            if (await EnsureAttemptAsync(code) is not { } attempt)
+            var code = await _editor.GetCodeAsync() ?? _editor.LastKnownCode;
+            if (await _session.EnsureAttemptAsync(_problem, code) is not { } attempt)
             {
                 return;
             }
 
-            _pendingSave?.Cancel();
-            await SaveNowAsync();
-            var result = await end(attempt);
-            if (!result.Succeeded)
+            await _autosave.FlushAsync();
+            if (await end(attempt) is { } refused)
             {
-                await ReloadAfterConflictAsync(result.Error!);
+                await ReloadAfterConflictAsync(refused);
                 return;
             }
 
-            _attempt = result.Value;
             ended = true;
-            await SetReadOnlyAsync(true);
+            await _editor.SetReadOnlyAsync(true);
             Snackbar.Add("Attempt recorded as Failed.", Severity.Info);
         });
         return ended;
@@ -884,37 +459,21 @@ else
 
     private async Task AskOutcomeAsync()
     {
-        if (_attempt is not { IsOpen: false } attempt || attempt.EndReason != AttemptEndReason.Passed)
+        if (_session.Attempt is not { IsOpen: false, EndReason: AttemptEndReason.Passed } attempt
+            || await _dialogs.AskOutcomeAsync(attempt, _problem?.ExpectedMinutes) is not { } choice)
         {
             return;
         }
 
-        var parameters = new DialogParameters<OutcomeDialog>
+        await _guard.RunAsync(async () =>
         {
-            { d => d.HintUsed, attempt.HintsRevealed > 0 },
-            { d => d.TimeSpent, attempt.TimeSpent },
-            { d => d.ExpectedMinutes, _problem?.ExpectedMinutes },
-            { d => d.PauseCount, attempt.Pauses.Count },
-        };
-        var dialog = await Dialogs.ShowAsync<OutcomeDialog>("", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
-        if (await dialog.Result is not { Canceled: false, Data: OutcomeDialog.Choice choice })
-        {
-            return;
-        }
-
-        await SafelyAsync(async () =>
-        {
-            var saved = choice.Outcome is { } outcome && attempt.IsAwaitingOutcome
-                ? await Workspace.ChooseOutcomeAsync(attempt.Id, outcome, choice.Notes, _lifetime.Token)
-                : await Workspace.SaveNotesAsync(attempt.Id, choice.Notes, _lifetime.Token);
-            if (saved.Succeeded)
+            if (await _session.RecordOutcomeAsync(attempt, choice) is { } refused)
             {
-                _attempt = saved.Value;
-                Snackbar.Add($"Recorded as {saved.Value.Outcome}.", Severity.Success);
+                await ReloadAfterConflictAsync(refused);
             }
             else
             {
-                await ReloadAfterConflictAsync(saved.Error!);
+                Snackbar.Add($"Recorded as {_session.Attempt?.Outcome}.", Severity.Success);
             }
         });
     }
@@ -926,54 +485,38 @@ else
             return;
         }
 
-        _previous = _attempt;
-        _attempt = null;
+        _session.PractiseAgain();
         _result = null;
-        _dirty = false;
-        await SetCodeAsync(StarterCode.For(_problem));
-        await SetReadOnlyAsync(false);
-        await ShowMarkersAsync(null);
+        _autosave.IsDirty = false;
+        await _editor.SetCodeAsync(StarterCode.For(_problem));
+        await _editor.SetReadOnlyAsync(false);
+        await _editor.ShowMarkersAsync(null);
     }
 
     private async Task ResetCodeAsync()
     {
-        if (_problem is null || IsReadOnly)
+        if (_problem is not null && !IsReadOnly && await _dialogs.ConfirmResetAsync())
         {
-            return;
-        }
-
-        var confirmed = await Dialogs.ShowMessageBoxAsync("Reset your code?", "This replaces the editor's contents with the starting code.", yesText: "Reset", cancelText: "Cancel");
-        if (confirmed == true)
-        {
-            await SetCodeAsync(StarterCode.For(_problem));
-            _dirty = true;
-            ScheduleSave();
+            await _editor.SetCodeAsync(StarterCode.For(_problem));
+            _autosave.IsDirty = true;
+            _autosave.Schedule();
         }
     }
 
     private async Task ShowSolutionAsync()
     {
-        if (_problem is null)
+        if (_problem is not null)
         {
-            return;
+            await _dialogs.ShowSolutionAsync(_problem);
         }
-
-        var parameters = new DialogParameters<CodeDialog>
-        {
-            { d => d.Code, _problem.ReferenceSolution },
-            { d => d.Caption, "One correct approach. Yours may differ and still be right." },
-        };
-        await Dialogs.ShowAsync<CodeDialog>("Reference solution", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
     }
 
-    private async Task ShowCodeAsync(Attempt attempt)
+    private async Task ReloadIfRefusedAsync(string? refused)
     {
-        var parameters = new DialogParameters<CodeDialog>
+        if (refused is not null)
         {
-            { d => d.Code, attempt.FinalCode ?? attempt.CurrentCode },
-            { d => d.Caption, $"{attempt.Outcome?.ToString() ?? "Unfinished"} · {Display.EndReason(attempt.EndReason)} · {Display.LocalTime(attempt.StartedAt)}" },
-        };
-        await Dialogs.ShowAsync<CodeDialog>("Your earlier code", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+            await ReloadAfterConflictAsync(refused);
+        }
     }
 
     /// <summary>Another tab (or the abandonment sweep) changed this Attempt: show its real state.</summary>
@@ -985,142 +528,24 @@ else
             return;
         }
 
-        var latest = await Workspace.GetLatestAttemptAsync(_problem.Id, _lifetime.Token);
-        _attempt = latest is { IsOpen: true } or { IsAwaitingOutcome: true } || latest?.Id == _attempt?.Id ? latest : _attempt;
-        if (_attempt is { IsOpen: false } ended)
+        await _session.ReloadAfterConflictAsync(_problem);
+        if (_session.Attempt is { IsOpen: false } ended)
         {
-            await SetCodeAsync(ended.FinalCode ?? ended.CurrentCode);
-            await SetReadOnlyAsync(true);
+            await ShowEndedAsync(ended);
         }
     }
 
-    private async Task ShowMarkersAsync(RunResult? result)
+    private async Task ShowEndedAsync(Attempt ended)
     {
-        if (_editor is null)
-        {
-            return;
-        }
-
-        var markers = new List<MarkerData>();
-        if (result?.Status == RunStatus.CompileError)
-        {
-            markers.AddRange(result.Diagnostics.Select(d => new MarkerData
-            {
-                Message = $"{d.Id}: {d.Message}",
-                Severity = MarkerSeverity.Error,
-                StartLineNumber = d.Line,
-                StartColumn = d.Column,
-                EndLineNumber = d.EndLine,
-                EndColumn = Math.Max(d.EndColumn, d.Column + 1),
-            }));
-        }
-        else if (result?.FirstFailure?.Error is { Line: { } line } error)
-        {
-            markers.Add(new MarkerData
-            {
-                Message = Display.ErrorText(error),
-                Severity = MarkerSeverity.Error,
-                StartLineNumber = line,
-                StartColumn = 1,
-                EndLineNumber = line,
-                EndColumn = 1000,
-            });
-        }
-
-        await SafelyAsync(async () =>
-        {
-            var model = await _editor.GetModel();
-            await BlazorMonaco.Editor.Global.SetModelMarkers(JS, model, MarkerOwner, markers);
-        });
-    }
-
-    private async Task<string?> GetCodeAsync()
-    {
-        if (_editor is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            _lastKnownCode = await _editor.GetValue();
-            return _lastKnownCode;
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    private async Task SetCodeAsync(string code)
-    {
-        if (_editor is null)
-        {
-            return;
-        }
-
-        _suppressChanges = true;
-        try
-        {
-            await SafelyAsync(() => _editor.SetValue(code));
-            _lastKnownCode = code;
-        }
-        finally
-        {
-            _suppressChanges = false;
-        }
-    }
-
-    private async Task SetReadOnlyAsync(bool readOnly)
-    {
-        if (_editor is not null)
-        {
-            await SafelyAsync(() => _editor.UpdateOptions(new EditorUpdateOptions { ReadOnly = readOnly }));
-        }
-    }
-
-    /// <summary>Runs a UI action, turning any failure into a message instead of a broken page.</summary>
-    private async Task SafelyAsync(Func<Task> action)
-    {
-        try
-        {
-            await action();
-        }
-        catch (JSDisconnectedException)
-        {
-            // The browser is gone; nothing to show.
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-            // The page closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "A workspace action failed");
-            Snackbar.Add("Something went wrong. Your code is saved; try again.", Severity.Error);
-        }
+        await _editor.SetCodeAsync(ended.FinalCode ?? ended.CurrentCode);
+        await _editor.SetReadOnlyAsync(true);
     }
 
     public async ValueTask DisposeAsync()
     {
-        ThemeState.Changed -= OnThemeChangedAsync;
         PauseBroadcast.Changed -= OnPauseChanged;
-        _pendingSave?.Cancel();
-        _pendingSave?.Dispose();
-
-        // Save the last edits when leaving the page, if the browser is still there to ask.
-        try
-        {
-            if (_dirty && _attempt is { IsOpen: true } attempt && await GetCodeAsync() is { } code)
-            {
-                await Workspace.SaveCodeAsync(attempt.Id, code, CancellationToken.None);
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Couldn't save code when leaving the workspace");
-        }
-
+        // CodeAutosave saves the last edits when leaving the page, if the browser is still there to ask.
+        await _autosave.DisposeAsync();
         await _lifetime.CancelAsync();
         _lifetime.Dispose();
     }

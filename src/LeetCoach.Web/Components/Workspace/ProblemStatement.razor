@@ -1,0 +1,91 @@
+@inject MarkdownRenderer Markdown
+@* The statement pane of the Workspace: the Problem, its examples, its Hints and the similar LeetCode problem. *@
+
+<MudText Typo="Typo.h5" HtmlTag="h1">@Problem.Title</MudText>
+<div class="chips mb-3">
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.DifficultyColor(Problem.Difficulty)">@Problem.Difficulty</MudChip>
+    <MudTooltip Text="Expected time to solve">
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Timer">@Display.ExpectedTime(Problem.ExpectedMinutes)</MudChip>
+    </MudTooltip>
+    @foreach (var link in Problem.Patterns.OrderBy(p => p.Position))
+    {
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@link.Pattern?.Name</MudChip>
+    }
+</div>
+
+<div class="statement">@Markdown.Render(Problem.StatementMarkdown)</div>
+
+<AnswerRulesBox Rules="Problem.AnswerRules" />
+
+@if (Problem.IsSql)
+{
+    <SqlSchemaView Schema="@Problem.Schema" />
+}
+
+@foreach (var (example, index) in Examples.Select((e, i) => (e, i)))
+{
+    <div class="example">
+        <MudText Typo="Typo.subtitle2">Example @(index + 1)</MudText>
+        @if (Problem.IsSql)
+        {
+            @* Spec §13.6: a SQL example's tables and its result, as tables. *@
+            <SqlInputTables Json="@example.InputJson" Schema="@Problem.Schema" />
+            <RowsTable Json="@example.ExpectedJson" Caption="@(Problem.Comparison == ComparisonMode.Exact ? "Result (in this order)" : "Result (rows in any order)")" />
+        }
+        else
+        {
+        <pre><b>Input:</b> @Display.ExampleInput(Problem.Signature, example.InputJson)
+<b>Output:</b> @example.ExpectedJson</pre>
+        }
+    </div>
+}
+
+@if (Problem.Hints.Count > 0)
+{
+    <MudDivider Class="my-4" />
+    <MudText Typo="Typo.subtitle1" Class="mb-2">Hints</MudText>
+    @foreach (var hint in Problem.Hints.OrderBy(h => h.Order).Where(h => ReadOnly || h.Order <= HintsRevealed))
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
+            <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
+        </MudAlert>
+    }
+
+    @if (!ReadOnly && HintsRevealed < Problem.Hints.Count)
+    {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Lightbulb"
+                   OnClick="() => OnRevealHint.InvokeAsync()" Disabled="Busy">
+            Reveal hint @(HintsRevealed + 1) of @Problem.Hints.Count
+        </MudButton>
+        <MudText Typo="Typo.caption" Class="muted d-block mt-1">
+            A hint makes this attempt count as Hinted at best.
+        </MudText>
+    }
+}
+
+@if (Problem.SimilarLeetCodeUrl is { } similar)
+{
+    <MudText Typo="Typo.body2" Class="mt-4">Similar: <MudLink Href="@similar" Target="_blank" rel="noopener">@similar</MudLink></MudText>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Problem Problem { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TestCase> Examples { get; set; } = [];
+
+    /// <summary>How many Hints the Attempt has revealed; 0 before it starts.</summary>
+    [Parameter]
+    public int HintsRevealed { get; set; }
+
+    /// <summary>The Attempt has ended, so every Hint shows and none can be revealed.</summary>
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback OnRevealHint { get; set; }
+}
