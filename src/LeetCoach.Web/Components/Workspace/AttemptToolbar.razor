@@ -1,0 +1,133 @@
+@* The Workspace toolbar: the Attempt's state, its Target Pattern, and the actions on it. The page carries each action out. *@
+
+<div class="toolbar">
+    @if (Attempt is null)
+    {
+        <MudText Typo="Typo.body2" Class="muted status-text">
+            Not started: your attempt begins when you edit, run, or take a hint.
+            @if (Previous is { } previous)
+            {
+                <span> Last time: <MudLink OnClick="() => OnShowCode.InvokeAsync(previous)" Typo="Typo.body2">@(previous.Outcome?.ToString() ?? "unfinished"), @Display.LocalTime(previous.EndedAt ?? previous.StartedAt)</MudLink>.</span>
+            }
+        </MudText>
+    }
+    else if (Attempt is { IsOpen: true } open)
+    {
+        @* Child content renders after this component, when the parameter may already have changed: it reads locals. *@
+        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Icon="@Icons.Material.Filled.Timer">
+            <ElapsedTime Attempt="open" />
+        </MudChip>
+        <MudTooltip Text="Pause: stops the clock and hides the problem until you resume">
+            <MudIconButton Icon="@Icons.Material.Filled.Pause" Size="Size.Small" OnClick="() => OnPause.InvokeAsync()" Disabled="Busy" aria-label="Pause this attempt" />
+        </MudTooltip>
+        <MudText Typo="Typo.caption" Class="muted">@open.RunCount run(s) · @open.SubmitCount submit(s)</MudText>
+    }
+    else
+    {
+        var ended = Attempt;
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Display.OutcomeColor(ended.Outcome)">
+            @(ended.Outcome?.ToString() ?? "Passed") · @Display.EndReason(ended.EndReason) · @Display.Duration(ended.TimeSpent)
+        </MudChip>
+    }
+
+    @if (Problem.Patterns.Count > 1 && !ReadOnly)
+    {
+        @if (Attempt is null || Attempt.CanChangeTarget)
+        {
+            <MudSelect T="int" Value="TargetPatternId ?? 0" ValueChanged="OnChangeTarget" Dense="true" Margin="Margin.Dense"
+                       Label="Practising" Variant="Variant.Outlined" Disabled="Busy" Class="target-picker">
+                @foreach (var link in Problem.Patterns.OrderBy(p => p.Position))
+                {
+                    <MudSelectItem T="int" Value="@link.PatternId">@(link.Pattern?.Name ?? "pattern")</MudSelectItem>
+                }
+            </MudSelect>
+            @* Beside the picker, not around it: a tooltip around a select covers its open list. *@
+            <MudTooltip Text="Which pattern this attempt counts for in your schedule. It can change until your first Run.">
+                <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Size="Size.Small" Class="muted" />
+            </MudTooltip>
+        }
+        else
+        {
+            var practising = PatternName(Attempt.TargetPatternId);
+            <MudText Typo="Typo.caption" Class="muted">Practising: @practising</MudText>
+        }
+    }
+
+    <MudSpacer />
+
+    @if (ReadOnly)
+    {
+        <MudButton Href="/" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Today">Today</MudButton>
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => OnShowSolution.InvokeAsync()">Solution</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Replay" OnClick="() => OnPractiseAgain.InvokeAsync()">Practise again</MudButton>
+    }
+    else
+    {
+        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Disabled="Busy" AriaLabel="More actions">
+            <MudMenuItem OnClick="() => OnGiveUp.InvokeAsync()" Icon="@Icons.Material.Filled.Flag">Give up</MudMenuItem>
+            <MudMenuItem OnClick="() => OnRevealSolution.InvokeAsync()" Icon="@Icons.Material.Filled.Visibility">Reveal solution</MudMenuItem>
+            <MudMenuItem OnClick="() => OnResetCode.InvokeAsync()" Icon="@Icons.Material.Filled.RestartAlt">Reset code</MudMenuItem>
+        </MudMenu>
+        <MudTooltip Text="Run the examples and custom inputs (Ctrl+')">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => OnRun.InvokeAsync()" Disabled="Busy">Run</MudButton>
+        </MudTooltip>
+        <MudTooltip Text="Check every test case (Ctrl+Enter)">
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" StartIcon="@Icons.Material.Filled.Send" OnClick="() => OnSubmit.InvokeAsync()" Disabled="Busy">Submit</MudButton>
+        </MudTooltip>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Problem Problem { get; set; } = default!;
+
+    /// <summary>The Attempt being worked on, or the one that just ended; null before the first action.</summary>
+    [Parameter]
+    public Attempt? Attempt { get; set; }
+
+    /// <summary>The Problem's last Attempt before this one, offered as "Last time".</summary>
+    [Parameter]
+    public Attempt? Previous { get; set; }
+
+    [Parameter]
+    public int? TargetPatternId { get; set; }
+
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback OnPause { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnChangeTarget { get; set; }
+
+    [Parameter]
+    public EventCallback<Attempt> OnShowCode { get; set; }
+
+    [Parameter]
+    public EventCallback OnGiveUp { get; set; }
+
+    [Parameter]
+    public EventCallback OnRevealSolution { get; set; }
+
+    [Parameter]
+    public EventCallback OnResetCode { get; set; }
+
+    [Parameter]
+    public EventCallback OnRun { get; set; }
+
+    [Parameter]
+    public EventCallback OnSubmit { get; set; }
+
+    [Parameter]
+    public EventCallback OnShowSolution { get; set; }
+
+    [Parameter]
+    public EventCallback OnPractiseAgain { get; set; }
+
+    private string PatternName(int patternId) =>
+        Problem.Patterns.FirstOrDefault(p => p.PatternId == patternId)?.Pattern?.Name ?? "another pattern";
+}
