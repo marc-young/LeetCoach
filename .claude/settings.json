@@ -12,6 +12,7 @@
       "Bash(factory/bin/update:*)",
       "Bash(factory/checks.sh:*)",
       "Bash(bash factory/checks.sh:*)",
+      "Bash(bash .habit-hooks/check.sh:*)",
       "Bash(dotnet:*)",
       "Bash(agent-browser:*)",
       "Bash(netstat:*)",
