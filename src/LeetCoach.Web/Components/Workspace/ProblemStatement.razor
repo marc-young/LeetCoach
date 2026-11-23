@@ -46,9 +46,7 @@
     <MudText Typo="Typo.subtitle1" Class="mb-2">Hints</MudText>
     @foreach (var hint in Problem.Hints.OrderBy(h => h.Order).Where(h => ReadOnly || h.Order <= HintsRevealed))
     {
-        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
-            <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
-        </MudAlert>
+        <HintAlert Hint="hint" />
     }
 
     @if (!ReadOnly && HintsRevealed < Problem.Hints.Count)

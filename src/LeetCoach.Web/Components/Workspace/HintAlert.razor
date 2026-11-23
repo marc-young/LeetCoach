@@ -1,0 +1,11 @@
+@inject MarkdownRenderer Markdown
+@* One Hint, as the Workspace and the Draft review show it. *@
+
+<MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
+    <b>Hint @Hint.Order.</b> <span class="hint-text">@Markdown.Render(Hint.Text)</span>
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired]
+    public Hint Hint { get; set; } = default!;
+}

@@ -35,9 +35,7 @@
         <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Hints</MudText>
         @foreach (var hint in problem.Hints.OrderBy(h => h.Order))
         {
-            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2" NoIcon="true">
-                <b>Hint @hint.Order.</b> <span class="hint-text">@Markdown.Render(hint.Text)</span>
-            </MudAlert>
+            <HintAlert Hint="hint" />
         }
 
         @if (problem.SimilarLeetCodeUrl is { } similar)
