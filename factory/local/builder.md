@@ -29,3 +29,36 @@ Never change habit-hooks' configuration to make it pass: `.habit-hooks/`,
 `[SuppressMessage]`, `#pragma warning disable` or `NoWarn` for a rule it reports.
 `checks.sh` fails a branch that changes the configuration, and suppressions don't
 hide a coached rule. Only the user snoozes a smell.
+
+# LeetCoach: which checks to run
+
+Run `factory/checks.sh` in fast mode, not the full suite:
+`cd <worktree> && FACTORY_CHECKS=fast bash <main checkout>/factory/checks.sh`.
+This applies wherever the factory's instructions tell you to run `checks.sh`. It
+takes a few minutes and must pass. The gate runs the full suite after you, on
+the same commit, and a failure there comes back to you as the next round's work.
+
+The full suite takes about 25 minutes, nearly all of it in six Catalogue-wide
+tests (the ones fast mode skips). Running it twice per round, once yourself and
+once in the gate, costs 25 minutes and buys nothing. A wait that long also trips
+the agent's 600-second no-progress watchdog and stalls your session.
+
+When your branch changes a Catalogue input (any path `catalogue_inputs` in
+`checks.sh` lists), also run the per-Problem Catalogue tests your change can
+affect, filtered to the Problems it touches:
+
+- SQL parsing or judging (`SqlSchema*`, `Judging/Sql`): run
+  `A_sql_problem_passes_relational_verification_unchanged`, filtered to the
+  slugs that exercise what you changed.
+- A LINQ Problem, or LINQ verification: run
+  `A_linq_problem_passes_fluency_verification_unchanged` and
+  `Every_culture_naive_variant_of_a_linq_reference_solution_fails_a_test_case`
+  for those slugs.
+
+Use `dotnet test --project tests/LeetCoach.Infrastructure.Tests --filter-method "*<test name>*"`.
+Don't run `Every_reference_solution_passes_every_test_case_with_headroom` or
+`Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs`
+yourself: each one loops over the whole Catalogue, and the gate runs both.
+
+In build.md, record the command you ran and its result, and say that the full
+suite is left to the gate.
