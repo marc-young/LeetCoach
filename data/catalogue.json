@@ -7281,7 +7281,7 @@
         "    }",
         "}"
       ],
-      "timeLimitMs": 2000,
+      "timeLimitMs": 3000,
       "similarLeetCodeUrl": "https://leetcode.com/problems/word-ladder/",
       "hints": [
         "Think of each code as a node and each single-letter rewrite as an edge. You want the number of shortest paths, not just the length.",

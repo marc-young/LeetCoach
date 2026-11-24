@@ -1,0 +1,197 @@
+@implements IDisposable
+@inject ThemeState ThemeState
+@inject IJSRuntime JS
+@inject ILogger<SolutionEditor> Logger
+@* The Workspace's Monaco editor: it loads Monaco, follows the app's theme, and lets the page read, set and mark the code. *@
+
+@switch (_monaco)
+{
+    case MonacoState.Ready:
+        @* Its own boundary: an editor failure must not take down the statement, hints or results. *@
+        <ErrorBoundary @ref="_editorBoundary">
+            <ChildContent>
+                <StandaloneCodeEditor @ref="_editor"
+                                      Id="solution-editor"
+                                      CssClass="solution-editor"
+                                      ConstructionOptions="EditorOptions"
+                                      OnDidInit="OnEditorReadyAsync"
+                                      OnDidChangeModelContent="OnContentChangedAsync" />
+            </ChildContent>
+            <ErrorContent>
+                <MudAlert Severity="Severity.Error" Class="ma-3">
+                    The code editor failed. Your code is saved.
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ReloadEditor">Reload the editor</MudButton>
+                </MudAlert>
+            </ErrorContent>
+        </ErrorBoundary>
+        break;
+    case MonacoState.Failed:
+        <MudAlert Severity="Severity.Error" Class="ma-3">The code editor couldn't load. Reload the page to try again.</MudAlert>
+        break;
+    default:
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        break;
+}
+
+@code {
+    private enum MonacoState
+    {
+        Loading,
+        Ready,
+        Failed,
+    }
+
+    private MonacoState _monaco;
+    private ErrorBoundary? _editorBoundary;
+    private StandaloneCodeEditor? _editor;
+    private string _code = "";
+    private bool _suppressChanges;
+
+    [Parameter, EditorRequired]
+    public string InitialCode { get; set; } = "";
+
+    [Parameter]
+    public bool IsSql { get; set; }
+
+    /// <summary>Whether the editor opens read-only; <see cref="SetReadOnlyAsync" /> changes it afterwards.</summary>
+    [Parameter]
+    public bool ReadOnly { get; set; }
+
+    /// <summary>Runs each editor call, so a failing one becomes the Workspace's message.</summary>
+    [Parameter, EditorRequired]
+    public WorkspaceGuard Guard { get; set; } = default!;
+
+    /// <summary>The code to recreate a failed editor from, or null for the last code it showed.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<string?>> ReloadCode { get; set; } = default!;
+
+    /// <summary>The user changed the code (not <see cref="SetCodeAsync" />).</summary>
+    [Parameter]
+    public EventCallback OnCodeChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnSubmit { get; set; }
+
+    [Parameter]
+    public EventCallback OnRun { get; set; }
+
+    /// <summary>The code the editor last showed, for when it can't be asked.</summary>
+    public string LastKnownCode { get; private set; } = "";
+
+    protected override void OnInitialized() => LastKnownCode = _code = InitialCode;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_monaco != MonacoState.Loading)
+        {
+            return;
+        }
+
+        try
+        {
+            _monaco = await JS.InvokeAsync<bool>("leetcoach.waitForMonaco", Guard.Lifetime, 20_000) ? MonacoState.Ready : MonacoState.Failed;
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is JSException or TaskCanceledException)
+        {
+            Logger.LogWarning(ex, "Monaco didn't load");
+            _monaco = MonacoState.Failed;
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>Recreates the editor from the last saved code after it failed.</summary>
+    private async Task ReloadEditor()
+    {
+        _code = await ReloadCode() ?? LastKnownCode;
+        _editor = null;
+        _editorBoundary?.Recover();
+    }
+
+    private StandaloneEditorConstructionOptions EditorOptions(StandaloneCodeEditor editor) => new()
+    {
+        Language = IsSql ? "sql" : "csharp",
+        Value = _code,
+        AutomaticLayout = true,
+        Theme = ThemeState.IsDark ? "vs-dark" : "vs",
+        ReadOnly = ReadOnly,
+        FontSize = 14,
+        Minimap = new EditorMinimapOptions { Enabled = false },
+        ScrollBeyondLastLine = false,
+        TabSize = 4,
+        InsertSpaces = true,
+        FixedOverflowWidgets = true,
+    };
+
+    private async Task OnEditorReadyAsync()
+    {
+        // The editor can be recreated (see ReloadEditor), so make sure there's exactly one subscription.
+        ThemeState.Changed -= OnThemeChangedAsync;
+        ThemeState.Changed += OnThemeChangedAsync;
+        if (_editor is not null)
+        {
+            await Guard.RunAsync(async () =>
+            {
+                await _editor.AddCommand((int)KeyMod.CtrlCmd | (int)KeyCode.Enter, args => _ = InvokeAsync(() => OnSubmit.InvokeAsync()));
+                await _editor.AddCommand((int)KeyMod.CtrlCmd | (int)KeyCode.Quote, args => _ = InvokeAsync(() => OnRun.InvokeAsync()));
+            });
+        }
+    }
+
+    private async Task OnThemeChangedAsync() =>
+        await Guard.RunAsync(() => BlazorMonaco.Editor.Global.SetTheme(JS, ThemeState.IsDark ? "vs-dark" : "vs"));
+
+    private Task OnContentChangedAsync(ModelContentChangedEvent change) =>
+        _suppressChanges ? Task.CompletedTask : OnCodeChanged.InvokeAsync();
+
+    public Task ShowMarkersAsync(RunResult? result) =>
+        _editor is null ? Task.CompletedTask : Guard.RunAsync(() => EditorMarkers.ShowAsync(JS, _editor, result));
+
+    /// <summary>The editor's code, or null when the editor can't be asked (not ready, or the browser is gone).</summary>
+    public async Task<string?> GetCodeAsync()
+    {
+        if (_editor is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            LastKnownCode = await _editor.GetValue();
+            return LastKnownCode;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Replaces the code without reporting it as the user's change.</summary>
+    public async Task SetCodeAsync(string code)
+    {
+        if (_editor is null)
+        {
+            return;
+        }
+
+        _suppressChanges = true;
+        try
+        {
+            await Guard.RunAsync(() => _editor.SetValue(code));
+            LastKnownCode = code;
+        }
+        finally
+        {
+            _suppressChanges = false;
+        }
+    }
+
+    public Task SetReadOnlyAsync(bool readOnly) =>
+        _editor is null ? Task.CompletedTask : Guard.RunAsync(() => _editor.UpdateOptions(new EditorUpdateOptions { ReadOnly = readOnly }));
+
+    public void Dispose() => ThemeState.Changed -= OnThemeChangedAsync;
+}
