@@ -8,6 +8,7 @@
 # Exit 0 clean, 1 an enforced smell to fix, 2 the check could not run. It never
 # reports clean for a check it did not run: a missing tool or a broken sensor is exit 2.
 set -uo pipefail
+started=$SECONDS
 
 TIMEOUT_SECONDS=1200
 SUMMARY_SMELLS=12
@@ -159,5 +160,58 @@ native_path() {
 }
 PYTHONUTF8=1 "$python_cmd" "$(native_path "$work/summary.py")" "$code" "$SUMMARY_SMELLS" "$SUMMARY_PLACES" "${scope[*]}" \
   <"$work/findings.json" || printf 'habit-hooks: exit %s (the summary could not be written).\n' "$code"
+
+# A factory job's run is appended to factory/jobs/<job-id>/habit-hooks.jsonl in the
+# main checkout, for factory/metrics.sh. Outside a factory worktree it does nothing,
+# and logging never changes what this script prints or exits with.
+log_run() {
+  local branch job_id common job_dir top head dirty=0
+  branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)" || return 0
+  branch="${branch%$'\r'}"
+  job_id="${branch#factory/}"
+  [[ "$branch" == factory/* && "$job_id" =~ ^[0-9]{3}-[a-z0-9-]+$ ]] || return 0
+  common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  job_dir="$(dirname "${common%$'\r'}")/factory/jobs/$job_id"
+  [[ -d "$job_dir" ]] || return 0
+  top="$(git rev-parse --show-toplevel 2>/dev/null)"; top="${top%$'\r'}"
+  head="$(git rev-parse HEAD 2>/dev/null)"; head="${head%$'\r'}"
+  [[ -z "$(git status --porcelain 2>/dev/null)" ]] || dirty=1
+
+  cat >"$work/log.py" <<'PY'
+import datetime, json, sys
+
+code, seconds, scope, source, head, dirty, top, path = sys.argv[1:9]
+top = top.replace("\\", "/").rstrip("/").lower()
+
+# One identity per issue, the same whichever spelling of the worktree path a sensor used.
+def where(value):
+    p = str(value or "").replace("\\", "/").lower()
+    return p[len(top) + 1:] if top and p.startswith(top + "/") else p
+
+try:
+    findings = json.load(sys.stdin)
+except ValueError:
+    findings = []
+issues = []
+for finding in findings if isinstance(findings, list) else []:
+    if not isinstance(finding, dict) or finding.get("smell") == "incomplete-run":
+        continue
+    for issue in finding.get("issues") if isinstance(finding.get("issues"), list) else []:
+        if isinstance(issue, dict):
+            details = issue.get("details") if isinstance(issue.get("details"), dict) else {}
+            issues.append([str(finding.get("smell")), where(issue.get("key")), where(details.get("file"))])
+record = {
+    "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    "source": source, "scope": scope, "head": head, "dirty": dirty == "1",
+    "exit": int(code), "seconds": int(seconds), "issues": issues,
+}
+with open(path, "a", encoding="utf-8") as out:
+    out.write(json.dumps(record) + "\n")
+PY
+  PYTHONUTF8=1 "$python_cmd" "$(native_path "$work/log.py")" "$code" "$((SECONDS - started))" \
+    "${scope[*]}" "${HABIT_HOOKS_SOURCE:-direct}" "$head" "$dirty" "$top" "$job_dir/habit-hooks.jsonl" \
+    <"$work/findings.json" 2>/dev/null
+}
+log_run || true
 
 exit "$code"
