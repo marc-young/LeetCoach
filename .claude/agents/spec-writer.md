@@ -109,7 +109,8 @@ The approver escalates to a human when one of these is a product decision.
   `protected_paths` (`factory/config.json` merged with
   `factory/config.local.json`) or is one of the factory's own files
   (`.claude/settings.json`, `factory/checks.sh`, `factory/config.json`,
-  `factory/config.local.json`, `factory/local/*`), or require adding one of
-  the factory's own files. The gate fails any branch that does.
+  `factory/config.local.json`, `factory/local/*`, `factory/metrics.sh`), or
+  require adding one of the factory's own files. The gate fails any branch
+  that does.
 
 When you're done, reply with one line: `SPEC: <short title>`.

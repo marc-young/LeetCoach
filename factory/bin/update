@@ -66,11 +66,12 @@ MANIFEST = "factory/manifest.txt"
 UPSTREAM = "factory/UPSTREAM"
 CHANGELOG = "CHANGELOG.md"
 # Never written by an update. Compared case-folded, like factory/bin/gate's paths.
-PROJECT_OWNED = {"factory/checks.sh", "factory/config.local.json", UPSTREAM.casefold(), "factory/local"}
+PROJECT_OWNED = {"factory/checks.sh", "factory/config.local.json", UPSTREAM.casefold(), "factory/local",
+                 "factory/metrics.sh"}
 # Mirrors FACTORY_FILES in factory/bin/gate: the gate fails any branch that changes one of these, so an
 # update never writes or deletes them (`manual`). fnmatch patterns, matched case-folded, as the gate does.
 GATE_PROTECTED = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
-                  "factory/config.local.json", "factory/local", "factory/local/*"]
+                  "factory/config.local.json", "factory/local", "factory/local/*", "factory/metrics.sh"]
 REGULAR = {"100644", "100755"}
 ISSUE_TITLE = "Update the factory from software-factory"
 
