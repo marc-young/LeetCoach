@@ -3,6 +3,7 @@
   "protected_paths": [
     ".claude/settings.json",
     "factory/checks.sh",
+    "factory/metrics.sh",
     "factory/config.json",
     ".habit-hooks/*",
     ".jscpd.json",

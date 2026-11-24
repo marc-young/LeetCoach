@@ -104,7 +104,7 @@ dotnet build --nologo
 habit_hooks_log="$(mktemp)"
 trap 'rm -f "$habit_hooks_log"' EXIT
 habit_hooks_code=0
-bash "$(dirname "${BASH_SOURCE[0]}")/../.habit-hooks/check.sh" >"$habit_hooks_log" 2>&1 || habit_hooks_code=$?
+HABIT_HOOKS_SOURCE=checks bash "$(dirname "${BASH_SOURCE[0]}")/../.habit-hooks/check.sh" >"$habit_hooks_log" 2>&1 || habit_hooks_code=$?
 
 tests_code=0
 case "$mode" in
