@@ -65,7 +65,8 @@ other jobs.
 - Never modify or delete a protected file: one that matches `protected_paths`
   (`factory/config.json` merged with `factory/config.local.json`) or is one of
   the factory's own files (`.claude/settings.json`, `factory/checks.sh`,
-  `factory/config.json`, `factory/config.local.json`, `factory/local/*`). Never
+  `factory/config.json`, `factory/config.local.json`, `factory/local/*`,
+  `factory/metrics.sh`). Never
   add one of the factory's own files either. The gate fails the branch if you
   do. If the spec
   can't be met without changing a protected file, write a BLOCKED build.md

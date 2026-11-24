@@ -13,7 +13,8 @@ with config.local.json), or adds, modifies or deletes one matching the built-in
 FACTORY_FILES, which a local `protected_paths` list can't drop. FACTORY_FILES
 includes files that change the factory just by existing (config.local.json,
 factory/local/*, and factory/local itself, which could be a symlink), so only a
-human adds them, on the base branch. Both are fnmatch patterns, where `*` also
+human adds them, on the base branch. It also includes factory/metrics.sh, so a
+branch can't change how its own job is measured. Both are fnmatch patterns, where `*` also
 matches `/`, matched case-insensitively on every platform: on a case-insensitive
 file system `factory/LOCAL/x.md` is `factory/local/x.md`. Adding other new files
 is fine.
@@ -43,7 +44,7 @@ CHECKS = FACTORY / "checks.sh"
 # Always protected, additions included: a local protected_paths replaces the shipped list whole.
 # "factory/local" itself: a branch could add it as a symlink to files it controls.
 FACTORY_FILES = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
-                 "factory/config.local.json", "factory/local", "factory/local/*"]
+                 "factory/config.local.json", "factory/local", "factory/local/*", "factory/metrics.sh"]
 TAIL = 80
 
 

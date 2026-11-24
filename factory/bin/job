@@ -19,11 +19,14 @@ Usage:
 
 <job> is a job id (004-dark-mode) or an issue number (12).
 FACTORY_GH, a path to a Python script, runs in place of `gh` (for tests).
+FACTORY_METRICS_TIMEOUT, in seconds, replaces factory/metrics.sh's 60-second timeout (for tests).
 """
 
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -330,6 +333,167 @@ def cost_usd(job):
     return round(total, 2)
 
 
+METRICS = FACTORY / "metrics.sh"
+METRICS_LIMITS = {"groups": 5, "metrics": 12, "breakdown": 20, "name": 40, "error": 200}
+
+
+def is_count(v):
+    # bool is an int subclass; NaN and Infinity from json.loads are floats.
+    return type(v) is int and v >= 0
+
+
+def is_ratio(v):
+    return (isinstance(v, list) and len(v) == 2 and all(is_count(x) for x in v)
+            and v[0] <= v[1])
+
+
+def check_name(name, where):
+    if not isinstance(name, str) or not 1 <= len(name) <= METRICS_LIMITS["name"]:
+        raise ValueError(f"{where} must be a string of 1 to {METRICS_LIMITS['name']} characters")
+
+
+def check_metrics(data):
+    """Raise ValueError naming the first rule factory/metrics.sh's output breaks."""
+    if not isinstance(data, dict) or set(data) != {"groups"}:
+        raise ValueError('output must be an object with exactly one key, "groups"')
+    groups = data["groups"]
+    if not isinstance(groups, list):
+        raise ValueError("groups must be a list")
+    if len(groups) > METRICS_LIMITS["groups"]:
+        raise ValueError(f"groups has {len(groups)} entries (max {METRICS_LIMITS['groups']})")
+    names = set()
+    for i, g in enumerate(groups):
+        where = f"groups[{i}]"
+        if not isinstance(g, dict):
+            raise ValueError(f"{where} must be an object")
+        extra = set(g) - {"name", "metrics", "card", "breakdown"}
+        if extra:
+            raise ValueError(f"{where} has unknown key {sorted(extra)[0]!r}")
+        if "name" not in g or "metrics" not in g:
+            raise ValueError(f"{where} needs name and metrics")
+        check_name(g["name"], f"{where}.name")
+        if g["name"] in names:
+            raise ValueError(f"{where}.name {g['name']!r} is a duplicate")
+        names.add(g["name"])
+        metrics = g["metrics"]
+        if not isinstance(metrics, dict):
+            raise ValueError(f"{where}.metrics must be an object")
+        if len(metrics) > METRICS_LIMITS["metrics"]:
+            raise ValueError(f"{where}.metrics has {len(metrics)} entries (max {METRICS_LIMITS['metrics']})")
+        for k, v in metrics.items():
+            check_name(k, f"{where}.metrics key")
+            if not (is_count(v) or is_ratio(v)):
+                raise ValueError(f"{where}.metrics.{k} must be a non-negative integer or [num, den] with num <= den")
+        if "card" in g:
+            card = g["card"]
+            if not isinstance(card, list):
+                raise ValueError(f"{where}.card must be a list")
+            for k in card:
+                if not isinstance(k, str) or k not in metrics:
+                    raise ValueError(f"{where}.card names {k!r}, which isn't in metrics")
+            if len(set(card)) != len(card):
+                raise ValueError(f"{where}.card has duplicate keys")
+        if "breakdown" in g:
+            breakdown = g["breakdown"]
+            if not isinstance(breakdown, dict):
+                raise ValueError(f"{where}.breakdown must be an object")
+            if len(breakdown) > METRICS_LIMITS["breakdown"]:
+                raise ValueError(f"{where}.breakdown has {len(breakdown)} entries (max {METRICS_LIMITS['breakdown']})")
+            for k, v in breakdown.items():
+                check_name(k, f"{where}.breakdown key")
+                if not is_count(v):
+                    raise ValueError(f"{where}.breakdown.{k} must be a non-negative integer")
+
+
+class ProcessTree:
+    """A child process and everything it starts, so a timeout can kill them all.
+
+    POSIX: the child leads a new session, and its process group is killed. Windows: Git Bash's
+    fork and exec leave no parent link that `taskkill /T` could follow, so the child goes in a
+    job object, which its children join too.
+    """
+
+    def __init__(self, argv, **kwargs):
+        self.proc = subprocess.Popen(argv, start_new_session=os.name != "nt", **kwargs)
+        self.job = None
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            self.job = k32.CreateJobObjectW(None, None)
+            handle = k32.OpenProcess(0x0101, False, self.proc.pid)  # PROCESS_TERMINATE | PROCESS_SET_QUOTA
+            if handle:
+                k32.AssignProcessToJobObject(self.job, handle)
+                k32.CloseHandle(handle)
+
+    def communicate(self, timeout):
+        try:
+            return self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            raise
+        finally:
+            if self.job:
+                self.k32.CloseHandle(self.job)
+
+    def kill(self):
+        if self.job:
+            self.k32.TerminateJobObject(self.job, 1)
+        else:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        try:
+            self.proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:  # a child that left the tree still holds the pipes
+            self.proc.kill()
+
+
+def run_metrics(job):
+    """factory/metrics.sh's validated output for this job, and an error line (one of them is None).
+
+    The script reads files agents wrote. The job folder reaches it only as an argv element.
+    """
+    timeout = float(os.environ.get("FACTORY_METRICS_TIMEOUT", 60))
+    # Resolve bash from PATH (Git Bash), as factory/bin/gate does: Windows' own search finds WSL's first.
+    argv = [shutil.which("bash") or "bash", "factory/metrics.sh", job_dir(job["id"]).as_posix()]
+    try:
+        tree = ProcessTree(argv, cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE)
+    except OSError as e:
+        return None, f"metrics.sh couldn't start: {e}"
+    try:
+        out, err = tree.communicate(timeout)
+    except subprocess.TimeoutExpired:
+        return None, f"metrics.sh didn't exit within {timeout:g} seconds"
+    proc = tree.proc
+    if proc.returncode != 0:
+        lines = err.decode("utf-8", errors="replace").strip().splitlines()
+        return None, f"metrics.sh exited {proc.returncode}" + (f": {lines[-1]}" if lines else "")
+    try:
+        data = json.loads(out.decode("utf-8", errors="replace"))
+    except (ValueError, RecursionError) as e:  # RecursionError: deeply nested lists
+        return None, f"metrics.sh printed invalid JSON: {e}"
+    try:
+        check_metrics(data)
+    except ValueError as e:
+        return None, f"metrics.sh output refused: {e}"
+    return data, None
+
+
+def sync_metrics(job):
+    job["metrics"], error = run_metrics(job) if METRICS.exists() else (None, None)
+    if error:
+        error = " ".join(error.split())[:METRICS_LIMITS["error"]]
+    job["metrics_error"] = error
+
+
 # ---- Sync: fields derived from files ---------------------------------------
 
 
@@ -356,6 +520,7 @@ def sync(job):
                 m = re.fullmatch(r"VERDICT:\s*(PASS|CHANGES)", line or "")
                 job["reviews"][r] = m.group(1) if m else ("pending" if line is None else "invalid")
     job["cost_usd"] = cost_usd(job)
+    sync_metrics(job)
     return job
 
 
@@ -605,7 +770,7 @@ def cmd_create(number):
         "worktree": (REPO / ".worktrees" / job_id).as_posix(),  # forward slashes work in Git Bash and Windows alike
         "stage": "intake", "round": 0, "round_limit": CONFIG["max_rounds"],
         "intake": None, "agents": None, "gate": None, "reviews": {},
-        "cost_usd": 0.0, "started": now(), "ended": None,
+        "cost_usd": 0.0, "metrics": None, "metrics_error": None, "started": now(), "ended": None,
     }
     write_issue_md(job)
     save(job)

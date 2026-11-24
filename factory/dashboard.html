@@ -70,6 +70,15 @@
   .limits .bar span { display: block; height: 100%; background: var(--active); }
   .limits .bar.full span { background: var(--human); }
 
+  /* Metrics totals (factory/metrics.sh) */
+  .metrics-totals {
+    display: grid; gap: 4px; padding: 8px 32px 0;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .metrics-totals:empty { display: none; }
+  .metrics-totals .mline { display: flex; gap: 6px 12px; flex-wrap: wrap; }
+  .metrics-totals b { font-weight: 600; color: var(--text); }
+
   /* Board */
   .board {
     display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px;
@@ -151,6 +160,11 @@
     background: color-mix(in srgb, var(--changes) 16%, transparent);
   }
   .chip.bad { border: 1px solid var(--human); color: var(--human); }
+  .mchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .mchip {
+    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+    padding: 2px 6px; border-radius: 4px; border: 1px solid var(--line);
+  }
   .hint {
     margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line);
     font-family: var(--mono); font-size: 10.5px; color: var(--muted); line-height: 1.6;
@@ -226,6 +240,7 @@
   .md a { color: var(--active); }
   .md table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
   .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+  .md .metrics td { overflow-wrap: anywhere; } /* a 40-character key mustn't push its value out of view */
   .verdict {
     display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 600;
     padding: 4px 10px; border-radius: 6px; margin-bottom: 14px;
@@ -236,6 +251,7 @@
   .verdict.warn { color: var(--changes); background: color-mix(in srgb, var(--changes) 16%, transparent); }
   .verdict.stop { color: var(--human); background: color-mix(in srgb, var(--human) 16%, transparent); }
   .note { color: var(--faint); font-size: 13px; }
+  .note.stop { color: var(--human); }
   .md .summary {
     background: var(--card); border: 1px solid var(--line); border-radius: 8px;
     padding: 12px 16px 4px; margin: 0 0 22px;
@@ -258,6 +274,7 @@
   @media (max-width: 640px) {
     header { padding: 20px 16px 4px; }
     .limits { padding: 12px 16px 0; }
+    .metrics-totals { padding: 8px 16px 0; }
     .banner { margin: 12px 16px 0; }
     .board { grid-template-columns: 1fr; padding: 16px 16px 32px; }
     footer { padding: 0 16px 24px; }
@@ -283,6 +300,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <section class="limits" id="limits"></section>
+<section class="metrics-totals" id="metrics-totals"></section>
 <div id="banner"></div>
 <main class="board" id="board"></main>
 <footer>
@@ -331,6 +349,7 @@ let jobs = []
 let lastRender = ''
 let lastRepo = ''
 let lastLimits = ''
+let lastMetrics = ''
 const roundCache = new Map() // "<job>/<n>" -> verdicts of a finished round
 let openJobId = null
 let openPath = null
@@ -446,6 +465,7 @@ function card(job, rounds) {
       <p class="feature">${esc(job.title)}</p>
       <div class="links">${links(job)}</div>
       ${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
+      ${metricChips(job)}
       <div class="meta">${meta}</div>
       ${human ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}
     </article>`
@@ -478,6 +498,7 @@ async function render() {
   const running = jobs.filter((j) => LIVE.has(j.stage)).length
   const cost = jobs.reduce((sum, j) => sum + Number(j.cost_usd), 0)
   $('totals').textContent = `${running} running · $${cost.toFixed(2)} API-equivalent`
+  renderMetricTotals()
 }
 
 async function poll() {
@@ -575,6 +596,70 @@ function renderLimits(snap) {
   }
 }
 
+// ---- Metrics -------------------------------------------------------------
+
+// factory/bin/job stores a project's factory/metrics.sh output, validated, as job.metrics.
+// The dashboard doesn't know what the metrics mean: a value is a count or a [num, den] ratio.
+const groupsOf = (job) => Array.isArray(job.metrics?.groups) ? job.metrics.groups : []
+const isRatio = (v) => Array.isArray(v)
+const pct = ([num, den]) => den ? ` (${Math.round(num / den * 100)}%)` : ''
+const byCount = (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+
+function metricChips(job) {
+  const chips = groupsOf(job).flatMap((g) => (g.card || []).map((k) => {
+    const v = g.metrics[k]
+    return `<span class="mchip" title="${esc(g.name)}">${esc(k)} ${esc(isRatio(v) ? `${v[0]}/${v[1]}` : v)}</span>`
+  }))
+  return chips.length ? `<div class="mchips">${chips.join('')}</div>` : ''
+}
+
+// Per group name: job count, summed counts, ratios summed part by part, summed breakdown.
+function metricTotals(jobs) {
+  const groups = new Map()
+  for (const job of jobs) {
+    for (const g of groupsOf(job)) {
+      if (!groups.has(g.name)) groups.set(g.name, { jobs: 0, metrics: new Map(), breakdown: null })
+      const t = groups.get(g.name)
+      t.jobs++
+      for (const [k, v] of Object.entries(g.metrics)) {
+        if (!t.metrics.has(k)) t.metrics.set(k, isRatio(v) ? [0, 0] : 0)
+        const sum = t.metrics.get(k)
+        if (isRatio(sum) !== isRatio(v)) continue // a key keeps the kind it first appeared with
+        t.metrics.set(k, isRatio(v) ? [sum[0] + v[0], sum[1] + v[1]] : sum + v)
+      }
+      if (g.breakdown) {
+        t.breakdown ||= new Map()
+        for (const [k, v] of Object.entries(g.breakdown)) t.breakdown.set(k, (t.breakdown.get(k) || 0) + v)
+      }
+    }
+  }
+  return groups
+}
+
+function renderMetricTotals() {
+  const html = [...metricTotals(jobs)].map(([name, t]) => {
+    const parts = [...t.metrics].map(([k, v]) => isRatio(v) ? `${k} ${v[0]}/${v[1]}${pct(v)}` : `${k} ${v}`)
+    if (t.breakdown?.size) parts.push(`top: ${[...t.breakdown].sort(byCount).slice(0, 3).map(([k]) => k).join(', ')}`)
+    return `<div class="mline"><b>${esc(name)} (${t.jobs} job${t.jobs === 1 ? '' : 's'})</b><span>${esc(parts.join(' · '))}</span></div>`
+  }).join('')
+  if (html !== lastMetrics) {
+    lastMetrics = html
+    $('metrics-totals').innerHTML = html
+  }
+}
+
+function metricsDoc(job) {
+  const out = ['<h1>Metrics</h1>']
+  if (job.metrics_error) out.push(`<p class="note stop">factory/metrics.sh failed: ${esc(job.metrics_error)}</p>`)
+  const table = (rows) => `<table class="metrics"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`
+  for (const g of groupsOf(job)) {
+    out.push(`<h2>${esc(g.name)}</h2>`)
+    out.push(table(Object.entries(g.metrics).map(([k, v]) => [k, isRatio(v) ? `${v[0]}/${v[1]}${pct(v)}` : v])))
+    if (g.breakdown) out.push('<h3>Breakdown</h3>', table(Object.entries(g.breakdown).sort(byCount)))
+  }
+  return out.join('')
+}
+
 // ---- Drawer --------------------------------------------------------------
 
 // python -m http.server serves an HTML index for directories; read its links.
@@ -614,6 +699,8 @@ function tone(first) {
 }
 
 const firstLines = new Map()
+// The Metrics nav entry. Every file in the listing ends in .md, so this can't clash with one.
+const METRICS_ENTRY = ':metrics'
 
 async function refreshDrawer() {
   const job = jobs.find((j) => j.id === openJobId)
@@ -624,10 +711,17 @@ async function refreshDrawer() {
 
   const base = `jobs/${job.id}/`
   const files = sortFiles(await listFiles(base))
-  if (!openPath || !files.includes(openPath)) openPath = files[0] || null
+  const nav = [...files]
+  if (groupsOf(job).length || job.metrics_error) {
+    const i = nav.findIndex((f) => f.includes('/')) // after the Job files, before the rounds
+    nav.splice(i < 0 ? nav.length : i, 0, METRICS_ENTRY)
+  }
+  if (!openPath || !nav.includes(openPath)) openPath = nav[0] || null
 
   let text = null
-  if (openPath) {
+  if (openPath === METRICS_ENTRY) {
+    text = metricsDoc(job)
+  } else if (openPath) {
     text = await fetchText(base + openPath)
     firstLines.set(base + openPath, text.split('\n')[0].trim())
   }
@@ -636,7 +730,13 @@ async function refreshDrawer() {
   }))
 
   let group = null
-  $('d-files').innerHTML = files.map((f) => {
+  $('d-files').innerHTML = nav.map((f) => {
+    if (f === METRICS_ENTRY) {
+      const head = group !== 'Job' ? '<div class="group">Job</div>' : ''
+      group = 'Job'
+      return `${head}<button class="file ${f === openPath ? 'on' : ''}" data-file="${esc(f)}">
+      <span class="v ${job.metrics_error ? 'stop' : ''}"></span>Metrics</button>`
+    }
     const g = f.includes('/') ? f.split('/')[0].replace('round-', 'Round ') : 'Job'
     const head = g !== group ? `<div class="group">${esc(g)}</div>` : ''
     group = g
@@ -651,7 +751,8 @@ async function refreshDrawer() {
 
   if (text !== openText) {
     openText = text
-    $('d-doc').innerHTML = text === null ? '<p class="note">Intake hasn’t written anything yet.</p>' : markdown(text)
+    $('d-doc').innerHTML = text === null ? '<p class="note">Intake hasn’t written anything yet.</p>'
+      : openPath === METRICS_ENTRY ? text : markdown(text)
   }
 }
 
