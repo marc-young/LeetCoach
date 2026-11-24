@@ -66,7 +66,10 @@ ESCALATE if any of them fails, or if the change:
 An update issue is one titled exactly `Update the factory from software-factory`.
 On one, ESCALATE when the `factory/bin/update` output in build.md, or the issue
 body, lists any `manual` file. In `## For the human`, name each file and say to
-apply upstream's change to it in a direct PR to the base branch. Otherwise
+apply upstream's change to it in a direct PR to the base branch. ESCALATE too
+when it lists any manual step: a `manual step #<n>:` line in the output, or a
+bullet under the issue's `## Manual steps` other than the `None:` line. In
+`## For the human`, list each step with its PR number. Otherwise
 decide as usual; that includes checking that the diff holds only the script's
 changes plus conflict resolutions.
 

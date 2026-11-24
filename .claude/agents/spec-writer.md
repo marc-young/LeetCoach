@@ -52,7 +52,10 @@ body:
 - It records the script's full output in build.md.
 - The spec lists any `manual` files the issue names. The job doesn't touch
   them; a human applies each one in a direct PR to the base branch.
-- The spec requires the approver to escalate when any `manual` file exists.
+- The spec lists any manual steps the issue's `## Manual steps` names, each
+  with its PR number. A human does them by hand.
+- The spec requires the approver to escalate when any `manual` file or manual
+  step exists.
 
 ## Write spec.md
 

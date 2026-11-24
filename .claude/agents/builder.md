@@ -90,7 +90,7 @@ On one, do this in the worktree:
    `factory/config.local.json`, `factory/UPSTREAM`) beyond what the conflicts
    require.
 5. Paste the script's full output into build.md: every status line, `manual`
-   lines included.
+   and `manual step` lines included.
 
 ## Test
 

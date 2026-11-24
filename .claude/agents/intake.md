@@ -63,7 +63,8 @@ merges a new software-factory version into this project. Accept it as written:
 `DECISION: ACCEPT`, `RISK: high`, `SURFACES: security`, `RESCOPED: no`. The
 Scope says the job runs `factory/bin/update` and resolves its conflicts, and
 names any manual files the issue lists: the job doesn't touch those, and a
-human applies them in a direct PR to the base branch.
+human applies them in a direct PR to the base branch. It also names any manual
+steps under the issue's `## Manual steps`, which a human does by hand.
 
 ## Write intake.md
 
