@@ -188,8 +188,8 @@ every reviewer has finished:
 `decision.md` is missing, apply the missing-file rule):
 
 - `APPROVE`: `factory/bin/job merge <id>`. It syncs the branch with the base,
-  runs the gate again, pushes, and merges the PR, ending in `merged`. If any
-  of that fails it moves the job to `needs-human` and says why.
+  runs the gate again if the sync changed the branch, pushes, and merges the
+  PR, ending in `merged`. If any of that fails it moves the job to `needs-human` and says why.
 - `ESCALATE`: `factory/bin/job advance <id> needs-human`. It marks the PR ready,
   posts the decision on it and labels the issue `factory:needs-human`.
 
