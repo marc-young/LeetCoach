@@ -13,8 +13,9 @@ Usage:
   job merge <job>                APPROVE → sync with the base branch, gate if that changed it, merge the PR
   job feedback <job>             needs-human → build, with your feedback (stdin) as feedback-<k>.md
   job reject <job>               needs-info or needs-human → rejected, with your reason (stdin) as rejection.md
+  job review <job> <reviewer>    save a reviewer's review (stdin) as round-<N>/review-<reviewer>.md
   job agents <job> <json>        record the routed agent set (called by factory/bin/route)
-  job sync <job>                 refresh reviews, gate and cost from the job's files
+  job sync <job>                 refresh reviews, gate, cost, agent runs and metrics from the job's files
   job summary [<job>...]         table of jobs: issue, stage, PR, cost, time
 
 <job> is a job id (004-dark-mode) or an issue number (12).
@@ -291,8 +292,8 @@ def prompt_text(line):
     return " ".join(b.get("text", "") for b in content if isinstance(b, dict))
 
 
-def cost_usd(job):
-    """API-equivalent cost of every subagent whose prompt names this job's folder.
+def job_transcripts(job):
+    """Every subagent transcript whose prompt names this job's folder.
 
     Claude Code writes each subagent's messages, with model and token usage, to
     <config>/projects/<project>/<session>/subagents/agent-<id>.jsonl. Every
@@ -301,13 +302,20 @@ def cost_usd(job):
     """
     # Prompts carry the path as `git rev-parse --show-toplevel` prints it: forward slashes on Windows too.
     needle = f"Job folder: {job_dir(job['id']).as_posix()}/"
-    prices = CONFIG["prices_usd_per_mtok"]
-    total = 0.0
     for path in transcripts_dir().glob("*/subagents/agent-*.jsonl"):
         with path.open() as f:
             first = f.readline()
-            if not first or needle not in prompt_text(first):
-                continue
+        if first and needle in prompt_text(first):
+            yield path
+
+
+def cost_usd(job):
+    """API-equivalent cost of every subagent whose prompt names this job's folder."""
+    prices = CONFIG["prices_usd_per_mtok"]
+    total = 0.0
+    for path in job_transcripts(job):
+        with path.open() as f:
+            f.readline()
             usage_by_message = {}
             for line in f:
                 entry = json.loads(line)
@@ -335,6 +343,7 @@ def cost_usd(job):
 
 METRICS = FACTORY / "metrics.sh"
 METRICS_LIMITS = {"groups": 5, "metrics": 12, "breakdown": 20, "name": 40, "error": 200}
+FACTORY_GROUP = "Factory"
 
 
 def is_count(v):
@@ -374,6 +383,8 @@ def check_metrics(data):
         check_name(g["name"], f"{where}.name")
         if g["name"] in names:
             raise ValueError(f"{where}.name {g['name']!r} is a duplicate")
+        if g["name"] == FACTORY_GROUP:
+            raise ValueError(f"{where}.name {FACTORY_GROUP!r} is reserved for the factory's own group")
         names.add(g["name"])
         metrics = g["metrics"]
         if not isinstance(metrics, dict):
@@ -487,8 +498,211 @@ def run_metrics(job):
     return data, None
 
 
+# ---- Agent runs from Claude Code transcripts -------------------------------
+
+REQUIRED_FILES = {"intake": "intake.md", "spec-writer": "spec.md", "builder": "build.md",
+                  "approver": "decision.md"}
+RESUME_PREFIXES = ("Job:", "The coordinator sent a message while you were working:\nJob:")
+VERDICT_IN_REPLY = re.compile(r"^VERDICT:\s*(PASS|CHANGES)", re.M)
+
+
+def file_verdict(path):
+    """PASS or CHANGES from a review file's first line, or None."""
+    m = re.fullmatch(r"VERDICT:\s*(PASS|CHANGES)", first_line(path) or "")
+    return m.group(1) if m else None
+
+
+def same_path(a, b):
+    def norm(p):
+        return os.path.normcase(os.path.abspath(str(p).replace("\\", "/")))
+    return norm(a) == norm(b)
+
+
+def parse_time(stamp):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def read_run(job, path):
+    """One agent-runs.json row from a subagent transcript and its meta file."""
+    agent_id = path.stem.removeprefix("agent-")
+    try:
+        meta = json.loads(path.with_name(f"agent-{agent_id}.meta.json").read_text())
+    except (OSError, ValueError):
+        meta = None
+    meta = meta if isinstance(meta, dict) else {}
+    agent = meta.get("agentType")
+    lines = path.read_text().splitlines()
+    first_prompt = prompt_text(lines[0])
+    entries = [json.loads(line) for line in lines if line.strip()]
+    m = re.search(r"(?:Build round|Review round|Final round:) (\d+)", first_prompt)
+    rnd = int(m.group(1)) if m else None
+
+    models, calls, results, handbacks, resumes = {}, [], {}, [], []
+    last_assistant = None
+    for i, entry in enumerate(entries):
+        msg = entry.get("message")
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if entry.get("type") == "assistant":
+            last_assistant = entry
+            if msg.get("model") and msg["model"] != "<synthetic>":
+                models.setdefault(msg.get("id") or f"#{i}", msg["model"])
+            for b in blocks:
+                if b.get("type") != "tool_use":
+                    continue
+                if b.get("name") == "SubagentHandback":
+                    handbacks.append((i, entry.get("timestamp"), (b.get("input") or {}).get("message") or ""))
+                else:
+                    calls.append((i, b))
+        elif entry.get("type") == "user":
+            for b in blocks:
+                if b.get("type") == "tool_result":
+                    results[b.get("tool_use_id")] = b.get("is_error") is True
+            text = content if isinstance(content, str) else " ".join(b.get("text", "") for b in blocks)
+            if i > 0 and text.startswith(RESUME_PREFIXES):
+                resumes.append(i)
+
+    counts = {}
+    for model in models.values():
+        counts[model] = counts.get(model, 0) + 1
+    reviewer = agent[len("reviewer-"):] if isinstance(agent, str) and agent.startswith("reviewer-") else None
+    if reviewer is not None:
+        file = f"round-{rnd}/review-{reviewer}.md" if rnd is not None else None
+    else:
+        file = REQUIRED_FILES.get(agent)
+
+    first_try = recovered = None
+    if file and handbacks:
+        target = job_dir(job["id"]) / file
+        before, stamp, _ = handbacks[0]
+        needles = [f"bin/job review {job['id']} {reviewer}", f"bin/job review {job['issue']} {reviewer}"]
+        first_try = False
+        for i, b in calls:
+            if i > before or results.get(b.get("id")):
+                continue
+            inp = b.get("input") or {}
+            if b.get("name") in {"Write", "Edit"} and inp.get("file_path") and same_path(inp["file_path"], target):
+                first_try = True
+            elif reviewer is not None and b.get("name") == "Bash" and any(n in str(inp.get("command", "")) for n in needles):
+                first_try = True
+        if not first_try and target.exists() and stamp and target.stat().st_mtime <= parse_time(stamp):
+            first_try = True
+        if not first_try:
+            recovered = target.exists()
+
+    if last_assistant and last_assistant.get("isApiErrorMessage") is True:
+        limit = last_assistant.get("apiError") == "usage_limit_reached" or last_assistant.get("error") == "rate_limit"
+        end = "limit" if limit else "api-error"
+    elif meta.get("finished") is False:
+        end = "interrupted"
+    elif handbacks and handbacks[-1][0] > (resumes[-1] if resumes else -1):
+        end = "handback"
+    else:
+        end = "interrupted"
+
+    verdict = None
+    if reviewer is not None and handbacks:
+        m = VERDICT_IN_REPLY.search(handbacks[-1][2])
+        verdict = m.group(1) if m else None
+
+    stamps = [e["timestamp"] for e in entries if "timestamp" in e]
+    return {
+        "id": agent_id, "agent": agent, "model": max(counts, key=counts.get) if counts else None,
+        "round": rnd, "started": stamps[0] if stamps else None, "ended": stamps[-1] if stamps else None,
+        "tool_calls": len({b.get("id") for _, b in calls}), "resumes": len(resumes), "file": file,
+        "file_first_try": first_try, "recovered": recovered, "end": end, "verdict": verdict,
+    }
+
+
+def agent_runs(job):
+    """agent-runs.json's rows merged with a fresh read of the job's transcripts, which expire."""
+    path = job_dir(job["id"]) / "agent-runs.json"
+    runs = {r["id"]: r for r in json.loads(path.read_text())["runs"]} if path.exists() else {}
+    for t in job_transcripts(job):
+        row = read_run(job, t)
+        old = runs.get(row["id"], {})
+        # Sticky: a later rewrite of the file can't turn a past success into a failure.
+        if old.get("file_first_try") is True:
+            row["file_first_try"], row["recovered"] = True, None
+        elif old.get("recovered") is True and row["file_first_try"] is False:
+            row["recovered"] = True
+        runs[row["id"]] = row
+    return sorted(runs.values(), key=lambda r: (r["started"] or "", r["id"]))
+
+
+def short_model(model):
+    return model.removeprefix("claude-").split("-")[0] if model else "?"
+
+
+def factory_group(job, rows):
+    """The built-in Factory metrics group, from agent runs and the job's review files."""
+    d = job_dir(job["id"])
+    tried = [r for r in rows if r["file_first_try"] is not None]
+    missed = [r for r in tried if r["file_first_try"] is False]
+    breakdown = {}
+
+    def add(key, n=1):
+        key = key[:METRICS_LIMITS["name"]]
+        breakdown[key] = breakdown.get(key, 0) + n
+
+    for r in missed:
+        add(f"no-result {r['agent'] or '?'}/{short_model(r['model'])}")
+    abnormal = [r for r in rows if r["end"] != "handback"]
+    for r in abnormal:
+        add(f"end {r['end']}")
+    verdicts = []
+    for p in sorted(d.glob("round-*/review-*.md")):
+        if not re.fullmatch(r"round-\d+", p.parent.name):
+            continue
+        v = file_verdict(p)
+        if v:
+            verdicts.append(v)
+            if v == "CHANGES":
+                add(f"changes {p.stem.removeprefix('review-')}")
+    mismatch = 0
+    for r in rows:
+        if r["verdict"] and r["file"]:
+            v = file_verdict(d / r["file"])
+            mismatch += bool(v and v != r["verdict"])
+    group = {"name": FACTORY_GROUP, "metrics": {
+        "no-result": [len(missed), len(tried)],
+        "recovered": [sum(r["recovered"] is True for r in missed), len(missed)],
+        "abnormal ends": len(abnormal),
+        "changes asked": [verdicts.count("CHANGES"), len(verdicts)],
+        "verdict mismatch": mismatch,
+    }, "card": ["no-result"]}
+    top = sorted(((k, v) for k, v in breakdown.items() if v), key=lambda kv: (-kv[1], kv[0]))
+    if top:
+        group["breakdown"] = dict(top[:METRICS_LIMITS["breakdown"]])
+    return group
+
+
+def sync_agent_runs(job):
+    """The Factory group, after writing agent-runs.json; None when the job has no runs yet."""
+    rows = agent_runs(job)
+    if not rows:
+        return None
+    group = factory_group(job, rows)
+    path = job_dir(job["id"]) / "agent-runs.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"runs": rows}, indent=2) + "\n")
+    tmp.replace(path)
+    return group
+
+
 def sync_metrics(job):
     job["metrics"], error = run_metrics(job) if METRICS.exists() else (None, None)
+    errors = [error] if error else []
+    try:
+        group = sync_agent_runs(job)
+    except Exception as e:  # transcripts are an undocumented format; never block a transition on them
+        group = None
+        errors.append(f"agent runs: {e}")
+    if group:
+        job["metrics"] = {"groups": [*(job["metrics"] or {"groups": []})["groups"], group]}
+    error = "; ".join(errors) or None
     if error:
         error = " ".join(error.split())[:METRICS_LIMITS["error"]]
     job["metrics_error"] = error
@@ -904,6 +1118,22 @@ def cmd_reject(job, text):
     print(f"{job['id']}: rejected")
 
 
+def cmd_review(job, reviewer, text):
+    if job["stage"] != "review":
+        die(f"{job['id']} is in {job['stage']}, not review")
+    routed = reviewers(job) if job["agents"] else []
+    if reviewer not in routed:
+        die(f"{reviewer!r} is not a routed reviewer of {job['id']}; routed: {', '.join(routed) or 'none'}")
+    verdict = text.split("\n", 1)[0].removesuffix("\r")
+    if verdict not in {"VERDICT: PASS", "VERDICT: CHANGES"}:
+        die(f"the first line must be exactly VERDICT: PASS or VERDICT: CHANGES, not {verdict!r}")
+    rd = round_dir(job)
+    rd.mkdir(parents=True, exist_ok=True)
+    path = rd / f"review-{reviewer}.md"
+    path.write_text(text if text.endswith("\n") else text + "\n")
+    print(f"{path.resolve().as_posix()}: {verdict}")
+
+
 def cmd_agents(job, spec):
     if job["stage"] != "intake" or (job["intake"] or {}).get("decision") != "ACCEPT":
         die(f"{job['id']}: route only an intake job that intake ACCEPTed")
@@ -953,6 +1183,8 @@ def main(argv):
             cmd_feedback(resolve(args[0]), sys.stdin.read())
         elif cmd == "reject" and len(args) == 1:
             cmd_reject(resolve(args[0]), sys.stdin.read())
+        elif cmd == "review" and len(args) == 2:
+            cmd_review(resolve(args[0]), args[1], sys.stdin.read())
         elif cmd == "agents" and len(args) == 2:
             cmd_agents(sync(resolve(args[0])), args[1])
         elif cmd == "sync" and len(args) == 1:

@@ -60,9 +60,10 @@ through the scripts. `factory/jobs/` is gitignored runtime state.
 <repo>/factory/jobs/<job-id>/spec.md
 <repo>/factory/jobs/<job-id>/build.md
 <repo>/factory/jobs/<job-id>/round-<N>/checks.md        the gate's verdict for round N
-<repo>/factory/jobs/<job-id>/round-<N>/review-<r>.md    one per routed reviewer
+<repo>/factory/jobs/<job-id>/round-<N>/review-<r>.md    one per routed reviewer, saved through factory/bin/job review
 <repo>/factory/jobs/<job-id>/decision.md                APPROVE or ESCALATE
 <repo>/factory/jobs/<job-id>/feedback-<k>.md            the user's feedback on an escalated job
+<repo>/factory/jobs/<job-id>/agent-runs.json            one row per agent run, kept by job sync from the transcripts
 <repo>/.worktrees/<job-id>/                    the job's worktree, on factory/<job-id>
 ```
 
@@ -116,12 +117,16 @@ not failed. Don't `advance` its job: run the job's current step again, as under
 
 An agent that returns without its file (`intake.md`, `spec.md`, `build.md`,
 `decision.md` or `round-<N>/review-<r>.md`) has given no result, even if its
-reply has a verdict. Resume that agent once with `SendMessage`, by name or
-agent id (or spawn a new one told it is resuming when you have neither, as
-above):
+reply has a verdict. For a reviewer, the file is the review that
+`factory/bin/job review` saved. Resume that agent once with `SendMessage`, by
+name or agent id (or spawn a new one told it is resuming when you have neither,
+as above):
 `<header> Your file <path> is missing. It is required: write it, then reply.`
+For a reviewer, the message is
+`<header> Your review round-<N>/review-<r>.md is missing. It is required: save it with factory/bin/job review <id> <r>, then reply.`
 If the file is still missing when it returns, stop this job and tell the user
-which agent and which file. Never write the file for the agent. A usage-limit
+which agent and which file. Never write the file for the agent, and never run
+`factory/bin/job review` on a reviewer's behalf. A usage-limit
 error is not a missing file: run the step again, as above. The steps below call
 this the missing-file rule.
 
@@ -174,7 +179,8 @@ the same map, prompt `<header> Review round <N>.` plus the port for `ux` and
 `ui`. **WAIT FOR ALL.** Each time one finishes, run
 `factory/bin/job sync <id>` so the dashboard fills in. If `sync` still shows a
 finished reviewer `pending`, its `round-<N>/review-<r>.md` is missing: apply the
-missing-file rule to that reviewer only, and keep waiting for the others. Don't
+missing-file rule to that reviewer only, with the reviewer's message (save it
+with `factory/bin/job review <id> <r>`), and keep waiting for the others. Don't
 advance until every reviewer has its file, or the job has been stopped. When
 every reviewer has finished:
 
