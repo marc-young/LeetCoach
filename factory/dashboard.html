@@ -650,7 +650,7 @@ function renderMetricTotals() {
 
 function metricsDoc(job) {
   const out = ['<h1>Metrics</h1>']
-  if (job.metrics_error) out.push(`<p class="note stop">factory/metrics.sh failed: ${esc(job.metrics_error)}</p>`)
+  if (job.metrics_error) out.push(`<p class="note stop">Metrics failed: ${esc(job.metrics_error)}</p>`)
   const table = (rows) => `<table class="metrics"><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`
   for (const g of groupsOf(job)) {
     out.push(`<h2>${esc(g.name)}</h2>`)
