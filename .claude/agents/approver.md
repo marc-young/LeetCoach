@@ -58,6 +58,18 @@ ESCALATE if any of them fails, or if the change:
 - changes deploy, CI or hosting config;
 - migrates a database schema, sends email, writes production data, or adds a
   dependency;
+- adds, modifies or deletes how the factory judges or measures itself:
+  `.claude/agents/reviewer-*.md`, `.claude/agents/approver.md`,
+  `.claude/skills/factory/SKILL.md`, `factory/bin/gate`, `factory/bin/route`;
+  in `factory/bin/job`, the code that decides moves (`TRANSITIONS` and the
+  refusals in `advance`, `review` and `merge`) or measures the factory's agents
+  (`agent_runs`, `sync_agent_runs`, the Factory metrics group, and the
+  transcript-reading helpers they call: `job_transcripts`, `read_run`,
+  `file_verdict`, `VERDICT_IN_REPLY`); or, once they exist,
+  `factory/bin/health`, anything under `evals/`, or the predictions ledger.
+  In `## For the human`, name each matched file (and, for `factory/bin/job`,
+  each function) and say the change alters how the factory judges or measures
+  itself;
 - rests on a spec Assumption that is really a product or business decision, such
   as pricing, public copy about the business, or what is free versus paid.
 

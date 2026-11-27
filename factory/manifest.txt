@@ -9,6 +9,7 @@
 .claude/agents/reviewer-ux.md
 .claude/agents/reviewer-ui.md
 .claude/agents/approver.md
+.claude/agents/diagnostician.md
 factory/config.json
 factory/bin/job
 factory/bin/gate
@@ -16,6 +17,7 @@ factory/bin/route
 factory/bin/statusline
 factory/bin/resume-at
 factory/bin/update
+factory/bin/health
 factory/bin/factory_config.py
 factory/dashboard.html
 factory/manifest.txt
