@@ -309,36 +309,40 @@ def job_transcripts(job):
             yield path
 
 
-def cost_usd(job):
-    """API-equivalent cost of every subagent whose prompt names this job's folder."""
+def transcript_cost(path):
+    """API-equivalent cost in USD of one subagent transcript."""
     prices = CONFIG["prices_usd_per_mtok"]
     total = 0.0
-    for path in job_transcripts(job):
-        with path.open() as f:
-            f.readline()
-            usage_by_message = {}
-            for line in f:
-                entry = json.loads(line)
-                msg = entry.get("message")
-                if entry.get("type") == "assistant" and isinstance(msg, dict) and msg.get("usage"):
-                    usage_by_message[msg["id"]] = (msg["model"], msg["usage"])
-        for model, u in usage_by_message.values():
-            tokens = (u.get("input_tokens", 0) + u.get("output_tokens", 0)
-                      + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0))
-            if tokens == 0:
-                continue
-            if model not in prices:
-                die(f"no price for model {model} in prices_usd_per_mtok in factory/config.json or factory/config.local.json")
-            p = prices[model]
-            split = u.get("cache_creation") or {}
-            write_1h = split.get("ephemeral_1h_input_tokens", 0)
-            write_5m = u.get("cache_creation_input_tokens", 0) - write_1h
-            total += (u.get("input_tokens", 0) * p["input"]
-                      + u.get("output_tokens", 0) * p["output"]
-                      + write_5m * p["cache_write_5m"]
-                      + write_1h * p["cache_write_1h"]
-                      + u.get("cache_read_input_tokens", 0) * p["cache_read"]) / 1e6
-    return round(total, 2)
+    with path.open() as f:
+        f.readline()
+        usage_by_message = {}
+        for line in f:
+            entry = json.loads(line)
+            msg = entry.get("message")
+            if entry.get("type") == "assistant" and isinstance(msg, dict) and msg.get("usage"):
+                usage_by_message[msg["id"]] = (msg["model"], msg["usage"])
+    for model, u in usage_by_message.values():
+        tokens = (u.get("input_tokens", 0) + u.get("output_tokens", 0)
+                  + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0))
+        if tokens == 0:
+            continue
+        if model not in prices:
+            die(f"no price for model {model} in prices_usd_per_mtok in factory/config.json or factory/config.local.json")
+        p = prices[model]
+        split = u.get("cache_creation") or {}
+        write_1h = split.get("ephemeral_1h_input_tokens", 0)
+        write_5m = u.get("cache_creation_input_tokens", 0) - write_1h
+        total += (u.get("input_tokens", 0) * p["input"]
+                  + u.get("output_tokens", 0) * p["output"]
+                  + write_5m * p["cache_write_5m"]
+                  + write_1h * p["cache_write_1h"]
+                  + u.get("cache_read_input_tokens", 0) * p["cache_read"]) / 1e6
+    return total
+
+
+def cost_usd(job):
+    """API-equivalent cost of every subagent whose prompt names this job's folder."""
+    return round(sum(transcript_cost(path) for path in job_transcripts(job)), 2)
 
 
 METRICS = FACTORY / "metrics.sh"
@@ -504,6 +508,9 @@ REQUIRED_FILES = {"intake": "intake.md", "spec-writer": "spec.md", "builder": "b
                   "approver": "decision.md"}
 RESUME_PREFIXES = ("Job:", "The coordinator sent a message while you were working:\nJob:")
 VERDICT_IN_REPLY = re.compile(r"^VERDICT:\s*(PASS|CHANGES)", re.M)
+DENIAL_PHRASES = ["denied by the permission classifier", "denied by the Claude Code auto mode classifier",
+                  "denied by a built-in Claude Code safety check"]
+LOOKS_AT_PAGES = {"reviewer-ux", "reviewer-ui"}
 
 
 def file_verdict(path):
@@ -538,6 +545,7 @@ def read_run(job, path):
     rnd = int(m.group(1)) if m else None
 
     models, calls, results, handbacks, resumes = {}, [], {}, [], []
+    tool_errors = denials = 0
     last_assistant = None
     for i, entry in enumerate(entries):
         msg = entry.get("message")
@@ -560,6 +568,14 @@ def read_run(job, path):
             for b in blocks:
                 if b.get("type") == "tool_result":
                     results[b.get("tool_use_id")] = b.get("is_error") is True
+                    if b.get("is_error") is True:
+                        tool_errors += 1
+                        out = b.get("content")
+                        if isinstance(out, list):
+                            out = " ".join(c.get("text", "") for c in out if isinstance(c, dict))
+                        if isinstance(out, str):
+                            head = out.removeprefix("Error: ").split("\n", 1)[0]
+                            denials += any(p in head for p in DENIAL_PHRASES)
             text = content if isinstance(content, str) else " ".join(b.get("text", "") for b in blocks)
             if i > 0 and text.startswith(RESUME_PREFIXES):
                 resumes.append(i)
@@ -607,12 +623,17 @@ def read_run(job, path):
         m = VERDICT_IN_REPLY.search(handbacks[-1][2])
         verdict = m.group(1) if m else None
 
+    looked_at = None
+    if agent in LOOKS_AT_PAGES and file and (job_dir(job["id"]) / file).exists():
+        looked_at = header(job_dir(job["id"]) / file).get("LOOKED AT")
+
     stamps = [e["timestamp"] for e in entries if "timestamp" in e]
     return {
         "id": agent_id, "agent": agent, "model": max(counts, key=counts.get) if counts else None,
         "round": rnd, "started": stamps[0] if stamps else None, "ended": stamps[-1] if stamps else None,
         "tool_calls": len({b.get("id") for _, b in calls}), "resumes": len(resumes), "file": file,
         "file_first_try": first_try, "recovered": recovered, "end": end, "verdict": verdict,
+        "tool_errors": tool_errors, "denials": denials, "looked_at": looked_at,
     }
 
 
@@ -649,6 +670,13 @@ def factory_group(job, rows):
 
     for r in missed:
         add(f"no-result {r['agent'] or '?'}/{short_model(r['model'])}")
+    for r in rows:
+        who = f"{r['agent'] or '?'}/{short_model(r['model'])}"
+        add(f"denials {who}", r.get("denials") or 0)
+        add(f"tool errors {who}", r.get("tool_errors") or 0)
+    nothing = [r for r in rows if (r.get("looked_at") or "").startswith("nothing")]
+    for r in nothing:
+        add(f"looked at nothing {r['agent'] or '?'}/{short_model(r['model'])}")
     abnormal = [r for r in rows if r["end"] != "handback"]
     for r in abnormal:
         add(f"end {r['end']}")
@@ -666,12 +694,19 @@ def factory_group(job, rows):
         if r["verdict"] and r["file"]:
             v = file_verdict(d / r["file"])
             mismatch += bool(v and v != r["verdict"])
+    gates = [header(p).get("GATE") for p in sorted(d.glob("round-*/checks.md"))
+             if re.fullmatch(r"round-\d+", p.parent.name)]
     group = {"name": FACTORY_GROUP, "metrics": {
         "no-result": [len(missed), len(tried)],
         "recovered": [sum(r["recovered"] is True for r in missed), len(missed)],
         "abnormal ends": len(abnormal),
         "changes asked": [verdicts.count("CHANGES"), len(verdicts)],
         "verdict mismatch": mismatch,
+        "denials": sum(r.get("denials") or 0 for r in rows),
+        "tool errors": sum(r.get("tool_errors") or 0 for r in rows),
+        "looked at nothing": len(nothing),
+        "gate fails": [gates.count("FAIL"), len(gates)],
+        "escapes": len(list(d.glob("feedback-*.md"))),
     }, "card": ["no-result"]}
     top = sorted(((k, v) for k, v in breakdown.items() if v), key=lambda kv: (-kv[1], kv[0]))
     if top:

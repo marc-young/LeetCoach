@@ -42,6 +42,13 @@
   .repo:empty { display: none; }
   .repo a { color: inherit; text-decoration: none; }
   .repo a:hover { text-decoration: underline; }
+  .views { display: flex; gap: 4px; font-size: 12px; }
+  .views a {
+    color: var(--muted); text-decoration: none; padding: 2px 8px;
+    border: 1px solid transparent; border-radius: 6px;
+  }
+  .views a:hover { color: var(--text); }
+  .views a[aria-current="page"] { color: var(--text); background: var(--card); border-color: var(--line); }
   .status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
   .status .dot {
     display: inline-block; width: 7px; height: 7px; border-radius: 50%;
@@ -101,6 +108,16 @@
   .col.human h2 { color: var(--human); }
   .col.merged-col h2 { color: var(--merged); }
   .empty { color: var(--faint); font-size: 12px; padding: 4px 2px; }
+  .board[hidden] { display: none; }
+
+  /* Trends */
+  .trends { padding: 20px 32px 40px; }
+  .trend + .trend { margin-top: 24px; }
+  .trend h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+  .trend .scroll { overflow-x: auto; }
+  .trend table { border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  .trend th, .trend td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; white-space: nowrap; }
+  .trend th { color: var(--muted); font-weight: 600; }
 
   /* Cards */
   .card {
@@ -277,6 +294,7 @@
     .metrics-totals { padding: 8px 16px 0; }
     .banner { margin: 12px 16px 0; }
     .board { grid-template-columns: 1fr; padding: 16px 16px 32px; }
+    .trends { padding: 16px 16px 32px; }
     footer { padding: 0 16px 24px; }
     .d-head { padding: 16px; }
     .d-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
@@ -296,6 +314,7 @@
   <div class="title">
     <h1>Software factory</h1>
     <span class="repo" id="repo"></span>
+    <nav class="views"><a href="#board">Board</a><a href="#trends">Trends</a></nav>
   </div>
   <div class="status" id="status">connecting…</div>
 </header>
@@ -303,6 +322,7 @@
 <section class="metrics-totals" id="metrics-totals"></section>
 <div id="banner"></div>
 <main class="board" id="board"></main>
+<main class="trends" id="trends-view" hidden></main>
 <footer>
   <span>/factory run</span>
   <span>/factory run &lt;n&gt;</span>
@@ -350,7 +370,9 @@ let lastRender = ''
 let lastRepo = ''
 let lastLimits = ''
 let lastMetrics = ''
+let lastTrends = ''
 const roundCache = new Map() // "<job>/<n>" -> verdicts of a finished round
+const patternCache = new Map() // merged job id -> its issue.md pattern, or null
 let openJobId = null
 let openPath = null
 let openText = null
@@ -499,6 +521,7 @@ async function render() {
   const cost = jobs.reduce((sum, j) => sum + Number(j.cost_usd), 0)
   $('totals').textContent = `${running} running · $${cost.toFixed(2)} API-equivalent`
   renderMetricTotals()
+  await renderTrends()
 }
 
 async function poll() {
@@ -645,6 +668,91 @@ function renderMetricTotals() {
   if (html !== lastMetrics) {
     lastMetrics = html
     $('metrics-totals').innerHTML = html
+  }
+}
+
+// The Monday 00:00 UTC on or before an ISO time, as YYYY-MM-DD; null when it doesn't parse.
+function weekOf(ended) {
+  const d = new Date(typeof ended === 'string' ? ended : NaN)
+  if (isNaN(d)) return null
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7))
+    .toISOString().slice(0, 10)
+}
+
+// Mirrors KINDS and PATTERN_RE in factory/bin/health; tests/test_health.py keeps the kinds in step.
+const PATTERN_KINDS = ['no-result', 'abnormal-end', 'verdict-mismatch', 'denials', 'tool-errors', 'looked-at-nothing', 'gate-fail', 'escapes']
+const PATTERN_RE = new RegExp(`^[a-z0-9-]+\/[a-z0-9?-]+ (${PATTERN_KINDS.join('|')})$`)
+const MARKER_RE = /^<!-- factory-pattern: (\S+ \S+) -->$/
+
+// health propose ends an issue body with the marker; factory/bin/job quotes the body under ## Body.
+function patternOf(issueMd) {
+  let pattern = null
+  let inBody = false
+  for (const raw of issueMd.split('\n')) {
+    if (raw.startsWith('## ')) { inBody = raw.trim() === '## Body'; continue }
+    if (!inBody) continue
+    const m = raw.replace(/^> */, '').trim().match(MARKER_RE)
+    if (m && PATTERN_RE.test(m[1])) pattern = m[1]
+  }
+  return pattern
+}
+
+// A failed fetch isn't cached, so the next poll tries again.
+async function jobPattern(job) {
+  if (patternCache.has(job.id)) return patternCache.get(job.id)
+  try {
+    const p = patternOf(await fetchText(`jobs/${job.id}/issue.md`))
+    patternCache.set(job.id, p)
+    return p
+  } catch { return null }
+}
+
+// One row per merged fix of a health propose issue, newest first.
+async function mitigations() {
+  const merged = jobs.filter((j) => j.stage === 'merged' && weekOf(j.ended))
+  const patterns = await Promise.all(merged.map(jobPattern))
+  const rows = merged.map((job, i) => ({ job, pattern: patterns[i] })).filter((r) => r.pattern)
+    .sort((a, b) => new Date(b.job.ended) - new Date(a.job.ended))
+    .map(({ job, pattern }) => `<tr><td>${esc(weekOf(job.ended))}</td><td>${esc(pattern)}</td><td>${esc(job.title)}</td><td><div class="links">${links(job)}</div></td></tr>`)
+  const head = ['Week', 'Pattern', 'Job', 'Links'].map((h) => `<th>${esc(h)}</th>`).join('')
+  const body = rows.length
+    ? `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+    : '<p class="note">No fixes from health proposals have merged yet.</p>'
+  return `<section class="trend"><h2>Mitigations</h2>${body}</section>`
+}
+
+// One table per metric group, one row per week of merged and rejected jobs, newest first,
+// then the Mitigations section.
+async function renderTrends() {
+  const done = jobs.filter((j) => (j.stage === 'merged' || j.stage === 'rejected') && weekOf(j.ended))
+  const weeks = new Map()
+  for (const job of done) {
+    const w = weekOf(job.ended)
+    if (!weeks.has(w)) weeks.set(w, [])
+    weeks.get(w).push(job)
+  }
+  const order = [...weeks.keys()].sort().reverse()
+  const cell = (c) => `<td>${esc(c)}</td>`
+  const tables = [...metricTotals(done)].map(([name, all]) => {
+    const rows = order.map((w) => {
+      const wj = weeks.get(w).filter((j) => groupsOf(j).some((g) => g.name === name))
+      if (!wj.length) return ''
+      const t = metricTotals(wj).get(name)
+      const values = [...all.metrics].map(([k, kind]) => {
+        const v = t.metrics.get(k)
+        if (v === undefined || isRatio(v) !== isRatio(kind)) return ''
+        return isRatio(v) ? `${v[0]}/${v[1]}${pct(v)}` : v
+      })
+      const cost = wj.reduce((sum, j) => sum + Number(j.cost_usd), 0)
+      return `<tr>${[w, wj.length, ...values, `$${cost.toFixed(2)}`, `$${(cost / wj.length).toFixed(2)}`].map(cell).join('')}</tr>`
+    }).join('')
+    const head = ['Week', 'Jobs', ...all.metrics.keys(), 'Total cost', 'Avg cost'].map((h) => `<th>${esc(h)}</th>`).join('')
+    return `<section class="trend"><h2>${esc(name)}</h2><div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></section>`
+  })
+  const html = (tables.join('') || '<p class="note">No finished jobs have metrics yet.</p>') + await mitigations()
+  if (html !== lastTrends) {
+    lastTrends = html
+    $('trends-view').innerHTML = html
   }
 }
 
@@ -890,6 +998,19 @@ function markdown(src) {
   return html
 }
 
+// The view lives in the URL hash: #trends shows Trends, anything else the board.
+function setView() {
+  const view = location.hash === '#trends' ? 'trends' : 'board'
+  $('board').hidden = view !== 'board'
+  $('trends-view').hidden = view !== 'trends'
+  for (const a of document.querySelectorAll('.views a')) {
+    if (a.getAttribute('href') === `#${view}`) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  }
+}
+window.addEventListener('hashchange', () => { setView(); window.scrollTo(0, 0) })
+
+setView()
 poll()
 setInterval(poll, POLL_MS)
 </script>
