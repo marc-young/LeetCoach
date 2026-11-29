@@ -42,7 +42,9 @@ a diagnosis. Write the file first, then give your one-line reply.
    resumes agents) and the `<repo>/factory/bin/` scripts you need, such as
    `job`, `gate` and `health`.
 5. `<repo>/factory/local/diagnostician.md`, if it exists: the project's
-   additions. A missing file means no project additions.
+   additions. Check for it with the Glob tool, using the pattern
+   `<repo>/factory/local/diagnostician.md`, and Read it only when Glob finds
+   it. A missing file means no project additions.
 6. The project's local layer, where it exists: `<repo>/factory/config.local.json`,
    the files in `<repo>/factory/local/` and `<repo>/factory/checks.sh`. They
    tell a cause in this project from a cause in the factory.
@@ -109,9 +111,8 @@ The one change, the file it changes, the level you chose, and why no stronger
 level works.
 
 ## Prediction
-The health metric (`<who> <kind>`), its current value (failures/runs and the
-rate from `agent-runs.json`), its target, and the number of runs to judge it
-over.
+`<who> <kind>`: <failures>/<runs> (<rate>) now, target <rate>, over <n> runs
+Any prose about the prediction follows this line.
 
 ## Issue
 ### <issue title>
@@ -129,6 +130,14 @@ apply. (SCOPE: project only, in place of `## Issue`.)
   `SCOPE: factory` or `## Local change` for `SCOPE: project`. None may be
   empty.
 - `JOBS` holds the short ids, such as `007, 013`.
+- With `FIX: yes`, `## Prediction` must start with exactly one line in this
+  syntax, which `factory/bin/health rules` parses:
+  `` `<who> <kind>`: <failures>/<runs> (<rate>) now, target <rate>, over <n> runs ``,
+  with an optional trailing `.`. `<who> <kind>` equals the `PATTERN` line,
+  `<failures>/<runs>` and the first rate are the current values from
+  `agent-runs.json`, rates are decimals such as `0.162`, and `<n>` (at least 1)
+  is the number of runs to judge the target over. For example:
+  `` `reviewer-code/sonnet no-result`: 6/37 (0.162) now, target 0.05, over 30 runs ``.
 - `## Local change` holds one fenced block per target file. The opening fence
   is three or more backticks, a space, and exactly the repo-relative target
   path, for example ```` ```` factory/local/builder.md ````. The block ends at

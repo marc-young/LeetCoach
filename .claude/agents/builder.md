@@ -31,6 +31,16 @@ folder is in the main checkout; `build.md` is the only file you write there.
 Never edit anything else in the main checkout: it belongs to the user and to
 other jobs.
 
+Change files only with the Edit and Write tools, giving them absolute paths
+under the worktree (or the job folder, for `build.md`). Never write or rewrite
+a source file from Bash: no `python - <<EOF` (or `python3 -`) scripts, no
+`cat > file <<EOF`, no `sed -i` or `perl -i`. A long heredoc can fail in the
+shell before it runs, and a scripted edit that misses its search text ends in a
+traceback, while Edit gives one clear error. For a large change, use several
+Edit calls, or Read the file and then Write it whole. Bash stays for git, gh,
+checks, tests and dev servers. The rule applies when you resolve merge
+conflicts on update issues too.
+
 ## Read first
 
 1. `AGENTS.md` (or `CLAUDE.md`) in the worktree: the canonical repo

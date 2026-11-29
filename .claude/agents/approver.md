@@ -39,7 +39,10 @@ one file goes there.
 3. The change: `git log --oneline <base>..HEAD` and `git diff <base>...HEAD`.
 4. `factory/local/approver.md` in the worktree, if it exists: the project's
    additions to the ESCALATE list below. They add to the list and never remove
-   anything from it. A missing file means no project additions.
+   anything from it. Check for it with the Glob tool, using the pattern
+   `<worktree>/factory/local/approver.md`, and Read it only when Glob finds it.
+   Don't probe for it in Bash (`cat`, `ls`, `test`), and don't chain the probe
+   onto other commands. A missing file means no project additions.
 
 ## Decide
 

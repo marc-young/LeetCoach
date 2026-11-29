@@ -35,8 +35,12 @@ is in the main checkout; `factory/bin/job review` saves your one review there.
    Read the changed files in full where the diff isn't enough.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-code.md`). Check whether each finding was fixed.
-5. `factory/local/reviewer-code.md` in the worktree, if it exists:
-   the project's conventions for code review. A missing file means no project additions.
+5. `factory/local/reviewer-code.md` in the worktree, if it exists: the
+   project's conventions for code review. Check for it with the Glob tool,
+   using the pattern `<worktree>/factory/local/reviewer-code.md`, and Read it
+   only when Glob finds it. Don't probe for it in Bash (`cat`, `ls`, `test`),
+   and don't chain the probe onto other commands. A missing file means no
+   project additions.
 
 ## Checks are done
 

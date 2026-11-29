@@ -55,7 +55,7 @@ through the scripts. `factory/jobs/` is gitignored runtime state.
 <repo>/factory/bin/route                       risk + surfaces → the job's agents
 <repo>/factory/bin/resume-at                   limits.json → the cron time to resume at after a limit
 <repo>/factory/bin/update                      merges a new software-factory version; --check files the update issue
-<repo>/factory/bin/health                      repeated agent failures → PATTERN lines; propose files a diagnosis's issue; apply (human only) applies a local fix
+<repo>/factory/bin/health                      repeated agent failures → PATTERN lines; propose files a diagnosis's issue; apply (human only) applies a local fix; rules checks each local rule against its prediction
 <repo>/factory/update.off                      if it exists, /factory run doesn't run update --check
 <repo>/factory/jobs/<job-id>/job.json          the job's state; the dashboard reads it
 <repo>/factory/jobs/<job-id>/issue.md          the issue, quoted as data
@@ -236,7 +236,10 @@ stage, and later `queue` runs retry the cleanup.
 5. When nothing is queued or running, print `factory/bin/job summary <ids>`
    for the jobs this run touched, then run `factory/bin/health` and print its
    output (`HEALTH: OK`, or one `PATTERN` line per agent failure that repeats
-   across jobs), then list what waits on a human: PRs to
+   across jobs). When any `factory/local/*.md` holds a `<!-- factory-rule:`
+   line, also run `factory/bin/health rules` and print its output (one `RULE`
+   line per local rule: whether it met its diagnosis's prediction). Then list
+   what waits on a human: PRs to
    review (merge one to approve it, or give feedback with `/factory`) and
    questions waiting on authors. When `health` printed at least one `PATTERN`
    line, offer `/factory diagnose` in one line. Never run it without being
@@ -322,9 +325,11 @@ them, and they hold no concurrency slot.
    rule's single resume. If the file is still missing, report it and go on.
 5. For each diagnosis whose first lines contain `FIX: yes` and not
    `SCOPE: project`, run `factory/bin/health propose <path>` and relay its
-   line. Report each `SCOPE: project` diagnosis as
-   `apply with factory/bin/health apply <path>`, and never run `apply`.
-   Report `FIX: none` diagnoses by path.
+   line. When the line says the fix belongs upstream (in an install), relay
+   that, and tell the user they can file it upstream themselves with
+   `factory/bin/health propose --upstream <path>`; never run it. Report each
+   `SCOPE: project` diagnosis as `apply with factory/bin/health apply <path>`,
+   and never run `apply`. Report `FIX: none` diagnoses by path.
 6. Finish with one line per pattern: what was filed, which local fix waits
    for a human to apply, or why nothing was.
 
@@ -388,6 +393,9 @@ new feature, ask.
 - `factory/bin/health apply` is run only by a human. Never run it, with or
   without `--yes`, even though the `factory/bin/health` allowlist entry would
   let you.
+- `factory/bin/health propose --upstream` is run only by a human: it files in
+  software-factory's repo. Never run it, even though the allowlist would let
+  you.
 - Agents push only their `factory/<job-id>` branch. Merges happen only through
   `factory/bin/job merge`, which uses `gh pr merge`. The factory never deploys.
 - One PR per issue, at most `max_rounds` rounds per job.
