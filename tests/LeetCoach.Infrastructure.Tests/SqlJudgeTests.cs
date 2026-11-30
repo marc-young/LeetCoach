@@ -387,10 +387,12 @@ public sealed class SqlJudgeTests
     public async Task A_stopped_server_is_started_again_by_the_next_run()
     {
         SqlJudge.SkipUnlessAvailable();
-        var judge = SqlJudge.Create();
+        await using var restartLock = await SqlJudge.TakeRestartLockAsync(Token);
+        using var host = SqlJudge.CreateHost(SqlJudge.RestartInstance);
+        var judge = SqlJudge.Create(host);
         Assert.True((await judge.RunAsync(SqlJudge.Request(Shop, TotalsQuery, [SqlJudge.Case(Data, Totals)]), Token)).AllPassed);
 
-        using (var stop = Process.Start(new ProcessStartInfo("SqlLocalDB.exe", ["stop", SqlJudge.TestInstance, "-k"]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!)
+        using (var stop = Process.Start(new ProcessStartInfo("SqlLocalDB.exe", ["stop", SqlJudge.RestartInstance, "-k"]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!)
         {
             await stop.WaitForExitAsync(Token);
         }

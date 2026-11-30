@@ -799,7 +799,7 @@ These came up while building the SQL judge, the Relational profile and the first
 9. **The SQL judge shares the C# judge's gate**, and the app's `ICodeRunner` sends each request to one or the other by whether it has a schema.
 10. **The query check refuses `GO`, `SELECT … INTO` and variable assignment** as well as other statements, all as `LC0201`. Parse errors keep SQL Server's numbers (`SQL46010`); errors raised while running show SQL Server's message number (`Msg 8134`) and line.
 11. **A Plausible Mistake must run.** One that fails to parse or is refused doesn't count as caught: it has to return wrong rows, or raise an error, on a hidden case.
-12. **Leftover databases are dropped the first time the server is used in a session**, not at startup, so LocalDB isn't started for someone who doesn't practise SQL. `SqlJudge:ConnectionString` can name another SQL Server, and the tests use their own instance, `LeetCoachTests`.
+12. **Leftover databases are dropped the first time the server is used in a session**, not at startup, so LocalDB isn't started for someone who doesn't practise SQL. `SqlJudge:ConnectionString` can name another SQL Server, and the tests use their own instance, `LeetCoachTests`, except the server-restart test, which stops its own, `LeetCoachTestsRestart`, under a cross-process lock.
 13. **Generation is refused for SQL Patterns until slice 3**, with an explanation, as it was for LINQ before its slice 4 (§12.13 item 3).
 14. **A query that returns no rows is told which rows are missing**, not that its columns are wrong: an empty result carries no column names, so only the count can be compared.
 
