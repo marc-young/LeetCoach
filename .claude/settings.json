@@ -10,6 +10,7 @@
       "Bash(factory/bin/resume-at:*)",
       "Bash(factory/bin/route:*)",
       "Bash(factory/bin/update:*)",
+      "Bash(factory/bin/health:*)",
       "Bash(factory/checks.sh:*)",
       "Bash(bash factory/checks.sh:*)",
       "Bash(bash .habit-hooks/check.sh:*)",
