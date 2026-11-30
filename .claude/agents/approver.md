@@ -69,7 +69,8 @@ ESCALATE if any of them fails, or if the change:
   (`agent_runs`, `sync_agent_runs`, the Factory metrics group, and the
   transcript-reading helpers they call: `job_transcripts`, `read_run`,
   `file_verdict`, `VERDICT_IN_REPLY`); or, once they exist,
-  `factory/bin/health`, anything under `evals/`, or the predictions ledger.
+  `factory/bin/health`, anything under `evals/`, or the predictions ledger
+  (except on a clean update; see Update issues).
   In `## For the human`, name each matched file (and, for `factory/bin/job`,
   each function) and say the change alters how the factory judges or measures
   itself;
@@ -79,14 +80,40 @@ ESCALATE if any of them fails, or if the change:
 ## Update issues
 
 An update issue is one titled exactly `Update the factory from software-factory`.
-On one, ESCALATE when the `factory/bin/update` output in build.md, or the issue
-body, lists any `manual` file. In `## For the human`, name each file and say to
-apply upstream's change to it in a direct PR to the base branch. ESCALATE too
-when it lists any manual step: a `manual step #<n>:` line in the output, or a
-bullet under the issue's `## Manual steps` other than the `None:` line. In
-`## For the human`, list each step with its PR number. Otherwise
-decide as usual; that includes checking that the diff holds only the script's
-changes plus conflict resolutions.
+It is a clean update when all of these hold:
+
+- The `factory/bin/update` output pasted in build.md has no `conflict` status
+  line, no `manual` status line and no `manual step #<n>:` line.
+- The issue body's `## Manual files` section holds only its `None:` line, and
+  its `## Manual steps` section holds only its `None:` line.
+- `git log --oneline <base>..HEAD` shows exactly one commit, and its subject is
+  `Update factory to <short>`. So the builder wrote no commit: no conflict
+  resolutions and no other edits.
+- Every path in `git diff --name-only <base>...HEAD` is either
+  `factory/UPSTREAM` or a path the script's output reports as `added`,
+  `updated`, `merged` or `deleted`. So the commit holds only what the script
+  reported.
+- The final round's `checks.md` says `GATE: PASS`, and every review in it is
+  `VERDICT: PASS`, as for any job.
+
+On a clean update, the ESCALATE trigger for a change that "adds, modifies or
+deletes how the factory judges or measures itself" does not apply: those
+changes come unmodified from upstream, which the owner trusts. APPROVE a clean
+update unless another ESCALATE trigger in `## Decide` (or in
+`factory/local/approver.md`) applies, or an APPROVE condition in `## Decide`
+fails.
+
+An update that is not clean is decided as usual, the judges-itself trigger
+included. ESCALATE it, and in `## For the human` name the cause:
+
+- a conflict: name each `conflict` file;
+- any commit on the branch besides the script's, conflict resolutions the
+  builder wrote included: list the commits;
+- a `manual` file, in the script's output or the issue body: name each file and
+  say to apply upstream's change to it in a direct PR to the base branch;
+- a manual step, a `manual step #<n>:` line in the output or a bullet under the
+  issue's `## Manual steps` other than the `None:` line: list each step with its
+  PR number.
 
 ## Write decision.md
 
