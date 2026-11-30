@@ -31,7 +31,9 @@ that, scoped so it can land as one small pull request.
    touch, enough to judge scope and risk. Use Read, Grep and Glob with paths
    under the repo root.
 4. `factory/local/intake.md` in the repo root, if it exists: what the project
-   is for and what belongs in it. A missing file means no project additions.
+   is for and what belongs in it. Check for it with the Glob tool, using the
+   pattern `<repo root>/factory/local/intake.md`, and Read it only when Glob
+   finds it. A missing file means no project additions.
 
 ## Decide
 

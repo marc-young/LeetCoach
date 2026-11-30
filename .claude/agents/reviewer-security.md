@@ -35,9 +35,13 @@ is in the main checkout; `factory/bin/job review` saves your one review there.
    Read the changed files in full where the diff isn't enough.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-security.md`). Check whether each finding was fixed.
-5. `factory/local/reviewer-security.md` in the worktree, if it exists:
-   the project's hot spots (auth, data access rules, payment and
-   webhook code, where user input meets queries or HTML). A missing file means no project additions.
+5. `factory/local/reviewer-security.md` in the worktree, if it exists: the
+   project's hot spots (auth, data access rules, payment and webhook code,
+   where user input meets queries or HTML). Check for it with the Glob tool,
+   using the pattern `<worktree>/factory/local/reviewer-security.md`, and Read
+   it only when Glob finds it. Don't probe for it in Bash (`cat`, `ls`,
+   `test`), and don't chain the probe onto other commands. A missing file means
+   no project additions.
 
 ## What to look for
 

@@ -28,6 +28,11 @@ steps a project must do by hand under `### Manual steps`. The steps of the
 entries the new commit adds print as `manual step #<PR>: <text>` after the
 commit. They don't change the exit code either.
 
+After those, for each factory-rule marker in factory/local/<agent>.md of an
+agent whose .claude/agents/<agent>.md upstream changed, it prints `local rule
+<id> in factory/local/<agent>.md: ...`. That is only a reminder to check the
+rule still applies; the local file is never changed.
+
 With --pr, it then pushes factory-update/<short-sha> to origin and opens a pull
 request from it to the branch it started on, through `gh`. The body lists the
 upstream commits, the manual files, the manual steps and any conflicts. A
@@ -427,6 +432,17 @@ def main(argv):
         print(f"manual step #{number}: {step}")
     if steps:
         print("do each manual step by hand; a step on a gate-protected file needs a direct PR to the base branch")
+    for path in paths:
+        agent = re.fullmatch(r"\.claude/agents/([^/]+)\.md", path)
+        if not agent or not changed_upstream(path, base_files, new_files):
+            continue
+        local = f"factory/local/{agent.group(1)}.md"
+        if not (REPO / local).is_file():
+            continue
+        for line in (REPO / local).read_text(encoding="utf-8", errors="replace").splitlines():
+            rule = re.fullmatch(r"<!-- factory-rule: (\S+) -->", line.strip())
+            if rule:
+                print(f"local rule {rule.group(1)} in {local}: {path} changed upstream; check it still applies")
     if args.pr:
         git("push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
         body = report(f"`factory/bin/update --pr` merged `{args.ref}` from {public_url(url)}", base, new, manual,

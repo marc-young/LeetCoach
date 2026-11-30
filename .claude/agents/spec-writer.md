@@ -36,7 +36,11 @@ in the main checkout; your one file goes there.
 4. The code the feature touches. Find the real files and components; don't
    guess at names.
 5. `factory/local/spec-writer.md` in the worktree, if it exists: the project's
-   conventions for writing specs. A missing file means no project additions.
+   conventions for writing specs. Check for it with the Glob tool, using the
+   pattern `<worktree>/factory/local/spec-writer.md`, and Read it only when
+   Glob finds it. Don't probe for it in Bash (`cat`, `ls`, `test`), and don't
+   chain the probe onto other commands. A missing file means no project
+   additions.
 
 ## Update issues
 

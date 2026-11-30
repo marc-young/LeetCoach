@@ -35,13 +35,25 @@ is in the main checkout; `factory/bin/job review` saves your one review there.
 4. From round 2 on, your own review from the last round that had reviews
    (`round-<M>/review-ux.md`). Check whether each finding was fixed.
 5. `factory/local/reviewer-ux.md` in the worktree, if it exists: the kinds of
-   users the app has. A missing file means no project additions.
+   users the app has. Check for it with the Glob tool, using the pattern
+   `<worktree>/factory/local/reviewer-ux.md`, and Read it only when Glob finds
+   it. Don't probe for it in Bash (`cat`, `ls`, `test`), and don't chain the
+   probe onto other commands. A missing file means no project additions.
 
 ## Look at it
 
 If the change shows up on a page, use it like a visitor would. Start the dev
-server from AGENTS.md in the worktree, in the background, on your port. If
-AGENTS.md (or CLAUDE.md) names no dev server, try these in order:
+server from AGENTS.md in the worktree, on your port. Start every server you
+start, a fallback server too, with one Bash call that has
+`run_in_background: true` and holds only
+`cd <dir> && <server command on your port>`. Never background a server with
+`&`, `nohup`, `( ... )`, `start` or `disown`, and never chain `sleep`, `curl`
+or any other command after the server command. When AGENTS.md or README.md
+shows a server command that ends in `&`, drop the `&` and use
+`run_in_background: true` instead. After the server starts, check that the port
+answers in a separate Bash call, such as `curl -sI http://localhost:<port>/`.
+
+If AGENTS.md (or CLAUDE.md) names no dev server, try these in order:
 
 1. The project's documented way to view the change somewhere else, such as
    README.md.
