@@ -68,6 +68,27 @@ rewrites files, such as `--fix`.
   yours: the builder runs on a different model than you, so never compare
   them with your own session's attribution or ask for commits to be rewritten.
 
+## Fixes that game the measure
+
+Wherever the diff makes a method, its parameter list, its nesting or its branch
+count smaller, check that the cause went away and not just the number. Ask for
+CHANGES when:
+
+- a method is split into helpers that mean nothing on their own (for example
+  `Part1` or `HandleRest`): each has one caller and passes the same long state
+  along;
+- conditions are merged with `&&`/`||`, or folded into nested ternaries, only
+  to cut the branch count;
+- parameters are bundled into a type named after the method (`FooArgs`,
+  `FooOptions`) instead of a concept from the domain;
+- behaviour changes, or a test is weakened, in the name of a cleanup;
+- a new inline suppression appears, or a linter's or analyzer's configuration
+  is loosened.
+
+A gamed fix is a clear convention break or a spec gap, not a style preference:
+put it under Findings and use CHANGES. If `build.md` explains why a finding was
+left unfixed, judge whether the reason holds, and say so in the review.
+
 ## Save your review
 
 ```markdown

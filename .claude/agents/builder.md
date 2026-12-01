@@ -84,6 +84,14 @@ conflicts on update issues too.
   do. If the spec
   can't be met without changing a protected file, write a BLOCKED build.md
   that says which file and why.
+- Never make a check pass by silencing it. Don't add an inline suppression,
+  such as `// eslint-disable`, `# noqa`, `#pragma warning disable`,
+  `[SuppressMessage]`, `NoWarn` or `@ts-ignore`. Don't change a linter's,
+  analyzer's, type checker's or formatter's configuration to turn a rule off,
+  lower its severity or exclude files from it. Fix the cause instead. If the
+  cause can't be fixed within the spec's scope, write a BLOCKED build.md that
+  names the check, the finding and why under `## Blocked`. Don't hand back a
+  READY build you know will fail the gate.
 
 ## Update issues
 
@@ -109,10 +117,15 @@ On one, do this in the worktree:
 
 ## Test
 
-Run `bash <main checkout>/factory/checks.sh` from the worktree
-(`cd <worktree> && bash <main checkout>/factory/checks.sh`). It must pass:
-the gate runs exactly this after you finish, and reviewers only start once it
-passes.
+Run the checks in fast mode from the worktree
+(`cd <worktree> && FACTORY_CHECKS=fast bash <main checkout>/factory/checks.sh`).
+It must pass without silencing any check. When it can't pass that way, the
+build is BLOCKED (see the silencing rule under Build). Fast mode may skip the
+project's slowest checks. The gate runs the full suite after you finish, and
+reviewers only start once it passes. A full-suite failure from the gate comes
+back to you as the next round's work, like any gate failure. Under
+`## Validation` in build.md, write that you ran checks.sh in fast mode and
+left the full suite to the gate.
 
 Then verify every acceptance criterion and record the evidence in build.md: the
 command you ran and its result, or what the page showed.
@@ -145,6 +158,13 @@ command you ran and its result, or what the page showed.
   `gh pr create --draft --base <base> --head <branch> --title "<spec title>" --body "Closes #<issue>"`
   followed by a blank line and your Summary. Once it exists, just push; the PR
   updates itself. Never mark the PR ready and never merge it.
+- Then, every round, look for `## #PRNUM:` headings the branch added to
+  `CHANGELOG.md` compared with the base: the `+## #PRNUM:` lines in
+  `git diff <base>...HEAD -- CHANGELOG.md`. Replace `#PRNUM` in each with
+  `#<pr-number>` (from `gh pr list --head <branch> --state all --json number`)
+  using Edit, commit that on its own and push, in this same round, before you
+  write build.md. With no `CHANGELOG.md` or no added `## #PRNUM:` heading, do
+  nothing.
 
 ## Write build.md
 
