@@ -102,9 +102,10 @@ On one, do this in the worktree:
 4. Never touch gate-protected files (the `manual` ones included). Never edit
    project-owned files (`factory/checks.sh`, `factory/local/`,
    `factory/config.local.json`, `factory/UPSTREAM`) beyond what the conflicts
-   require.
-5. Paste the script's full output into build.md: every status line, `manual`
-   and `manual step` lines included.
+   require. The script's own applied-step changes to `.claude/settings.json`
+   and `.gitignore` stay exactly as the script wrote them.
+5. Paste the script's full output into build.md: every status line, `manual`,
+   `applied step` and `manual step` lines included.
 
 ## Test
 
