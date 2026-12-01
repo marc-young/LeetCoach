@@ -28,6 +28,30 @@ that still fail in its own FACTORY_FAILED_TESTS file and exits non-zero. When
 every test passes on a rerun, the gate passes and checks.md gets a `FLAKY:`
 header and a `## Reruns` section. factory/rerun.sh is in FACTORY_FILES, so a
 branch can't change how its own failures are rerun.
+
+checks.sh and rerun.sh also get FACTORY_CHECKS, whatever the caller's
+environment holds: `full` for the gate, the merge gate and the reruns, which
+must run everything, and `fast` for --hook, where checks.sh may skip its
+slowest checks, since the gate runs the full suite after the builder finishes.
+
+One allowance: factory/bin/update applies the `### Applied steps` of upstream's
+CHANGELOG.md, and an `allow` step adds an entry to permissions.allow in
+.claude/settings.json. A branch that moves factory/UPSTREAM may change that file
+(status M, or A when it is absent at the merge base) when the only change is
+appending entries that upstream's own CHANGELOG lists. The gate never takes the
+list from the branch: the builder can write any commit message, manifest or
+file, so the gate works it out itself. It fetches `main` from `upstream_url`
+(the main checkout's config, else UPSTREAM_URL, which equals update's), checks
+that the branch's new factory/UPSTREAM is a full sha on that history and the
+old one (at the merge base) resolves, and reads CHANGELOG.md from those two
+commits in the object store. The allowed entries are the `allow` values of the
+entries the new commit adds, parsed by factory_changelog.py as update parses
+them. Both versions of settings.json must be JSON objects without duplicate
+keys, the new permissions.allow must be the old one plus distinct allowed
+values, and the rest of the document must be equal (a `permissions` object or
+`allow` key created to hold the list excepted). Any failure, a git one
+included, means no allowance, and the hit names the reason. Branches that
+don't change factory/UPSTREAM fetch nothing and are judged as before.
 """
 
 import fnmatch
@@ -60,6 +84,12 @@ RERUN = FACTORY / "rerun.sh"
 FACTORY_FILES = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
                  "factory/config.local.json", "factory/local", "factory/local/*", "factory/metrics.sh",
                  "factory/rerun.sh"]
+# Equals UPSTREAM_URL in factory/bin/update (tests/test_gate.py checks it).
+UPSTREAM_URL = "https://github.com/marc-young/software-factory.git"
+SETTINGS = ".claude/settings.json"
+UPSTREAM = "factory/UPSTREAM"
+CHANGELOG = "CHANGELOG.md"
+REGULAR = {"100644", "100755"}
 TAIL = 80
 RERUN_ATTEMPTS = 2
 RERUN_MAX = 20  # more failing tests than this isn't flakiness; it also keeps argv short on Windows
@@ -229,9 +259,11 @@ def protected_changes(worktree):
     return hits, allowed
 
 
-def run_checks(worktree, *args, script=CHECKS, failed_tests=None):
+def run_checks(worktree, *args, mode, script=CHECKS, failed_tests=None):
     start = time.monotonic()
-    env = None if failed_tests is None else dict(os.environ, FACTORY_FAILED_TESTS=failed_tests)
+    env = dict(os.environ, FACTORY_CHECKS=mode)
+    if failed_tests is not None:
+        env["FACTORY_FAILED_TESTS"] = failed_tests
     # Resolve bash from PATH (Git Bash): Windows' own search tries System32 first, where WSL's bash lives.
     # errors="replace": dotnet's console output isn't always valid UTF-8.
     res = subprocess.run([shutil.which("bash") or "bash", str(script), *args], cwd=worktree, env=env,
@@ -254,7 +286,8 @@ def run_listing(worktree, *args, script=CHECKS):
     os.close(fd)
     try:
         # Forward slashes: Git Bash and POSIX shells both open C:/... and /tmp/... paths.
-        code, log, seconds = run_checks(worktree, *args, script=script, failed_tests=Path(path).as_posix())
+        code, log, seconds = run_checks(worktree, *args, mode="full", script=script,
+                                        failed_tests=Path(path).as_posix())
         return code, log, seconds, read_failed_tests(path)
     finally:
         try:
@@ -305,7 +338,7 @@ def gate(job_id, merge):
         die(f"{job_id} hasn't started a build round")
     round_dir = FACTORY / "jobs" / job_id / f"round-{job['round']}"
     commit = git(worktree, "rev-parse", "HEAD").strip()
-    protected = protected_changes(worktree)
+    protected, allowed = protected_changes(worktree)
     code, log, seconds, failed = run_listing(worktree)
     attempts, passed, reruns = [], {}, ""
     if code != 0 and not protected and RERUN.exists() and failed:
@@ -326,6 +359,7 @@ def gate(job_id, merge):
         + (f"; {SETTINGS} only adds upstream's applied steps" if allowed else ""),
         f"Commit {commit[:7]}" + (", synced with the latest main before merging" if merge else ""),
     ]
+    lines = [f"- {p}" for p in protected] + ([f"- {allowed}"] if allowed else [])
     if flaky:
         summary.append(f"Flaky: {', '.join(flaky)} passed only on a rerun ({len(attempts)} "
                        f"{'attempt' if len(attempts) == 1 else 'attempts'})")
@@ -333,7 +367,7 @@ def gate(job_id, merge):
         f"GATE: {verdict}\nCOMMIT: {commit}\n" + (f"FLAKY: {json.dumps(flaky)}\n" if flaky else "") + "\n"
         "## Summary\n" + "\n".join(f"- {s}" for s in summary) + "\n\n"
         "## Protected paths\n"
-        + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.") + "\n\n" + reruns
+        + ("\n".join(lines) if lines else "None changed.") + "\n\n" + reruns
         + f"## checks.sh\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n"
     )
     print(f"GATE: {verdict} (" + (f"flaky: {', '.join(flaky)}; " if flaky else "")
@@ -352,7 +386,7 @@ def hook():
     prompt = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content)
     job_id = prompt.split("Job: ", 1)[1].split(".", 1)[0]
     job = json.loads((FACTORY / "jobs" / job_id / "job.json").read_text())
-    code, log, _ = run_checks(job["worktree"])
+    code, log, _ = run_checks(job["worktree"], mode="fast")
     if code != 0:
         tail = "\n".join(log.rstrip().splitlines()[-40:])
         print(f"factory/checks.sh fails in your worktree (exit {code}). The gate will reject this "

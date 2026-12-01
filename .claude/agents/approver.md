@@ -61,6 +61,12 @@ ESCALATE if any of them fails, or if the change:
 - changes deploy, CI or hosting config;
 - migrates a database schema, sends email, writes production data, or adds a
   dependency;
+- changes prompts sent to a paid API (an LLM, for example), or how often or how
+  much such an API is called;
+- changes the build's toolchain or package version pins, compiler, analyzer or
+  warning settings, or the rules a linter enforces;
+- edits an existing decision record in the repo (an ADR, or a decisions section
+  in a spec or design document);
 - adds, modifies or deletes how the factory judges or measures itself:
   `.claude/agents/reviewer-*.md`, `.claude/agents/approver.md`,
   `.claude/skills/factory/SKILL.md`, `factory/bin/gate`, `factory/bin/route`;
@@ -105,12 +111,13 @@ each `permissions.allow` entry it adds against upstream. A `manual` line,
 - The final round's `checks.md` says `GATE: PASS`, and every review in it is
   `VERDICT: PASS`, as for any job.
 
-On a clean update, the ESCALATE trigger for a change that "adds, modifies or
-deletes how the factory judges or measures itself" does not apply: those
-changes come unmodified from upstream, which the owner trusts. APPROVE a clean
-update unless another ESCALATE trigger in `## Decide` (or in
-`factory/local/approver.md`) applies, or an APPROVE condition in `## Decide`
-fails.
+On a clean update, these ESCALATE triggers do not apply: the one for a change
+that "adds, modifies or deletes how the factory judges or measures itself", and
+the ones for a change to prompts sent to a paid API, to build settings, or to
+an existing decision record. Those changes come unmodified from upstream, which
+the owner trusts. APPROVE a clean update unless another ESCALATE trigger in
+`## Decide` (or in `factory/local/approver.md`) applies, or an APPROVE
+condition in `## Decide` fails.
 
 An update that is not clean is decided as usual, the judges-itself trigger
 included. ESCALATE it, and in `## For the human` name the cause:
