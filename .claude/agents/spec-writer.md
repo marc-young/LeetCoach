@@ -60,6 +60,31 @@ body:
   with its PR number. A human does them by hand.
 - The spec requires the approver to escalate when any `manual` file or manual
   step exists.
+- The spec has a `## Overlaps` section, after `## Context`, and requires the
+  approver to escalate when it lists any overlap.
+
+Before you write an update spec, check whether the update brings in a feature
+the project already built for itself:
+
+1. Read upstream's `CHANGELOG.md` at the issue's `Base:` sha and at its `New:`
+   sha with `git show <sha>:CHANGELOG.md`. When the shas are not in the
+   worktree, fetch upstream first, the same way `factory/bin/update` does:
+   `git fetch -q --no-tags <upstream url> main`, where the URL is
+   `upstream_url` from the merged factory config, else `UPSTREAM_URL` in
+   `factory/bin/update`.
+2. Take the entries whose `## #<PR>` heading is at `New:` but not at `Base:`.
+   Each one is a feature the update brings in.
+3. For each feature, search the project's own files for an existing mechanism
+   that does the same job: `factory/local/`, `factory/config.local.json`,
+   `factory/checks.sh`, the files under `.claude/` that `factory/manifest.txt`
+   doesn't list, `CLAUDE.md`, `AGENTS.md`, and the project's own scripts (the
+   scripts `factory/manifest.txt` doesn't list).
+
+Write the result in the spec's `## Overlaps` section. Each overlap is one
+bullet: the new feature with its PR number from the entry heading, the
+project's file or mechanism by path, and one line on how they do the same job.
+When there is no overlap, or no new changelog entry, the section holds exactly
+one line that starts with `None:`.
 
 ## Write spec.md
 

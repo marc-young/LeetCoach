@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Flag agent failures that repeat across jobs, and file or apply proposed fixes for them.
 
-Usage: health [--last <n>] [--json] | health proposals | health propose <diagnosis>
+Usage: health [--last <n>] [--json] [--all] | health proposals | health propose <diagnosis>
        | health propose --upstream <diagnosis> | health apply <diagnosis> [--yes] | health rules
 
 Adds up the failures in each job's agent-runs.json and files over the last <n>
 jobs (default: `window` in the `health` config block, or 30), per agent/model
 and failure kind. Prints a PATTERN line for each row with at least `min_count`
 failures (default 3) in at least `min_jobs` jobs (default 2), or HEALTH: OK.
---json prints every row, plus `transcripts_dir`, where Claude Code keeps this
-repo's subagent transcripts. Plain health reads files only and never calls gh.
+A pattern with a merged fix (a job under factory/jobs/, in the window or not,
+with stage merged whose issue.md holds the pattern's factory-pattern marker)
+counts only the runs, rounds and jobs later than the fix job's `ended`, timed
+as `rules` times them; with two or more fixes, the latest `ended` wins. A fixed
+row with nothing after its fix is left out. --all ignores fixes and counts
+everything. --json prints every row, with `fixed_at` and `fix_job` (the fix
+job's `ended` and id, or null when no fix filtered the row), plus
+`transcripts_dir`, where Claude Code keeps this repo's subagent transcripts.
+Plain health reads files only and never calls gh.
 
 `proposals` lists the open issues labelled factory:proposed: a PROPOSAL line
 for each, with the pattern from its marker line, then SLOTS <free>/<max>, where
@@ -82,7 +89,7 @@ import factory_config  # noqa: E402
 FACTORY = Path(__file__).resolve().parents[1]
 REPO = FACTORY.parent
 DEFAULTS = {"window": 30, "min_count": 3, "min_jobs": 2, "max_open_proposals": 2}
-USAGE = ("health [--last <n>] [--json] | health proposals | health propose <diagnosis>"
+USAGE = ("health [--last <n>] [--json] [--all] | health proposals | health propose <diagnosis>"
          " | health propose --upstream <diagnosis> | health apply <diagnosis> [--yes] | health rules")
 KINDS = ("no-result", "abnormal-end", "verdict-mismatch", "denials", "tool-errors", "looked-at-nothing",
          "gate-fail", "escapes")
@@ -125,12 +132,14 @@ def thresholds(config):
 
 
 def parse_args(argv, window):
-    last, as_json = window, False
+    last, as_json, raw = window, False, False
     i = 0
     while i < len(argv):
         arg = argv[i]
         if arg == "--json":
             as_json = True
+        elif arg == "--all":
+            raw = True
         elif arg == "--last":
             if i + 1 >= len(argv):
                 die("--last needs a positive integer")
@@ -142,7 +151,7 @@ def parse_args(argv, window):
         else:
             die(f"unknown argument {arg!r}; usage: {USAGE}")
         i += 1
-    return last, as_json
+    return last, as_json, raw
 
 
 def short_model(model):
@@ -213,13 +222,15 @@ def job_started(d):
     return job.get("started") if isinstance(job, dict) else None
 
 
-def tally(window, since=None):
+def tally(window, since=None, cutoffs=None):
     """{(who, kind): [runs, failures, set of short job ids]} over the jobs in the window. With since (a
-    timezone-aware datetime), only runs, rounds and jobs whose timestamp is later than it count."""
+    timezone-aware datetime), only runs, rounds and jobs whose timestamp is later than it count. cutoffs
+    ({(who, kind): datetime}) applies the same rule to its rows only."""
     rows = {}
 
     def count(key, failed, short, started=None):
-        if since is not None and not ((t := timestamp(started)) and t > since):
+        cutoff = since if since is not None else (cutoffs or {}).get(key)
+        if cutoff is not None and not ((t := timestamp(started)) and t > cutoff):
             return
         row = rows.setdefault(key, [0, 0, set()])
         row[0] += 1
@@ -256,8 +267,48 @@ def tally(window, since=None):
             count((who(builders[-1]) if builders else "builder/?", "gate-fail"), gate == "FAIL", short,
                   builders[-1].get("started") if builders else None)
         count(("job/-", "escapes"), any(d.glob("feedback-*.md")), short,
-              job_started(d) if since is not None else None)
+              job_started(d) if since is not None or cutoffs else None)
     return rows
+
+
+def issue_pattern(text):
+    """The last valid factory-pattern marker under an issue.md's ## Body, as the dashboard's patternOf()
+    reads it, or None."""
+    pattern, in_body = None, False
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            in_body = line.strip() == "## Body"
+            continue
+        if not in_body:
+            continue
+        m = MARKER_RE.fullmatch(re.sub(r"^> *", "", line).strip())
+        if m and PATTERN_RE.fullmatch(m.group(1)):
+            pattern = m.group(1)
+    return pattern
+
+
+def merged_fixes(jobs_dir):
+    """{(who, kind): (ended datetime, ended string, job id)}: per pattern, the merged job with the latest
+    ended whose issue.md holds its marker. Unreadable or incomplete folders record nothing."""
+    fixes = {}
+    for d in sorted(jobs_dir.iterdir(), key=lambda d: d.name) if jobs_dir.is_dir() else []:
+        if not d.is_dir():
+            continue
+        try:
+            job = json.loads((d / "job.json").read_bytes().decode("utf-8"))
+            text = (d / "issue.md").read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        if not isinstance(job, dict) or job.get("stage") != "merged":
+            continue
+        ended = timestamp(job.get("ended"))
+        pattern = issue_pattern(text)
+        if ended is None or pattern is None:
+            continue
+        key = tuple(pattern.split(" "))
+        if key not in fixes or ended >= fixes[key][0]:
+            fixes[key] = (ended, job["ended"], d.name)
+    return fixes
 
 
 def transcripts_dir():
@@ -654,16 +705,19 @@ def main(argv):
             die(f"rules takes no arguments; usage: {USAGE}")
         rules()
         return
-    last, as_json = parse_args(argv, limits["window"])
+    last, as_json, raw = parse_args(argv, limits["window"])
     jobs_dir = FACTORY / "jobs"
     found = sorted((d for d in jobs_dir.iterdir() if d.is_dir() and (d / "agent-runs.json").is_file()),
                    key=lambda d: d.name) if jobs_dir.is_dir() else []
     window = found[-last:]
+    fixes = {} if raw else merged_fixes(jobs_dir)
     rows = []
-    for (w, kind), (runs, failures, jobs) in tally(window).items():
-        rows.append({"who": w, "kind": kind, "runs": runs, "failures": failures,
+    for key, (runs, failures, jobs) in tally(window, cutoffs={k: f[0] for k, f in fixes.items()}).items():
+        fix = fixes.get(key)
+        rows.append({"who": key[0], "kind": key[1], "runs": runs, "failures": failures,
                      "rate": round(failures / runs, 3), "jobs": sorted(jobs),
-                     "flagged": failures >= limits["min_count"] and len(jobs) >= limits["min_jobs"]})
+                     "flagged": failures >= limits["min_count"] and len(jobs) >= limits["min_jobs"],
+                     "fixed_at": fix[1] if fix else None, "fix_job": fix[2] if fix else None})
     if as_json:
         rows.sort(key=lambda r: (r["who"], r["kind"]))
         print(json.dumps({"window": last, "min_count": limits["min_count"], "min_jobs": limits["min_jobs"],

@@ -86,13 +86,22 @@ It is a clean update when all of these hold:
   line, no `manual` status line and no `manual step #<n>:` line.
 - The issue body's `## Manual files` section holds only its `None:` line, and
   its `## Manual steps` section holds only its `None:` line.
+- The spec's `## Overlaps` section holds only its `None:` line. A spec with no
+  `## Overlaps` section does not meet this.
 - `git log --oneline <base>..HEAD` shows exactly one commit, and its subject is
   `Update factory to <short>`. So the builder wrote no commit: no conflict
   resolutions and no other edits.
 - Every path in `git diff --name-only <base>...HEAD` is either
-  `factory/UPSTREAM` or a path the script's output reports as `added`,
-  `updated`, `merged` or `deleted`. So the commit holds only what the script
-  reported.
+  `factory/UPSTREAM`, a path the script's output reports as `added`,
+  `updated`, `merged` or `deleted`, or `.claude/settings.json` or `.gitignore`
+  when the output has an `applied step #<PR>: added ...` line naming that file.
+  So the commit holds only what the script reported.
+
+`applied step #<PR>:` lines in the output, and an issue `## Applied steps`
+section that lists steps, don't make an update unclean: the script applies
+those steps from upstream's CHANGELOG.md in its own commit, and the gate checks
+each `permissions.allow` entry it adds against upstream. A `manual` line,
+`manual .claude/settings.json` included, still does.
 - The final round's `checks.md` says `GATE: PASS`, and every review in it is
   `VERDICT: PASS`, as for any job.
 
@@ -113,7 +122,10 @@ included. ESCALATE it, and in `## For the human` name the cause:
   say to apply upstream's change to it in a direct PR to the base branch;
 - a manual step, a `manual step #<n>:` line in the output or a bullet under the
   issue's `## Manual steps` other than the `None:` line: list each step with its
-  PR number.
+  PR number;
+- an overlap, a bullet under the spec's `## Overlaps`: name
+  each new feature with its PR number and the project's own mechanism with its
+  path, and ask the human to pick one.
 
 ## Write decision.md
 

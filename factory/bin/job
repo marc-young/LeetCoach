@@ -696,6 +696,19 @@ def factory_group(job, rows):
             mismatch += bool(v and v != r["verdict"])
     gates = [header(p).get("GATE") for p in sorted(d.glob("round-*/checks.md"))
              if re.fullmatch(r"round-\d+", p.parent.name)]
+    flaky_passes = 0
+    for p in sorted(d.glob("round-*/*checks.md")):
+        if not (re.fullmatch(r"round-\d+", p.parent.name) and p.name in {"checks.md", "merge-checks.md"}):
+            continue
+        try:
+            flaky = json.loads(header(p).get("FLAKY", ""))
+        except ValueError:
+            continue
+        if not (isinstance(flaky, list) and flaky and all(isinstance(t, str) for t in flaky)):
+            continue
+        flaky_passes += 1
+        for t in dict.fromkeys(flaky):
+            add(f"flaky {t}")
     group = {"name": FACTORY_GROUP, "metrics": {
         "no-result": [len(missed), len(tried)],
         "recovered": [sum(r["recovered"] is True for r in missed), len(missed)],
@@ -706,6 +719,7 @@ def factory_group(job, rows):
         "tool errors": sum(r.get("tool_errors") or 0 for r in rows),
         "looked at nothing": len(nothing),
         "gate fails": [gates.count("FAIL"), len(gates)],
+        "flaky passes": flaky_passes,
         "escapes": len(list(d.glob("feedback-*.md"))),
     }, "card": ["no-result"]}
     top = sorted(((k, v) for k, v in breakdown.items() if v), key=lambda kv: (-kv[1], kv[0]))
