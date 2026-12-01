@@ -7,11 +7,7 @@
 - changes the judge's isolation or protocol: the Job Object, the harness's
   nonce-prefixed JSON, the `tr-TR` culture, `Assembly.Load` from memory, the SQL
   judge's scratch databases and rolled-back transactions (ADR 0006, 0007, 0009, 0010);
-- changes the generation prompts or how often Claude is called (`Core/Generation`,
-  `GenerationPrompt`, the Claude client): that spends the user's API money;
-- edits an existing ADR, a §11 decision in `docs/spec.md`, or `CONTEXT.md`'s terms;
+- changes `CONTEXT.md`'s terms;
 - edits an existing Problem in `data/catalogue.json` (the import never updates an
   existing database row, so the user won't see the change) or adds Problem text
-  that may copy LeetCode (ADR 0005);
-- changes `Directory.Build.props`, `Directory.Packages.props`, `global.json` or the
-  analyzer suppressions.
+  that may copy LeetCode (ADR 0005).

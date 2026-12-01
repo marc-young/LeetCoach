@@ -20,28 +20,19 @@ with an enforced code smell. Don't wait for the gate:
 Editing a file brings back the smells snoozed in it, so touching an old file can
 surface smells you didn't write. They're yours to fix in this branch, in the
 same separate commit. If fixing one would change behaviour, or reach far beyond
-the files the spec touches, don't force it: leave it, and say which smell and
-why under `## Code smells` in build.md. The gate will fail and the job escalates
-to the user, which is the right outcome.
+the files the spec touches, don't force it: the build is BLOCKED, as for any
+check you can't pass without silencing it. Name the smell and why under
+`## Blocked`.
 
-Never change habit-hooks' configuration to make it pass: `.habit-hooks/`,
-`.jscpd.json`, any `.editorconfig` or `*.globalconfig`. Never add a
-`[SuppressMessage]`, `#pragma warning disable` or `NoWarn` for a rule it reports.
-`checks.sh` fails a branch that changes the configuration, and suppressions don't
-hide a coached rule. Only the user snoozes a smell.
+habit-hooks' configuration is `.habit-hooks/`, `.jscpd.json`, any
+`.editorconfig` and `*.globalconfig`. `checks.sh` fails a branch that changes
+it, and suppressions don't hide a coached rule. Only the user snoozes a smell.
 
-# LeetCoach: which checks to run
+# LeetCoach: Catalogue tests in fast mode
 
-Run `factory/checks.sh` in fast mode, not the full suite:
-`cd <worktree> && FACTORY_CHECKS=fast bash <main checkout>/factory/checks.sh`.
-This applies wherever the factory's instructions tell you to run `checks.sh`. It
-takes a few minutes and must pass. The gate runs the full suite after you, on
-the same commit, and a failure there comes back to you as the next round's work.
-
-The full suite takes about 25 minutes, nearly all of it in six Catalogue-wide
-tests (the ones fast mode skips). Running it twice per round, once yourself and
-once in the gate, costs 25 minutes and buys nothing. A wait that long also trips
-the agent's 600-second no-progress watchdog and stalls your session.
+Fast mode skips six Catalogue-wide tests, nearly all of the full suite's 25
+minutes. Don't run the full suite yourself: a wait that long trips the agent's
+600-second no-progress watchdog and stalls your session.
 
 When your branch changes a Catalogue input (any path `catalogue_inputs` in
 `checks.sh` lists), also run the per-Problem Catalogue tests your change can
@@ -59,6 +50,4 @@ Use `dotnet test --project tests/LeetCoach.Infrastructure.Tests --filter-method 
 Don't run `Every_reference_solution_passes_every_test_case_with_headroom` or
 `Every_catalogue_problem_verifies_and_reproduces_its_stored_large_case_outputs`
 yourself: each one loops over the whole Catalogue, and the gate runs both.
-
-In build.md, record the command you ran and its result, and say that the full
-suite is left to the gate.
+Record the filtered runs in build.md with the rest of your validation.
