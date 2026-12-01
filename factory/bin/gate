@@ -60,6 +60,12 @@ RERUN = FACTORY / "rerun.sh"
 FACTORY_FILES = [".claude/settings.json", "factory/checks.sh", "factory/config.json",
                  "factory/config.local.json", "factory/local", "factory/local/*", "factory/metrics.sh",
                  "factory/rerun.sh"]
+# Equals UPSTREAM_URL in factory/bin/update (tests/test_gate.py checks it).
+UPSTREAM_URL = "https://github.com/marc-young/software-factory.git"
+SETTINGS = ".claude/settings.json"
+UPSTREAM = "factory/UPSTREAM"
+CHANGELOG = "CHANGELOG.md"
+REGULAR = {"100644", "100755"}
 TAIL = 80
 RERUN_ATTEMPTS = 2
 RERUN_MAX = 20  # more failing tests than this isn't flakiness; it also keeps argv short on Windows
@@ -305,7 +311,7 @@ def gate(job_id, merge):
         die(f"{job_id} hasn't started a build round")
     round_dir = FACTORY / "jobs" / job_id / f"round-{job['round']}"
     commit = git(worktree, "rev-parse", "HEAD").strip()
-    protected = protected_changes(worktree)
+    protected, allowed = protected_changes(worktree)
     code, log, seconds, failed = run_listing(worktree)
     attempts, passed, reruns = [], {}, ""
     if code != 0 and not protected and RERUN.exists() and failed:
@@ -329,11 +335,12 @@ def gate(job_id, merge):
     if flaky:
         summary.append(f"Flaky: {', '.join(flaky)} passed only on a rerun ({len(attempts)} "
                        f"{'attempt' if len(attempts) == 1 else 'attempts'})")
+    lines = [f"- {p}" for p in protected] + ([f"- {allowed}"] if allowed else [])
     (round_dir / f"{name}.md").write_text(
         f"GATE: {verdict}\nCOMMIT: {commit}\n" + (f"FLAKY: {json.dumps(flaky)}\n" if flaky else "") + "\n"
         "## Summary\n" + "\n".join(f"- {s}" for s in summary) + "\n\n"
         "## Protected paths\n"
-        + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.") + "\n\n" + reruns
+        + ("\n".join(lines) if lines else "None changed.") + "\n\n" + reruns
         + f"## checks.sh\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n"
     )
     print(f"GATE: {verdict} (" + (f"flaky: {', '.join(flaky)}; " if flaky else "")
