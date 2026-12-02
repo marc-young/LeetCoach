@@ -33,6 +33,10 @@ checks.sh and rerun.sh also get FACTORY_CHECKS, whatever the caller's
 environment holds: `full` for the gate, the merge gate and the reruns, which
 must run everything, and `fast` for --hook, where checks.sh may skip its
 slowest checks, since the gate runs the full suite after the builder finishes.
+With `gate_checks_mode: "auto"` in the config (the default is "full"), the
+gate's and the merge gate's run of checks.sh gets no FACTORY_CHECKS at all, so
+the project's checks.sh picks its own mode; reruns still get `full` and --hook
+`fast`. Any other value makes every entry point exit 2 before running checks.
 
 One allowance: factory/bin/update applies the `### Applied steps` of upstream's
 CHANGELOG.md, and an `allow` step adds an entry to permissions.allow in
@@ -260,8 +264,11 @@ def protected_changes(worktree):
 
 
 def run_checks(worktree, *args, mode, script=CHECKS, failed_tests=None):
+    """mode=None removes FACTORY_CHECKS from the environment, so the script picks its own mode."""
     start = time.monotonic()
-    env = dict(os.environ, FACTORY_CHECKS=mode)
+    env = dict(os.environ, FACTORY_CHECKS=mode or "")
+    if mode is None:
+        del env["FACTORY_CHECKS"]
     if failed_tests is not None:
         env["FACTORY_FAILED_TESTS"] = failed_tests
     # Resolve bash from PATH (Git Bash): Windows' own search tries System32 first, where WSL's bash lives.
@@ -280,13 +287,13 @@ def read_failed_tests(path):
     return list(dict.fromkeys(line.strip() for line in lines if line.strip()))
 
 
-def run_listing(worktree, *args, script=CHECKS):
+def run_listing(worktree, *args, mode, script=CHECKS):
     """run_checks with a fresh, empty FACTORY_FAILED_TESTS file: (exit code, log, seconds, failed tests)."""
     fd, path = tempfile.mkstemp(prefix="factory-failed-tests-", suffix=".txt")
     os.close(fd)
     try:
         # Forward slashes: Git Bash and POSIX shells both open C:/... and /tmp/... paths.
-        code, log, seconds = run_checks(worktree, *args, mode="full", script=script,
+        code, log, seconds = run_checks(worktree, *args, mode=mode, script=script,
                                         failed_tests=Path(path).as_posix())
         return code, log, seconds, read_failed_tests(path)
     finally:
@@ -300,7 +307,7 @@ def rerun(worktree, failed):
     """Rerun the failing tests: the attempts as (tests, exit code, seconds, log), and {test: attempt it passed on}."""
     attempts, passed, left = [], {}, list(failed)
     for k in range(1, RERUN_ATTEMPTS + 1):
-        code, log, seconds, named = run_listing(worktree, *left, script=RERUN)
+        code, log, seconds, named = run_listing(worktree, *left, mode="full", script=RERUN)
         attempts.append((left, code, seconds, log))
         if code == 0 and not named:
             still = []
@@ -339,7 +346,9 @@ def gate(job_id, merge):
     round_dir = FACTORY / "jobs" / job_id / f"round-{job['round']}"
     commit = git(worktree, "rev-parse", "HEAD").strip()
     protected, allowed = protected_changes(worktree)
-    code, log, seconds, failed = run_listing(worktree)
+    # "auto": no FACTORY_CHECKS, so the project's checks.sh picks its own mode.
+    mode = None if CONFIG.get("gate_checks_mode") == "auto" else "full"
+    code, log, seconds, failed = run_listing(worktree, mode=mode)
     attempts, passed, reruns = [], {}, ""
     if code != 0 and not protected and RERUN.exists() and failed:
         if len(failed) <= RERUN_MAX:
@@ -397,6 +406,9 @@ def hook():
 
 
 def main(argv):
+    if CONFIG.get("gate_checks_mode", "full") not in ("full", "auto"):
+        die(f'gate_checks_mode in the factory config must be "full" or "auto", '
+            f"not {json.dumps(CONFIG['gate_checks_mode'])}")
     if argv == ["--hook"]:
         hook()
     elif len(argv) == 1 and not argv[0].startswith("-"):
