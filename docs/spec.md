@@ -1,8 +1,10 @@
-# LeetCoach v1 Specification
+# LeetCoach Specification
 
-LeetCoach is a coding-interview practice planner with a built-in workspace. It schedules practice by **Pattern** using a spaced-repetition algorithm (FSRS), serves **original** Problems to solve in C# in a LeetCode-style editor, and feeds each Attempt's Outcome back into the schedule.
+LeetCoach is a coding-interview practice planner with a built-in workspace. It schedules practice by **Pattern** using a spaced-repetition algorithm (FSRS), serves **original** Problems to solve in a LeetCode-style editor, and feeds each Attempt's Outcome back into the schedule.
 
 Terms in this document are defined in [`CONTEXT.md`](../CONTEXT.md). Architectural decisions and their reasons are in [`docs/adr/`](adr/).
+
+**How to read it.** The spec was written before each part was built, and grew as the app did. §1–11 are v1: the planner, the workspace, the C# judge and generation, all for data structures and algorithms. §12 adds Problem Sets and the LINQ Problem Set, and §13 the SQL Problem Set. All of it is built. Where a later section changes an earlier one, the earlier one says so, and each part ends with the decisions made while building it.
 
 ## 1. Goals
 
@@ -24,7 +26,7 @@ The single user for v1 is the author. Design for multiple users later, but build
 
 ### Not in v1
 
-Accounts and authentication, hosting and deployment, a container sandbox, languages other than C#, IntelliSense, live LLM hints, a weekly coaching summary, fitting FSRS parameters, LeetCode sync, reminders and notifications, and Problem Sets other than data structures and algorithms (planned for v2, see §12).
+Accounts and authentication, hosting and deployment, a container sandbox, languages other than C#, IntelliSense, live LLM hints, a weekly coaching summary, fitting FSRS parameters, LeetCode sync, reminders and notifications, and Problem Sets other than data structures and algorithms (since added: LINQ in §12, SQL in §13).
 
 ## 3. Architecture
 
@@ -38,33 +40,39 @@ Accounts and authentication, hosting and deployment, a container sandbox, langua
 | Scheduling unit | Pattern, not Problem | [0003](adr/0003-schedule-patterns-not-problems.md) |
 | Source of truth | Attempts; schedules are derived by replaying them | [0004](adr/0004-attempts-are-the-source-of-truth.md) |
 | Problem content | Original, LLM-drafted, verified by machine, reviewed by hand | [0005](adr/0005-original-problem-content.md) |
-| Code execution | Roslyn compile plus a child process with limits; **not a sandbox** | [0006](adr/0006-local-code-runner-is-not-a-sandbox.md), [0007](adr/0007-solutions-run-unoptimised-from-memory.md) |
+| Code execution | Roslyn compile plus a child process with limits, under a fixed `tr-TR` culture; **not a sandbox** | [0006](adr/0006-local-code-runner-is-not-a-sandbox.md), [0007](adr/0007-solutions-run-unoptimised-from-memory.md), [0009](adr/0009-solutions-run-under-a-fixed-non-english-culture.md) |
+| SQL execution | SQL Server LocalDB through `Microsoft.Data.SqlClient`, answers checked with ScriptDom (§13.3) | [0010](adr/0010-sql-has-its-own-verification-profile.md) |
+| Verification | One Verification Profile per Problem Set: Algorithmic, Fluency or Relational (§12.3, §13.2) | [0008](adr/0008-verification-depends-on-the-problem-set.md), [0010](adr/0010-sql-has-its-own-verification-profile.md) |
 | LLM | Claude via the official Anthropic C# SDK, behind `IProblemGenerator` | — |
 
 ### Solution layout
 
 ```
-LeetCoach.sln
+LeetCoach.slnx
 src/
-  LeetCoach.Core/              domain model, FSRS scheduler, Daily Plan, Outcome rules
-                               no references to EF Core, ASP.NET, Roslyn or the LLM
-  LeetCoach.Harness/           the judge's child process: loads a compiled solution from bytes, runs cases,
-                               provides ListNode/TreeNode; framework assemblies only
-  LeetCoach.Infrastructure/    EF Core + SQLite, ICodeRunner (Roslyn + child process),
-                               IProblemGenerator (Claude), Catalogue import/export
+  LeetCoach.Core/              domain model, FSRS scheduler, Daily Plan, Outcome rules, Problem Sets,
+                               the generation pipeline (validator, verifier), its own parsers for
+                               Provided Types and SQL schemas
+                               no references to EF Core, ASP.NET, Roslyn, SQL Server or the LLM
+  LeetCoach.Harness/           the C# judge's child process: loads a compiled solution from bytes, runs cases,
+                               provides ListNode/TreeNode, builds Provided Types and instrumented sequences;
+                               framework assemblies only
+  LeetCoach.Infrastructure/    EF Core + SQLite, ICodeRunner (JudgeRouter: Roslyn + child process for C#,
+                               LocalDB for SQL), Answer Rules, IProblemGenerator (Claude), background
+                               generation jobs, Catalogue import/export
   LeetCoach.Web/               Blazor Web App (Interactive Server), MudBlazor, BlazorMonaco
 tests/
-  LeetCoach.Core.Tests/        xUnit: FSRS reference vectors, scheduling scenarios, Daily Plan
-  LeetCoach.Infrastructure.Tests/  added when the runner and generation pipeline land
+  LeetCoach.Core.Tests/        xUnit v3: FSRS reference vectors, scheduling scenarios, Daily Plan, validators
+  LeetCoach.Infrastructure.Tests/  xUnit v3: both judges, persistence, the Catalogue, generation
 data/
-  catalogue.json               seed Catalogue (version-controlled)
+  catalogue.json               the Catalogue (version-controlled)
 ```
 
-`Core` defines the interfaces it needs (`IAttemptRepository`, `ICodeRunner`, `IProblemGenerator`, `IClock`), and `Infrastructure` implements them.
+`Core` defines the interfaces it needs (the stores such as `IAttemptStore` and `IProblemStore`, `ICodeRunner`, `IProblemGenerator`, `IClock`), and `Infrastructure` implements them.
 
 ## 4. Domain model
 
-Persisted entities. Scheduling state is **not** among them (see §5.5).
+Persisted entities. Scheduling state is **not** among them (see §5.5). §12.1 and §13.1 later add the **ProblemSet** entity, the Pattern's `ProblemSetId`, and the Problem fields the LINQ and SQL Problem Sets need, and move the planning settings from Settings to each Problem Set.
 
 **Pattern**: `Id`, `Name`, `Description`, `TeachingOrder`, `MergedIntoId?`.
 
@@ -241,13 +249,12 @@ An interruption shouldn't count as time spent solving, so an open Attempt can be
 ### 7.1 `ICodeRunner`
 
 ```csharp
-Task<RunResult> RunAsync(Problem problem, string userCode, IReadOnlyList<TestCaseInput> cases,
-                         RunMode mode, CancellationToken ct);
+Task<RunResult> RunAsync(RunRequest request, CancellationToken ct);
 ```
 
-`RunMode` is either `Run` (keep going through every case) or `Submit` (stop at the first failure).
+A `RunRequest` carries what the judge needs from the Problem (signature, comparison mode, `CheckerCode`, Time Limit, and since v2 its Answer Rules, Provided Types and SQL schema), the user's code, the cases and the `RunMode`: `Run` (keep going through every case) or `Submit` (stop at the first failure). It never throws for anything the solution does. The app's `ICodeRunner` is a router: a request with a schema goes to the SQL judge (§13.3), any other to the C# judge below.
 
-### 7.2 Local implementation (v1)
+### 7.2 Local implementation
 
 1. **Compile** in-process with Roslyn: the user's code, the Problem's input generators and `CheckerCode` if there is one, into one library that references the harness (`ListNode`, `TreeNode`). It is compiled unoptimised so runtime errors report exact lines (ADR 0007). Diagnostics keep the user's own line numbers.
 2. **Execute** it in a child process: `dotnet exec --runtimeconfig <run>.json LeetCoach.Harness.dll solution.bin solution.pdb`. The harness loads the solution from bytes, never from a `.dll` on disk (ADR 0007).
@@ -267,7 +274,9 @@ Task<RunResult> RunAsync(Problem problem, string userCode, IReadOnlyList<TestCas
 
 ### 8.1 Request
 
-`IProblemGenerator.GenerateAsync(Pattern, Difficulty, string? description, IReadOnlyList<string> recentRejectionReasons)`
+`IProblemGenerator.GenerateAsync(GenerationRequest request, IReadOnlyList<RepairRound> repairs, CancellationToken ct)`
+
+The request carries the Pattern, the difficulty, an optional description, recent rejection reasons for the Pattern, the other Patterns the model may link, existing titles to avoid, and the Problem Set (§12.16 item 1). `repairs` holds the earlier replies of this generation and their errors (§8.2 step 4).
 
 Ways to call it:
 - **"Generate a Problem"** from the Drafts view, choosing a Pattern and difficulty, with an optional description.
@@ -324,10 +333,11 @@ The view lists Draft Problems and shows the full statement, Test Cases, Hints an
 - **Daily Plan**: ordering, the limit on new Patterns, never-seen-before selection, the fallback, and rebuilding after the day changes. `IClock` is faked in these tests.
 - **Runner** (Infrastructure tests): one test for each row of §6.5, plus every comparison mode, `ListNode`/`TreeNode` round-trips, and killing an infinite loop.
 - **Generation**: `IProblemGenerator` is faked with fixed drafts to test validation, verification and the repair loop. The real Claude client is never called in tests.
+- **The Catalogue**: every Problem runs through the real judge and its Problem Set's verification (§12.8, §13.8), and LINQ Problems must catch culture-naive variants of their Reference Solutions (ADR 0009).
 
 ## 10. Milestones
 
-Build in vertical slices, each usable before the next starts.
+Build in vertical slices, each usable before the next starts. All three are built, and so are LINQ's four slices (§12.11) and SQL's three (§13.11).
 
 ### Slice 1: Workspace
 
@@ -416,9 +426,11 @@ These came up when the judge was found to hide culture bugs (ADR 0009). All were
 1. **One fixed culture, not the user's own.** Verdicts must not depend on Windows settings, so every run uses `tr-TR`, chosen because it breaks upper-casing, default string sorting and decimal formatting at once.
 2. **Not several cultures per run.** Running every case under two or more cultures would catch more, but it would multiply run time, and the judge serialises runs so their timings mean something (§7.2).
 
-## 12. Planned for v2
+## 12. Problem Sets and LINQ (v2)
 
 ### Problem Sets
+
+This section was the design for v2, and is built: Problem Sets and all four LINQ slices (§12.11).
 
 v1 is entirely about data structures and algorithms. v2 adds **Problem Sets**: separate collections of Patterns and Problems, each testing a different kind of knowledge. The first new one is **LINQ**, which tests fluency with C#'s query operators (`GroupBy`, `Join`, `SelectMany`, `Aggregate`, deferred execution) rather than algorithmic technique. Everything in v1 becomes the **Algorithms** Problem Set, and works exactly as before.
 
@@ -636,7 +648,9 @@ These came up while building LINQ generation: the Fluency prompt and draft schem
 
 Pausing an Attempt was planned here and has been built ahead of v2; see §6.7, with its decisions in §11.
 
-## 13. The SQL Problem Set (planned)
+## 13. The SQL Problem Set
+
+This section was the design for SQL, and is built: all three slices (§13.11).
 
 The third Problem Set is **SQL**: the queries asked in SQL interview rounds (joins, anti-joins, aggregation, window functions, gaps and islands), written in T-SQL and run against SQL Server. It tests whether the user gets exactly the right rows, including on NULLs, ties, duplicates and rows with no match. Neither existing Verification Profile can verify that, so it has its own (ADR 0010).
 

@@ -2,9 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-LeetCoach is a single-user, localhost coding-interview planner and C# workspace. Read these before changing behaviour:
+LeetCoach is a single-user, localhost coding-interview planner and C# and T-SQL workspace. Read these before changing behaviour:
 
-- `docs/spec.md`: the v1 spec. Code comments cite it by section (e.g. "spec §8.2"), and §11 records decisions made while building each slice.
+- `docs/spec.md`: the spec: v1 in §1–11, Problem Sets and LINQ in §12, SQL in §13, all built. Code comments cite it by section (e.g. "spec §8.2"). §11, §12.13–12.16 and §13.13–13.15 record decisions made while building each slice.
 - `CONTEXT.md`: the domain vocabulary. Use its terms (Pattern, Problem, Attempt, Outcome, Review, Draft Problem, Catalogue, …) and avoid the listed synonyms in code, UI text and docs.
 - `docs/adr/`: decisions that look like mistakes but are deliberate. Don't undo them without a new ADR.
 
