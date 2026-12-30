@@ -35,6 +35,13 @@
     {
         <MudAlert Severity="Severity.Info">No problems yet. Check that <code>data/catalogue.json</code> is next to the app.</MudAlert>
     }
+    else if (!VisibleRows.Any())
+    {
+        <MudAlert Severity="Severity.Info">
+            No problems match the Pattern "@_pattern".
+            <MudButton Size="Size.Small" Variant="Variant.Text" Href="/problems" Class="ml-2">Show all problems</MudButton>
+        </MudAlert>
+    }
     else
     {
         <MudTable Items="VisibleRows" Hover="true" Elevation="1" Breakpoint="Breakpoint.Sm" Dense="false">
