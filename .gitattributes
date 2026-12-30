@@ -4,3 +4,7 @@
 
 # Bash scripts must keep LF: with CRLF, bash fails on every line (factory/checks.sh, .habit-hooks/check.sh).
 *.sh text eol=lf
+
+# The factory compares and runs its files byte for byte, so they keep LF too (shipped and rendered ones).
+/factory/** text eol=lf
+/.claude/** text eol=lf
