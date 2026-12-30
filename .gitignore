@@ -491,6 +491,7 @@ $RECYCLE.BIN/
 /.worktrees/
 /factory/limits.json
 /factory/resume.off
+/.claude/scheduled_tasks.lock
 # diagnoses quote transcripts and tool output
 /factory/health/
 # logs of unattended runs (software-factory #108)

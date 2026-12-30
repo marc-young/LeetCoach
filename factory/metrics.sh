@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints one factory job's metrics for `factory/bin/job sync` (software-factory #43):
+# Prints one factory job's metrics for `factory_ledger.py sync` (software-factory #43):
 #
 #   bash factory/metrics.sh <job folder>
 #

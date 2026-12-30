@@ -21,9 +21,8 @@ reads them, so keep the format exact:
 - <reviewed> is how many smells the `Fix code smells habit-hooks reported` commits
   fix. Count each smell in each file once.
 - <genuine> is how many of those remove the cause the smell's guide describes,
-  rather than game the measure in one of the ways under "Fixes that game the
-  measure". Read each fix
-  before you count it.
+  rather than game the measure in one of the ways under "Gamed fixes". Read each
+  fix before you count it.
 - Write `SMELL FIXES: 0/0` when the branch has no such commit.
 - <n> is the number of new `[SuppressMessage]`, `#pragma warning disable` and
   `NoWarn` entries on the branch.

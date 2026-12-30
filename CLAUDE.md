@@ -84,17 +84,17 @@ Cross-cutting ideas that need several files to see:
 
 `/factory run` builds every open GitHub issue labeled `factory` through
 intake → spec → build → gate → review → approve, one PR per issue. State is in
-`factory/jobs/` (gitignored); `factory/bin/job` is its only writer. Checks:
+`factory/jobs/` (gitignored); `factory/bin/factory_ledger.py` is its only writer. Checks:
 `factory/checks.sh`. Dashboard: `cd factory && python3 -m http.server`, then
 open http://localhost:8000/dashboard.html.
 
-`factory/bin/statusline` saves the 5-hour and weekly limit usage to
-`factory/limits.json` for the dashboard and for `factory/bin/resume-at`, when
-it is set as Claude Code's status line (`python <absolute path>/factory/bin/statusline`
-with `"refreshInterval": 60`, in `.claude/settings.local.json` or
+`factory/hosts/claude-code/limits_status.py` saves the 5-hour and weekly limit
+usage to `factory/limits.json` for the dashboard and for
+`factory/bin/factory_resume.py`, when it is set as Claude Code's status line
+(`python -B <absolute path>/factory/hosts/claude-code/limits_status.py` with `"refreshInterval": 60`, in `.claude/settings.local.json` or
 `~/.claude/settings.json`). While jobs are queued or running, the orchestrator
 books one one-shot `/factory run` in its own session a few minutes after the
-next limit reset (`resume-at` says when). The booking lasts only while that
+next limit reset (`factory_resume.py` says when). The booking lasts only while that
 session is open. `factory/resume.off` turns it off. The allowlist in
 `.claude/settings.json` keeps a resumed run from stalling on prompts, and it
 applies to every session in this repo.
@@ -103,12 +103,25 @@ Each job works in its own git worktree, a full checkout of the repo at
 `.worktrees/<job-id>` (gitignored). A tool run from the repo root that doesn't
 read `.gitignore` sees those copies too; exclude `.worktrees/` in its config.
 
-The factory comes from https://github.com/marc-young/software-factory. Its
+The gate lets `factory/checks.sh` choose between the full and the fast suite
+(`"gate_checks_mode": "auto"` in `factory/config.local.json`), so the script's
+`catalogue_inputs` list must cover every path that can change a Catalogue result.
+
+The factory comes from https://github.com/marc-young/software-factory-v2. Its
 shipped files (listed in `factory/manifest.txt`) are never edited here: LeetCoach's
 tailoring lives in `factory/local/<agent>.md` and `factory/config.local.json`,
-and `factory/checks.sh` is LeetCoach's own. `factory/UPSTREAM` records the
-software-factory commit the shipped files came from. `/factory run` starts with
-`factory/bin/update --check`, which files an update issue when software-factory
-is newer; `factory/update.off` turns that off. Changes upstream makes to
-`.claude/settings.json` or `factory/config.json` are applied by hand in a direct
-PR, keeping LeetCoach's own allowlist entries. Run the scripts from Git Bash.
+and `factory/checks.sh` and `factory/metrics.sh` are LeetCoach's own.
+`factory/UPSTREAM` records the commit the shipped files came from. `/factory run`
+starts with `python3 -B factory/bin/factory_update.py --check`, which files an
+update issue when upstream is newer; `factory/update.off` turns that off.
+`/factory update` files that issue if needed and builds it. Changes upstream makes
+to `factory/config.json`, or to `.claude/settings.json` beyond new allowlist
+entries, are applied by hand in a direct PR. Run the scripts from Git Bash.
+
+Don't run `factory/bin/factory_render.py` to apply an update, even when a changelog
+step says to: the rendered `.claude/` files ship ready-made. It also replaces
+`.claude/settings.json` with the factory's copy and drops LeetCoach's own allowlist
+entries (`dotnet`, habit-hooks, `grep`, `netstat`, `taskkill`). Only a change to
+`models` in `factory/config.local.json` needs a render; restore
+`.claude/settings.json` after it. `factory_render.py --check` always reports that
+one file as out of date.
