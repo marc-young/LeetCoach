@@ -68,6 +68,7 @@ Cross-cutting ideas that need several files to see:
 - Analyzers at `latest-recommended` with warnings as errors. CA1515 and CA1707 are suppressed. Use `[LoggerMessage]` source-generated logging, as elsewhere.
 - Code comments explain *why* and cite spec sections or ADRs. Match that style.
 - `docs/future-features.md` holds unscheduled ideas. A feature moves into `spec.md` once it is designed.
+- A job that changes behaviour that `docs/spec.md` describes updates it in the same PR. Keep its section numbers, because code comments cite them.
 
 ## Habit Hooks
 
