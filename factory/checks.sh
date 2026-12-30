@@ -16,8 +16,13 @@
 # The Catalogue-wide tests judge all 544 Catalogue Problems and take most of the
 # suite's ~25 minutes. They run only when the branch changes something they
 # depend on (the paths below); otherwise the rest of the suite runs in a few
-# minutes. FACTORY_CHECKS=full or FACTORY_CHECKS=fast overrides the choice.
+# minutes. The gate leaves the choice to this script (gate_checks_mode "auto" in
+# factory/config.local.json). FACTORY_CHECKS=full or fast overrides it; the builder uses fast.
 set -euo pipefail
+
+# The gate offers a file for the names of failing tests, for a factory/rerun.sh LeetCoach
+# does not have. Project code must never see its path, or a branch could write to it.
+unset FACTORY_FAILED_TESTS
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 

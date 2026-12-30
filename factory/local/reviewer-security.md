@@ -5,8 +5,8 @@ LeetCoach is single-user and localhost-only, with no accounts and no HTTP API
 untrusted text meets the machine:
 
 - **Bound to localhost**: nothing may make the app listen beyond localhost or add
-  an endpoint; it would expose the judge, which runs arbitrary code. Under
-  **Access control**, that means no new endpoints at all.
+  an endpoint; it would expose the judge, which runs arbitrary code. For the
+  access control check, that means no new endpoints at all.
 - **The judge** (`Judging/`, `LeetCoach.Harness`) runs the user's and Claude's code.
   It is not a sandbox (ADR 0006), but it must keep what it has: the Windows Job
   Object limits, the nonce prefix on every result line (`Harness/Protocol.cs`) so a
