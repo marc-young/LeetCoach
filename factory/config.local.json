@@ -9,5 +9,11 @@
     ".habit-hooks/*",
     ".jscpd.json",
     ".editorconfig"
-  ]
+  ],
+  "test_changes": {
+    "paths": ["tests/*.cs"],
+    "test": "^\\s*public (?:async )?(?:void|Task|ValueTask) (\\w+)\\(",
+    "skip": "\\bAssert\\.Skip|\\bSkipUnlessAvailable\\(|\\bSkip(?:When|Unless|Type)?\\s*=|\\bExplicit\\s*=\\s*true",
+    "assertion": "\\bAssert\\.(?!Skip)"
+  }
 }
