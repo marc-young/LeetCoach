@@ -30,6 +30,9 @@ public sealed class ProblemVerifierTests
         var algorithmic = (await world.Patterns.ListAsync(Token)).Where(p => p.ProblemSetId == ProblemSet.AlgorithmsId).Select(p => p.Id).ToHashSet();
         problems = problems.Where(p => p.Patterns.All(l => algorithmic.Contains(l.PatternId))).ToList();
         Assert.NotEmpty(problems);
+
+        // Collected, not asserted in the loop, so one run names every Problem that fails.
+        var failures = new List<string>();
         foreach (var problem in problems)
         {
             // Forget the stored outputs, as a fresh draft has none, and let verification compute them again.
@@ -41,15 +44,33 @@ public sealed class ProblemVerifierTests
 
             var result = await world.Verifier.VerifyAsync(fresh, null, Token);
 
-            Assert.True(result.Problem is not null, $"{problem.Slug}: {string.Join(" | ", result.Errors)}");
-            foreach (var stored in problem.TestCases.Where(t => t.IsLarge))
+            if (result.Problem is null)
             {
-                Assert.Equal(stored.ExpectedJson, result.Problem.TestCases.Single(t => t.Order == stored.Order).ExpectedJson);
+                failures.Add($"{problem.Slug}: {string.Join(" | ", result.Errors)}");
+                continue;
             }
 
-            Assert.True(result.Summary!.BruteForceTimeouts >= 1, $"{problem.Slug}: the brute force never exceeded the Time Limit.");
-            Assert.True(result.Problem.TimeLimitMs >= ProblemVerifier.MinTimeLimitMs);
+            foreach (var stored in problem.TestCases.Where(t => t.IsLarge))
+            {
+                var computed = result.Problem.TestCases.Single(t => t.Order == stored.Order).ExpectedJson;
+                if (stored.ExpectedJson != computed)
+                {
+                    failures.Add($"{problem.Slug}: test case {stored.Order} stores {stored.ExpectedJson} but verification computed {computed}.");
+                }
+            }
+
+            if (result.Summary!.BruteForceTimeouts < 1)
+            {
+                failures.Add($"{problem.Slug}: the brute force never exceeded the Time Limit.");
+            }
+
+            if (result.Problem.TimeLimitMs < ProblemVerifier.MinTimeLimitMs)
+            {
+                failures.Add($"{problem.Slug}: the Time Limit is {result.Problem.TimeLimitMs} ms, below the minimum.");
+            }
         }
+
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
     [Fact]
