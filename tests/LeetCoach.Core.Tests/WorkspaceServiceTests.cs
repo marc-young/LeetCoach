@@ -1,5 +1,4 @@
 using LeetCoach.Core.Attempts;
-using LeetCoach.Core.Common;
 using LeetCoach.Core.Judging;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
