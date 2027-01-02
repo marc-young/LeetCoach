@@ -33,6 +33,12 @@ public sealed partial class CodeAutosave(AttemptSession session, Func<Task<strin
         }
     }
 
+    /// <summary>The edits made so far. Read it before reading the code, to give <see cref="MarkSaved" /> once that code is saved.</summary>
+    public int Edits => _edits;
+
+    /// <summary>The code read after <paramref name="edits" /> edits is saved. Later edits stay unsaved.</summary>
+    public void MarkSaved(int edits) => _savedEdits = Math.Max(_savedEdits, edits);
+
     /// <summary>The user changed the code: the first change starts the Attempt.</summary>
     public async Task EditedAsync(Problem problem)
     {
@@ -102,7 +108,7 @@ public sealed partial class CodeAutosave(AttemptSession session, Func<Task<strin
         }
 
         // Only now: a save that threw or was cancelled leaves the edit for the next one.
-        _savedEdits = Math.Max(_savedEdits, edits);
+        MarkSaved(edits);
     }
 
     /// <summary>Drops the pending save, then saves the last edits when leaving the page, if the browser is still there to ask.</summary>

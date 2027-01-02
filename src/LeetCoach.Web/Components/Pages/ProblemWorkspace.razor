@@ -295,6 +295,7 @@ else
         _tab = 0;
         try
         {
+            var edits = _autosave.Edits;
             var code = await _editor.GetCodeAsync();
             var attempt = code is null ? null : await _session.EnsureAttemptAsync(_problem, code);
             if (code is null || attempt is null || _problem is null)
@@ -314,6 +315,8 @@ else
                 return;
             }
 
+            // The judged code is saved: writing it again later could replace newer code saved in another tab.
+            _autosave.MarkSaved(edits);
             _session.Attempt = outcome.Value.Attempt;
             _result = outcome.Value.Result;
             await _editor.ShowMarkersAsync(_result);

@@ -198,7 +198,7 @@ Each Problem chooses one comparison mode:
 
 ### 6.4 Run and Submit
 
-Both save the code they judge to `Attempt.CurrentCode` before judging it, so leaving the page meanwhile keeps it. Neither replaces newer code saved while judging ran.
+Both save the code they judge to `Attempt.CurrentCode` before judging it, so leaving the page meanwhile keeps it. Neither replaces newer code saved while judging ran. Once judged, that code counts as saved, so the page doesn't write it again unless it's edited.
 
 **Run**:
 - Executes the visible Test Cases plus any custom inputs the user adds. A custom input has no expected value, so it shows the actual output only.

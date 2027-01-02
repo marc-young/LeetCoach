@@ -46,6 +46,32 @@ public sealed class CodeAutosaveTests
         Assert.True(world.Autosave.IsDirty);
     }
 
+    [Fact]
+    public async Task Code_saved_by_a_run_is_not_written_again_over_newer_code()
+    {
+        await using var world = await World.CreateAsync();
+        world.Autosave.IsDirty = true;
+
+        world.Autosave.MarkSaved(world.Autosave.Edits);
+        await world.SaveElsewhereAsync("newer");
+        await world.Autosave.DisposeAsync();
+
+        Assert.Equal("newer", await world.SavedCodeAsync());
+    }
+
+    [Fact]
+    public async Task An_edit_made_during_a_run_stays_unsaved()
+    {
+        await using var world = await World.CreateAsync();
+        world.Autosave.IsDirty = true;
+        var judged = world.Autosave.Edits;
+
+        world.Autosave.IsDirty = true;
+        world.Autosave.MarkSaved(judged);
+
+        Assert.True(world.Autosave.IsDirty);
+    }
+
     /// <summary>An open Attempt whose saved code is "starter", and an editor holding "typed".</summary>
     private sealed class World : IAsyncDisposable
     {
@@ -89,6 +115,14 @@ public sealed class CodeAutosaveTests
         }
 
         public async Task<string> SavedCodeAsync() => (await Attempts.GetAsync(_attemptId, Token))!.CurrentCode;
+
+        /// <summary>Saves code as another tab would: not through this <see cref="Autosave" />.</summary>
+        public async Task SaveElsewhereAsync(string code)
+        {
+            var attempt = (await Attempts.GetAsync(_attemptId, Token))!;
+            attempt.SaveCode(code, DateTime.UtcNow);
+            Assert.True(await Attempts.TryUpdateAsync(attempt, Token));
+        }
 
         public async ValueTask DisposeAsync()
         {
