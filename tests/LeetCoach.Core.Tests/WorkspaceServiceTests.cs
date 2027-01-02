@@ -1,5 +1,4 @@
 using LeetCoach.Core.Attempts;
-using LeetCoach.Core.Common;
 using LeetCoach.Core.Judging;
 using LeetCoach.Core.Problems;
 using LeetCoach.Core.Workspace;
@@ -100,6 +99,60 @@ public sealed class WorkspaceServiceTests
 
         Assert.Equal(0, submit.Value.Attempt.SubmitCount);
         Assert.True(submit.Value.Attempt.IsOpen);
+    }
+
+    [Fact]
+    public async Task Code_saved_while_a_run_is_judged_is_kept()
+    {
+        var service = Service();
+        var attempt = (await service.StartAttemptAsync(_problem, null, "a", Token)).Value;
+        _runner.WhileJudging = () => service.SaveCodeAsync(attempt.Id, "newer", Token);
+
+        var run = await service.RunAsync(_problem, attempt.Id, "code", [], Token);
+
+        Assert.Equal("newer", run.Value.Attempt.CurrentCode);
+        Assert.Equal("newer", (await _attempts.GetAsync(attempt.Id, Token))!.CurrentCode);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1, "code")]
+    [InlineData(true, false, 1, "code")]
+    [InlineData(false, true, 0, null)]
+    public async Task Code_saved_while_a_submit_is_judged_is_kept(bool passes, bool judgeFails, int submits, string? submitted)
+    {
+        var service = Service();
+        var attempt = (await service.StartAttemptAsync(_problem, null, "a", Token)).Value;
+        _runner.PassEverything = passes;
+        _runner.Internal = judgeFails;
+        _runner.WhileJudging = () => service.SaveCodeAsync(attempt.Id, "newer", Token);
+
+        var submit = await service.SubmitAsync(_problem, attempt.Id, "code", Token);
+
+        var stored = (await _attempts.GetAsync(attempt.Id, Token))!;
+        Assert.True(submit.Succeeded);
+        Assert.Equal("newer", stored.CurrentCode);
+        Assert.Equal(submits, stored.SubmitCount);
+        Assert.Equal(submitted, stored.LastSubmittedCode);
+        Assert.Equal(passes, !stored.IsOpen);
+        Assert.Equal(passes ? "newer" : null, stored.FinalCode);
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_while_judging_keeps_the_code_that_was_run()
+    {
+        var service = Service();
+        var attempt = (await service.StartAttemptAsync(_problem, null, "a", Token)).Value;
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        _runner.WhileJudging = async () =>
+        {
+            await leaving.CancelAsync();
+            leaving.Token.ThrowIfCancellationRequested();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.RunAsync(_problem, attempt.Id, "code", [], leaving.Token));
+
+        Assert.Equal("code", (await _attempts.GetAsync(attempt.Id, Token))!.CurrentCode);
     }
 
     [Fact]
@@ -315,19 +368,27 @@ public sealed class WorkspaceServiceTests
 
         public bool Internal { get; set; }
 
-        public Task<RunResult> RunAsync(RunRequest request, CancellationToken cancellationToken)
+        /// <summary>What else happens while the judge is working, e.g. an autosave or the page closing.</summary>
+        public Func<Task>? WhileJudging { get; set; }
+
+        public async Task<RunResult> RunAsync(RunRequest request, CancellationToken cancellationToken)
         {
             LastRequest = request;
+            if (WhileJudging is not null)
+            {
+                await WhileJudging();
+            }
+
             if (Internal)
             {
-                return Task.FromResult(RunResult.Internal("judge down", request.Cases.Count, TimeSpan.Zero));
+                return RunResult.Internal("judge down", request.Cases.Count, TimeSpan.Zero);
             }
 
             var cases = request.Cases.Select((c, i) => new CaseResult(
                 i, c.Label, c.IsHidden, c.IsCustom,
                 PassEverything || c.IsCustom ? (c.IsCustom ? CaseVerdict.Executed : CaseVerdict.Passed) : CaseVerdict.WrongAnswer,
                 null, null, null, "", false, 1, null, null)).ToList();
-            return Task.FromResult(new RunResult(RunStatus.Completed, [], cases, cases.Count, null, TimeSpan.Zero));
+            return new RunResult(RunStatus.Completed, [], cases, cases.Count, null, TimeSpan.Zero);
         }
     }
 }

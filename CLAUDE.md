@@ -61,7 +61,7 @@ Cross-cutting ideas that need several files to see:
 ## Tests
 
 - `LeetCoach.Core.Tests`: pure domain tests with in-memory test doubles. FSRS is checked against py-fsrs reference vectors.
-- `LeetCoach.Infrastructure.Tests`: use the real judge and migrated in-memory SQLite (`Support.cs`: `TestDatabase`, `Repo.Root`). Parallelisation is off for the assembly because runs are timed. Generation tests substitute fixed drafts for Claude, and the Claude client is tested against a fake HTTP endpoint.
+- `LeetCoach.Infrastructure.Tests`: use the real judge and migrated in-memory SQLite (`Support.cs`: `TestDatabase`, `Repo.Root`). Parallelisation is off for the assembly because runs are timed. Generation tests substitute fixed drafts for Claude, and the Claude client is tested against a fake HTTP endpoint. It also references `LeetCoach.Web`, for the workspace's save logic (`CodeAutosave`).
 
 ## Conventions
 

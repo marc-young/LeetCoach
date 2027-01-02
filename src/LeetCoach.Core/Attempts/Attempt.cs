@@ -193,23 +193,33 @@ public sealed class Attempt
         LastActivityAt = now;
     }
 
-    public void RecordRun(string code, DateTime now)
+    /// <summary>
+    /// Records a Run. The code was saved before it was judged, and newer code may have been saved since,
+    /// so <see cref="CurrentCode"/> is left alone (spec §6.4).
+    /// </summary>
+    public void RecordRun(DateTime now)
     {
         EnsureActive();
         RunCount++;
-        CurrentCode = code;
+        LastActivityAt = now;
+    }
+
+    /// <summary>A Submit the judge failed to run isn't the solution's fault: it is activity, but doesn't count.</summary>
+    public void RecordJudgeFailure(DateTime now)
+    {
+        EnsureActive();
         LastActivityAt = now;
     }
 
     /// <summary>
-    /// Records a Submit. A passing Submit ends the Attempt: the Outcome is Hinted if any Hint was revealed,
+    /// Records a Submit of <paramref name="code"/>, which leaves <see cref="CurrentCode"/> alone like a Run.
+    /// A passing Submit ends the Attempt: the Outcome is Hinted if any Hint was revealed,
     /// otherwise it waits for the user's choice.
     /// </summary>
     public void RecordSubmit(string code, bool passed, DateTime now)
     {
         EnsureActive();
         SubmitCount++;
-        CurrentCode = code;
         LastSubmittedCode = code;
         LastActivityAt = now;
 

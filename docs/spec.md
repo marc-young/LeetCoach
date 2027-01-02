@@ -183,7 +183,7 @@ The editor starts with a stub: the class, the method signature and a `// your co
 ### 6.2 Editor
 
 - Monaco in C# mode with syntax highlighting. No IntelliSense.
-- The code is auto-saved to `Attempt.CurrentCode`, debounced to about 2 seconds, and each save updates `LastActivityAt`.
+- The code is auto-saved to `Attempt.CurrentCode`, debounced to about 2 seconds, and each save updates `LastActivityAt`. An edit whose save failed stays unsaved, and is saved by the next autosave or on leaving the page.
 - Compile errors appear as inline Monaco markers after a Run or Submit, and also as a list.
 - On wide screens, dividers resize the statement | code split and the editor | results split, by dragging or with the arrow keys. Double-clicking a divider resets its split. The sizes are remembered in the browser and apply to every Problem. Narrow screens stay stacked.
 
@@ -197,6 +197,8 @@ Each Problem chooses one comparison mode:
 - `Checker`: for Problems where several answers are valid. The Problem supplies `CheckerCode`, a static `bool Check(input…, expected, actual)`.
 
 ### 6.4 Run and Submit
+
+Both save the code they judge to `Attempt.CurrentCode` before judging it, so leaving the page meanwhile keeps it. Neither replaces newer code saved while judging ran. Once judged, that code counts as saved, so the page doesn't write it again unless it's edited.
 
 **Run**:
 - Executes the visible Test Cases plus any custom inputs the user adds. A custom input has no expected value, so it shows the actual output only.
