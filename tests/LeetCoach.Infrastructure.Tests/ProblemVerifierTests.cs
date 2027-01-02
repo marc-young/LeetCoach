@@ -1,4 +1,5 @@
 using LeetCoach.Core.Generation;
+using LeetCoach.Core.Judging;
 using LeetCoach.Core.Problems;
 using Microsoft.EntityFrameworkCore;
 
@@ -68,9 +69,24 @@ public sealed class ProblemVerifierTests
             {
                 failures.Add($"{problem.Slug}: the Time Limit is {result.Problem.TimeLimitMs} ms, below the minimum.");
             }
+
+            // Verification ran the Brute Force against the limit it worked out, which says nothing about a higher stored one.
+            if (problem.TimeLimitMs > result.Problem.TimeLimitMs && !await BruteForceExceedsStoredLimitAsync(world.Runner, problem))
+            {
+                failures.Add($"{problem.Slug}: the brute force never exceeded the stored {problem.TimeLimitMs} ms Time Limit on a large case.");
+            }
         }
 
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    private static async Task<bool> BruteForceExceedsStoredLimitAsync(Judging.ChildProcessCodeRunner runner, Problem problem)
+    {
+        var large = problem.TestCases.Where(t => t.IsLarge).OrderBy(t => t.Order)
+            .Select(t => RunCase.FromTestCase(t, $"Large test case {t.Order}"))
+            .ToList();
+        var result = await runner.RunAsync(RunRequest.For(problem, problem.BruteForceSolution!, large, RunMode.Run), Token);
+        return result.Cases.Any(c => c.Verdict is CaseVerdict.TimeLimitExceeded or CaseVerdict.MemoryLimitExceeded);
     }
 
     [Fact]

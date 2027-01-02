@@ -125,19 +125,20 @@ public sealed class CatalogueTests
         using var csharp = Runner.Create();
         var runner = SqlJudge.CreateRouter(csharp);
         var sqlAvailable = SqlJudge.Host.UnavailableReason is null;
+        // Collected, not asserted in the loop, so one run names every Problem that fails.
+        var failures = new List<string>();
         foreach (var problem in (await Problems.Value).Where(p => sqlAvailable || !p.IsSql))
         {
             // With the Problem's own Answer Rules, as a Submit would judge it.
             var request = RunRequest.For(problem, problem.ReferenceSolution, WorkspaceService.AllCases(problem), RunMode.Submit);
 
-            var result = await runner.RunAsync(request, Token);
-
-            Assert.True(result.AllPassed, $"{problem.Slug}: " + string.Join("; ", result.Cases.Where(c => c.IsFailure).Select(c => $"{c.Label} {c.Verdict} expected={c.ExpectedDisplay} actual={c.ActualDisplay}")) + result.InternalError);
-
-            // Spec §7.3: the Time Limit is at least 10x the Reference Solution's slowest case.
-            var slowest = result.Cases.Max(c => c.ElapsedMs);
-            Assert.True(slowest * 10 <= problem.TimeLimitMs, $"{problem.Slug}: slowest case took {slowest:F0} ms of a {problem.TimeLimitMs} ms limit.");
+            if (await CatalogueHeadroom.FailureAsync(problem.TimeLimitMs, () => runner.RunAsync(request, Token)) is { } failure)
+            {
+                failures.Add($"{problem.Slug}: {failure}");
+            }
         }
+
+        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
     [Fact]
