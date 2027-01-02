@@ -210,15 +210,11 @@ public sealed class WorkspaceService(
     public async Task<OperationResult<RunOutcome>> RunAsync(
         Problem problem, int attemptId, string code, IReadOnlyList<string> customInputs, CancellationToken cancellationToken)
     {
-        var current = await attempts.GetAsync(attemptId, cancellationToken);
-        if (current is not { IsOpen: true })
+        // Saved before judging, so leaving the page mid-run keeps it (spec §6.4). An ended or paused Attempt refuses.
+        var saved = await SaveCodeAsync(attemptId, code, cancellationToken);
+        if (!saved.Succeeded)
         {
-            return OperationResult<RunOutcome>.Failure("This attempt has already ended.");
-        }
-
-        if (current.IsPaused)
-        {
-            return OperationResult<RunOutcome>.Failure("This attempt is paused. Resume it to carry on.");
+            return OperationResult<RunOutcome>.Failure(saved.Error!);
         }
 
         var cases = VisibleCases(problem)
@@ -226,42 +222,31 @@ public sealed class WorkspaceService(
             .ToList();
         var result = await runner.RunAsync(Request(problem, code, cases, RunMode.Run), cancellationToken);
 
-        var saved = await MutateAsync(attemptId, a => a.RecordRun(code, clock.UtcNow), cancellationToken);
-        return saved.Succeeded
-            ? OperationResult<RunOutcome>.Success(new RunOutcome(result, saved.Value))
-            : OperationResult<RunOutcome>.Failure(saved.Error!);
+        return Judged(result, await MutateAsync(attemptId, a => a.RecordRun(clock.UtcNow), cancellationToken));
     }
 
     /// <summary>Runs the code against every Test Case; a pass ends the Attempt.</summary>
     public async Task<OperationResult<RunOutcome>> SubmitAsync(
         Problem problem, int attemptId, string code, CancellationToken cancellationToken)
     {
-        var current = await attempts.GetAsync(attemptId, cancellationToken);
-        if (current is not { IsOpen: true })
+        var saved = await SaveCodeAsync(attemptId, code, cancellationToken);
+        if (!saved.Succeeded)
         {
-            return OperationResult<RunOutcome>.Failure("This attempt has already ended.");
-        }
-
-        if (current.IsPaused)
-        {
-            return OperationResult<RunOutcome>.Failure("This attempt is paused. Resume it to carry on.");
+            return OperationResult<RunOutcome>.Failure(saved.Error!);
         }
 
         var result = await runner.RunAsync(Request(problem, code, AllCases(problem), RunMode.Submit), cancellationToken);
-        if (result.Status == RunStatus.InternalError)
-        {
-            // Not the solution's fault, so it doesn't count as a Submit.
-            var unchanged = await MutateAsync(attemptId, a => a.SaveCode(code, clock.UtcNow), cancellationToken);
-            return unchanged.Succeeded
-                ? OperationResult<RunOutcome>.Success(new RunOutcome(result, unchanged.Value))
-                : OperationResult<RunOutcome>.Failure(unchanged.Error!);
-        }
+        Action<Attempt> record = result.Status == RunStatus.InternalError
+            ? a => a.RecordJudgeFailure(clock.UtcNow)
+            : a => a.RecordSubmit(code, result.AllPassed, clock.UtcNow);
 
-        var saved = await MutateAsync(attemptId, a => a.RecordSubmit(code, result.AllPassed, clock.UtcNow), cancellationToken);
-        return saved.Succeeded
-            ? OperationResult<RunOutcome>.Success(new RunOutcome(result, saved.Value))
-            : OperationResult<RunOutcome>.Failure(saved.Error!);
+        return Judged(result, await MutateAsync(attemptId, record, cancellationToken));
     }
+
+    private static OperationResult<RunOutcome> Judged(RunResult result, OperationResult<Attempt> recorded) =>
+        recorded.Succeeded
+            ? OperationResult<RunOutcome>.Success(new RunOutcome(result, recorded.Value))
+            : OperationResult<RunOutcome>.Failure(recorded.Error!);
 
     /// <summary>Closes every Attempt with no activity for 24 hours as Failed. Returns how many were closed.</summary>
     public async Task<int> CloseAbandonedAttemptsAsync(CancellationToken cancellationToken)

@@ -22,6 +22,7 @@ public sealed class AttemptTests
     public void A_passing_submit_without_hints_waits_for_the_users_choice()
     {
         var attempt = Open();
+        attempt.SaveCode("solution", Start.AddMinutes(19));
 
         attempt.RecordSubmit("solution", passed: true, Start.AddMinutes(20));
 
@@ -160,7 +161,7 @@ public sealed class AttemptTests
         attempt.GiveUp(Start);
 
         Assert.Throws<AttemptStateException>(() => attempt.SaveCode("x", Start));
-        Assert.Throws<AttemptStateException>(() => attempt.RecordRun("x", Start));
+        Assert.Throws<AttemptStateException>(() => attempt.RecordRun(Start));
         Assert.Throws<AttemptStateException>(() => attempt.RecordSubmit("x", true, Start));
         Assert.Throws<AttemptStateException>(() => attempt.RevealNextHint(3, Start));
         Assert.Throws<AttemptStateException>(() => attempt.GiveUp(Start));
@@ -216,7 +217,7 @@ public sealed class AttemptTests
         attempt.Pause(Start.AddMinutes(1));
 
         Assert.Throws<AttemptStateException>(() => attempt.SaveCode("x", Start.AddMinutes(2)));
-        Assert.Throws<AttemptStateException>(() => attempt.RecordRun("x", Start.AddMinutes(2)));
+        Assert.Throws<AttemptStateException>(() => attempt.RecordRun(Start.AddMinutes(2)));
         Assert.Throws<AttemptStateException>(() => attempt.RecordSubmit("x", true, Start.AddMinutes(2)));
         Assert.Throws<AttemptStateException>(() => attempt.RevealNextHint(3, Start.AddMinutes(2)));
         Assert.Throws<AttemptStateException>(() => attempt.ChangeTarget(5, Start.AddMinutes(2)));

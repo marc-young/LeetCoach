@@ -7,6 +7,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\LeetCoach.Infrastructure\LeetCoach.Infrastructure.csproj" />
+    <!-- For the workspace's save logic (CodeAutosave), which lives with the UI. -->
+    <ProjectReference Include="..\..\src\LeetCoach.Web\LeetCoach.Web.csproj" />
+    <!-- As in the app, so the framework's assemblies stand in for the older packages the UI libraries name. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>

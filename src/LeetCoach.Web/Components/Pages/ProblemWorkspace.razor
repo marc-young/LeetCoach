@@ -302,9 +302,9 @@ else
                 return;
             }
 
-            // The Run or Submit saves this code itself.
+            // The Run or Submit saves this code itself before judging it (spec §6.4). The edit stays dirty,
+            // so leaving the page still saves it if that save never happened.
             _autosave.Cancel();
-            _autosave.IsDirty = false;
             StateHasChanged();
 
             var outcome = await judge(_problem, attempt, code);

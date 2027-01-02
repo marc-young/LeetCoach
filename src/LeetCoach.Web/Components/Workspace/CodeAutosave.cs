@@ -4,7 +4,7 @@ namespace LeetCoach.Web.Components.Workspace;
 
 /// <summary>
 /// Keeps the Attempt's saved code in step with the editor: an edit starts the Attempt if there's none and is saved a
-/// moment later, and an edit stays dirty while a save is refused.
+/// moment later, and an edit stays dirty until a save of it has succeeded (spec §6.2).
 /// </summary>
 public sealed partial class CodeAutosave(AttemptSession session, Func<Task<string?>> readCode, Func<string, Task> onRefused, ILogger logger)
     : IAsyncDisposable
@@ -12,8 +12,26 @@ public sealed partial class CodeAutosave(AttemptSession session, Func<Task<strin
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
     private CancellationTokenSource? _pendingSave;
 
-    /// <summary>The editor holds edits that aren't saved yet.</summary>
-    public bool IsDirty { get; set; }
+    // Counted rather than flagged, so an edit made while a save is in progress isn't marked saved by it.
+    private int _edits;
+    private int _savedEdits;
+
+    /// <summary>The editor holds edits that aren't saved yet. Setting it false discards them.</summary>
+    public bool IsDirty
+    {
+        get => _edits != _savedEdits;
+        set
+        {
+            if (value)
+            {
+                _edits++;
+            }
+            else
+            {
+                _savedEdits = _edits;
+            }
+        }
+    }
 
     /// <summary>The user changed the code: the first change starts the Attempt.</summary>
     public async Task EditedAsync(Problem problem)
@@ -69,19 +87,22 @@ public sealed partial class CodeAutosave(AttemptSession session, Func<Task<strin
             return;
         }
 
+        var edits = _edits;
         var code = await readCode();
         if (code is null)
         {
             return;
         }
 
-        IsDirty = false;
         if (await session.SaveCodeAsync(attempt, code) is { } refused)
         {
             // Unsaved, not lost: e.g. another tab paused the Attempt, and the edit is saved once it resumes.
-            IsDirty = true;
             await onRefused(refused);
+            return;
         }
+
+        // Only now: a save that threw or was cancelled leaves the edit for the next one.
+        _savedEdits = Math.Max(_savedEdits, edits);
     }
 
     /// <summary>Drops the pending save, then saves the last edits when leaving the page, if the browser is still there to ask.</summary>
