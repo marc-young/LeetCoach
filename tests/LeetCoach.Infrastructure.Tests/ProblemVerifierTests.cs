@@ -36,48 +36,56 @@ public sealed class ProblemVerifierTests
         var failures = new List<string>();
         foreach (var problem in problems)
         {
-            // Forget the stored outputs, as a fresh draft has none, and let verification compute them again.
-            var fresh = problem.Clone();
-            foreach (var large in fresh.TestCases.Where(t => t.IsLarge))
-            {
-                large.ExpectedJson = DraftValidator.PendingExpectedJson;
-            }
-
-            var result = await world.Verifier.VerifyAsync(fresh, null, Token);
-
-            if (result.Problem is null)
-            {
-                failures.Add($"{problem.Slug}: {string.Join(" | ", result.Errors)}");
-                continue;
-            }
-
-            foreach (var stored in problem.TestCases.Where(t => t.IsLarge))
-            {
-                var computed = result.Problem.TestCases.Single(t => t.Order == stored.Order).ExpectedJson;
-                if (stored.ExpectedJson != computed)
-                {
-                    failures.Add($"{problem.Slug}: test case {stored.Order} stores {stored.ExpectedJson} but verification computed {computed}.");
-                }
-            }
-
-            if (result.Summary!.BruteForceTimeouts < 1)
-            {
-                failures.Add($"{problem.Slug}: the brute force never exceeded the Time Limit.");
-            }
-
-            if (result.Problem.TimeLimitMs < ProblemVerifier.MinTimeLimitMs)
-            {
-                failures.Add($"{problem.Slug}: the Time Limit is {result.Problem.TimeLimitMs} ms, below the minimum.");
-            }
-
-            // Verification ran the Brute Force against the limit it worked out, which says nothing about a higher stored one.
-            if (problem.TimeLimitMs > result.Problem.TimeLimitMs && !await BruteForceExceedsStoredLimitAsync(world.Runner, problem))
-            {
-                failures.Add($"{problem.Slug}: the brute force never exceeded the stored {problem.TimeLimitMs} ms Time Limit on a large case.");
-            }
+            failures.AddRange(await CatalogueFailuresAsync(world, problem));
         }
 
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    }
+
+    /// <summary>Everything wrong with one Algorithms Problem of the Catalogue; empty when it verifies as stored.</summary>
+    private static async Task<List<string>> CatalogueFailuresAsync(GenerationWorld world, Problem problem)
+    {
+        // Forget the stored outputs, as a fresh draft has none, and let verification compute them again.
+        var fresh = problem.Clone();
+        foreach (var large in fresh.TestCases.Where(t => t.IsLarge))
+        {
+            large.ExpectedJson = DraftValidator.PendingExpectedJson;
+        }
+
+        var result = await world.Verifier.VerifyAsync(fresh, null, Token);
+
+        if (result.Problem is null)
+        {
+            return [$"{problem.Slug}: {string.Join(" | ", result.Errors)}"];
+        }
+
+        var failures = new List<string>();
+        foreach (var stored in problem.TestCases.Where(t => t.IsLarge))
+        {
+            var computed = result.Problem.TestCases.Single(t => t.Order == stored.Order).ExpectedJson;
+            if (stored.ExpectedJson != computed)
+            {
+                failures.Add($"{problem.Slug}: test case {stored.Order} stores {stored.ExpectedJson} but verification computed {computed}.");
+            }
+        }
+
+        if (result.Summary!.BruteForceTimeouts < 1)
+        {
+            failures.Add($"{problem.Slug}: the brute force never exceeded the Time Limit.");
+        }
+
+        if (result.Problem.TimeLimitMs < ProblemVerifier.MinTimeLimitMs)
+        {
+            failures.Add($"{problem.Slug}: the Time Limit is {result.Problem.TimeLimitMs} ms, below the minimum.");
+        }
+
+        // Verification ran the Brute Force against the limit it worked out, which says nothing about a higher stored one.
+        if (problem.TimeLimitMs > result.Problem.TimeLimitMs && !await BruteForceExceedsStoredLimitAsync(world.Runner, problem))
+        {
+            failures.Add($"{problem.Slug}: the brute force never exceeded the stored {problem.TimeLimitMs} ms Time Limit on a large case.");
+        }
+
+        return failures;
     }
 
     private static async Task<bool> BruteForceExceedsStoredLimitAsync(Judging.ChildProcessCodeRunner runner, Problem problem)
